@@ -3,8 +3,6 @@
  * Cada módulo lee y escribe propiedades de `state` en lugar de variables sueltas,
  * para que el estado compartido sea explícito y pueda cambiar entre módulos.
  */
-import './recuperacion.js'; // debe ir antes de leer localStorage
-
 import { seed } from '../data/seed.js';
 
 export const state = {

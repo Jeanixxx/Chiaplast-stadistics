@@ -8,9 +8,10 @@ export const services = {
   navigateToView: () => {},
   closeModal: () => {},
   openModal: () => {},
-  /** Lo completa sync/supabase-sync.js. pendientes = hay cambios de este equipo que la nube aún no tiene. */
-  estadoSync: () => ({ sesion: false, ocupada: false, pendientes: false }),
-  sincronizarAhora: async () => {},
+  /** Lo completa sync/supabase-sync.js. sinNube = compilación de prueba; pendientes = hay cambios de este equipo que la nube aún no tiene. */
+  estadoSync: () => ({ sinNube: false, sesion: false, ocupada: false, pendientes: false }),
+  /** Resuelve a true solo si la sincronización terminó completa. */
+  sincronizarAhora: async () => false,
   leerVersionPublicada: async () => null,
   enlaceInstalador: async () => null,
   /** Tras cada sincronización completa y tras cada guardado (features/actualizacion.js). */

@@ -5,7 +5,11 @@ import { createClient } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
-import { estaBloqueado, loadFinConfig, save, saveHooks, vaciarDeshacer } from '../core/ui.js';
+import { loadFinConfig, save, saveHooks, vaciarDeshacer } from '../core/ui.js';
+
+import { estaBloqueado } from '../core/bloqueo.js';
+
+import { recuperacion } from '../core/recuperacion.js';
 
 import '../domain/machines.js';
 
@@ -518,11 +522,14 @@ async function leerNube() {
       .map(([, fila]) => fila);
   }
 
+/** Resuelve a true solo si la vuelta terminó completa. */
 async function syncAll() {
+    await recuperacion.revisada; // si hay que rehacer una restauración, la página recarga antes de sincronizar
     if (!supabase || busy || estaBloqueado() || typeof state.db === 'undefined') return;
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
     if (sessionError) return status('No se pudo validar la sesión: ' + sessionError.message, 'error');
     if (!sessionData.session) return status('Inicia sesión para sincronizar.', 'error');
+    if (busy || estaBloqueado()) return;
     busy = true;
     const cambiosAlEmpezar = cambios;
     try {
@@ -591,6 +598,7 @@ async function syncAll() {
       lastSnapshot = snapshotNow();
       status('Sincronización completada: ' + collectionEntries().length + ' registros operativos compartidos.', 'ok');
       services.trasSincronizar();
+      return true;
     } catch (err) {
       status('Error de sincronización: ' + (err?.message || String(err)), 'error');
       console.error('[Chiaplast Supabase]', err);
@@ -616,7 +624,7 @@ let haySesion = false;
 
 /** Lo usan el respaldo y el aviso de versión sin depender de este módulo. */
 Object.assign(services, {
-  estadoSync: () => ({ sesion: haySesion, ocupada: busy, pendientes: haySesion && (cambios !== cambiosSubidos || getPendingDeletions().length > 0) }),
+  estadoSync: () => ({ sinNube: PRUEBA, sesion: haySesion, ocupada: busy, pendientes: haySesion && (cambios !== cambiosSubidos || getPendingDeletions().length > 0) }),
   sincronizarAhora: () => syncAll(),
   leerVersionPublicada,
   enlaceInstalador,

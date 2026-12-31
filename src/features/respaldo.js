@@ -3,7 +3,11 @@ import { services } from '../core/services.js';
 
 import { state } from '../core/state.js';
 
-import { bloquearGuardado, descargarArchivo, toast } from '../core/ui.js';
+import { descargarArchivo, save, toast } from '../core/ui.js';
+
+import { bloquearPantalla, desbloquearPantalla } from '../core/bloqueo.js';
+
+import { CLAVE_AVISO, RESTAURANDO, conCandado, hayIndexedDB, recuperacion } from '../core/recuperacion.js';
 
 import { VERSION } from '../core/version.js';
 
@@ -11,11 +15,11 @@ import { esAndroid } from '../core/descargas.js';
 
 import { iso } from '../domain/dates.js';
 
-import { ETIQUETAS, aplicarPlan, contar, crearRespaldo, leerLocales, leerRespaldo, planDeRestauracion } from '../data/respaldo.js';
+import { ETIQUETAS, adoptarIds, aplicarPlan, contar, crearRespaldo, leerLocales, leerRespaldo, planDeRestauracion, sinIdentificador } from '../data/respaldo.js';
+
+import { CLAVE_EN_CURSO, abrirBase, aplicarConDiario, leerCopiaPrevia } from '../data/diario.js';
 
 const CLAVE_ULTIMO = 'SL_ULTIMO_RESPALDO';
-/** Mensaje para mostrar después de recargar (sessionStorage). */
-export const CLAVE_AVISO = 'SL_AVISO_AL_ABRIR';
 
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 const dos = n => String(n).padStart(2, '0');
@@ -30,6 +34,7 @@ export function mostrarUltimoRespaldo() {
   if (boton) boton.title = 'Exportar respaldo JSON' + (fecha ? ' · último: ' + fecha : '');
 }
 
+/** Arma el texto del respaldo y lo entrega. Resuelve al texto, o a '' si no se pudo. */
 async function guardarCopia(nombre, mensaje) {
   let texto;
   try {
@@ -38,14 +43,14 @@ async function guardarCopia(nombre, mensaje) {
   } catch (error) {
     console.error('[Respaldo]', error);
     toast('No se pudo armar el respaldo', 'err');
-    return false;
+    return '';
   }
-  return descargarArchivo(nombre, new Blob([texto], { type: 'application/json' }), mensaje);
+  return await descargarArchivo(nombre, new Blob([texto], { type: 'application/json' }), mensaje) ? texto : '';
 }
 
 /** Descarga el respaldo completo. Resuelve a true si se entregó el archivo. */
 export async function exportData() {
-  const listo = await guardarCopia('Chiaplast_Statistics_respaldo_' + sello() + '.json', 'Respaldo descargado');
+  const listo = !!await guardarCopia('Chiaplast_Statistics_respaldo_' + sello() + '.json', 'Respaldo descargado');
   if (listo) { try { localStorage.setItem(CLAVE_ULTIMO, new Date().toISOString()); } catch {} mostrarUltimoRespaldo(); }
   return listo;
 }
@@ -59,20 +64,23 @@ function leerTexto(archivo) {
   });
 }
 
-function preguntaRestaurar(respaldo) {
+function preguntaRestaurar(respaldo, nuevos, titulo) {
   const aqui = contar(state.db, leerLocales(localStorage, state.db));
   const alla = respaldo.conteo;
   const solo = respaldo.completo ? () => true : k => k !== 'catalogo' && k !== 'fotos' && k !== 'listas';
   const filas = Object.keys(ETIQUETAS).filter(k => solo(k) && (aqui[k] || alla[k])).map(k => ETIQUETAS[k] + ': ' + (aqui[k] || 0) + ' / ' + (alla[k] || 0));
   const sync = services.estadoSync();
+  const total = Object.values(nuevos).reduce((a, n) => a + n, 0);
   return [
-    'Restaurar respaldo' + (respaldo.creado ? ' del ' + fechaLegible(respaldo.creado) : ' de una versión anterior') + (respaldo.version ? ' (versión ' + respaldo.version + ')' : ''),
+    titulo || 'Restaurar respaldo' + (respaldo.creado ? ' del ' + fechaLegible(respaldo.creado) : ' de una versión anterior') + (respaldo.version ? ' (versión ' + respaldo.version + ')' : ''),
     '',
     'En este equipo / En el archivo',
     ...filas,
     ...(respaldo.omitidos ? ['Renglones dañados que se omiten: ' + respaldo.omitidos] : []),
+    ...(total && !sync.sinNube ? ['', 'Este archivo es de una versión antigua. Se agregarán como nuevos ' + total + ' registros que no se encontraron iguales aquí ('
+      + Object.keys(nuevos).map(k => ETIQUETAS[k] + ': ' + nuevos[k]).join(', ') + '). Si alguno solo cambió después del archivo, quedará repetido.'] : []),
     '',
-    'Lo de este equipo se cambia por lo del archivo. Antes se descarga una copia de lo actual.',
+    'Lo de este equipo se cambia por lo del archivo. Antes se guarda una copia de lo actual, en la app y en tus descargas.',
     ...(sync.pendientes ? ['Hay cambios de este equipo que aún no suben a la nube: solo quedarán en esa copia.'] : []),
     'En la nube no se borra nada: al sincronizar, lo más nuevo que haya ahí vuelve a bajar y lo que ya se borró ahí sigue borrado.',
     '',
@@ -80,42 +88,122 @@ function preguntaRestaurar(respaldo) {
   ].join('\n');
 }
 
+/** Motivo para no restaurar que se le muestra a la persona. Quien lo lanza no cambió nada. */
+class Alto extends Error {}
+
+const SIN_IDS = 'Este archivo es de una versión antigua y sus registros se repetirían en la nube. Inicia sesión y sincroniza antes de restaurarlo. No se cambió nada.';
+
+async function esperarSincronizacion() {
+  for (let i = 0; services.estadoSync().ocupada && i < 100; i++) await esperar(200);
+  if (services.estadoSync().ocupada) throw new Alto('La sincronización sigue en curso. Inténtalo en un momento. No se cambió nada.');
+}
+
+/** Sin identificadores, solo se reconoce un registro si este equipo ya tiene lo de la nube. La versión de prueba nunca sube nada. */
+async function prepararIds(respaldo) {
+  if (services.estadoSync().sinNube || !Object.keys(sinIdentificador(respaldo.db)).length) return {};
+  if (!services.estadoSync().sesion) throw new Alto(SIN_IDS);
+  await esperarSincronizacion();
+  if (!await services.sincronizarAhora()) throw new Alto(SIN_IDS);
+  return adoptarIds(respaldo.db, state.db);
+}
+
+const lleno = error => error?.name === 'QuotaExceededError' || error?.code === 22;
+/** Todo lo que se va a guardar en la copia: si cambia antes de escribir, la copia ya no sirve. */
+const huellaActual = () => JSON.stringify([state.db, leerLocales(localStorage, state.db)]);
+
+/** Con la pantalla tapada: copia lo actual, revisa que nada cambió y escribe todo o nada. */
+async function reemplazarDatos(respaldo) {
+  if (recuperacion.otraGuardo) throw new Alto('Hay cambios hechos en otra ventana de la app. Cierra las demás, vuelve a abrir esta e inténtalo de nuevo. No se cambió nada.');
+  const antes = huellaActual(), igual = () => huellaActual() === antes && !recuperacion.otraGuardo;
+  const nombre = 'Chiaplast_Statistics_antes_de_restaurar_' + sello() + '.json';
+  const copia = await guardarCopia(nombre, 'Copia de lo actual descargada');
+  if (!copia) { await esperar(1500); throw new Alto('Sin la copia de lo actual no se restaura. No se cambió nada.'); }
+  if (!esAndroid()) await esperar(1500); // que la descarga arranque antes de recargar la página
+  const plan = planDeRestauracion(localStorage, state.db, respaldo);
+  try {
+    if (!hayIndexedDB()) throw Object.assign(new Error('Sin IndexedDB'), { sinDiario: true });
+    await aplicarConDiario({ almacen: localStorage, base: abrirBase(window.indexedDB), plan, copia, igual });
+    return;
+  } catch (error) {
+    if (!error.sinDiario) throw error;
+    console.warn('[Respaldo] Sin diario en IndexedDB:', error);
+  }
+  // Un navegador no avisa si la descarga se canceló, y esta vez no hay copia dentro de la app.
+  if (!esAndroid() && !confirm('No se pudo guardar la copia de lo actual dentro de la app.\n\n¿Ya está en tus descargas el archivo ' + nombre + '?')) {
+    throw new Alto('Sin la copia de lo actual no se restaura. No se cambió nada.');
+  }
+  if (!igual()) throw Object.assign(new Error('Los datos cambiaron'), { cambio: true });
+  aplicarPlan(localStorage, plan);
+  localStorage.removeItem(CLAVE_EN_CURSO);
+}
+
+/** Pregunta, tapa la pantalla, reemplaza y recarga. Solo una ventana a la vez; las demás se tapan al ver la señal. */
+async function restaurar(respaldo, titulo) {
+  const nuevos = await prepararIds(respaldo);
+  if (!confirm(preguntaRestaurar(respaldo, nuevos, titulo))) { toast('Restauración cancelada. No se cambió nada.'); return; }
+  await esperarSincronizacion();
+  const hecho = await conCandado(async () => {
+    bloquearPantalla(RESTAURANDO);
+    try {
+      localStorage.setItem(CLAVE_EN_CURSO, String(Date.now()));
+      await reemplazarDatos(respaldo);
+      try { sessionStorage.setItem(CLAVE_AVISO, 'Respaldo restaurado'); } catch {}
+    } catch (error) {
+      if (!error.pendiente) {
+        localStorage.removeItem(CLAVE_EN_CURSO);
+        if (desbloquearPantalla()) save();
+        throw error;
+      }
+      console.error('[Respaldo]', error); // la señal se queda: al recargar se recupera antes de abrir
+    }
+    location.reload();
+    return new Promise(() => {}); // el candado y el bloqueo duran hasta que la página se va
+  }, false);
+  if (hecho === false) throw new Alto('Otra ventana está restaurando un respaldo. No se cambió nada.');
+}
+
 let restaurando = false;
 
-/** Restaura un respaldo: revisa, pregunta, descarga una copia de lo actual, aplica todo o nada y recarga la app. */
-export async function importData(e) {
-  const campo = e?.target, archivo = campo?.files?.[0];
-  if (!archivo || restaurando) return;
+async function intentar(hacer) {
+  if (restaurando) return;
   restaurando = true;
   try {
+    await recuperacion.revisada; // el diario de la restauración anterior ya quedó resuelto
+    await hacer();
+  } catch (error) {
+    if (!(error instanceof Alto)) console.error('[Respaldo]', error);
+    toast(error instanceof Alto ? error.message
+      : error.cambio ? 'Los datos cambiaron mientras se hacía la copia. Inténtalo de nuevo. No se cambió nada.'
+        : lleno(error) ? 'No hay espacio suficiente en este equipo para restaurar. No se cambió nada.' : 'No se pudo restaurar. No se cambió nada.', 'err');
+  } finally { restaurando = false; }
+}
+
+/** Restaura un respaldo elegido: revisa, pregunta, guarda una copia de lo actual, aplica todo o nada y recarga la app. */
+export async function importData(e) {
+  const campo = e?.target, archivo = campo?.files?.[0];
+  if (!archivo) return;
+  await intentar(async () => {
     let texto;
-    try { texto = await leerTexto(archivo); } catch { toast('No se pudo leer el archivo. No se cambió nada.', 'err'); return; }
+    try { texto = await leerTexto(archivo); } catch { throw new Alto('No se pudo leer el archivo. No se cambió nada.'); }
     const respaldo = leerRespaldo(texto);
-    if (!respaldo.ok) { toast(respaldo.error, 'err'); return; }
-    if (!confirm(preguntaRestaurar(respaldo))) { toast('Restauración cancelada. No se cambió nada.'); return; }
-    if (!await guardarCopia('Chiaplast_Statistics_antes_de_restaurar_' + sello() + '.json', 'Copia de lo actual descargada')) {
-      await esperar(1500);
-      toast('Sin la copia de lo actual no se restaura. No se cambió nada.', 'err');
-      return;
-    }
-    if (!esAndroid()) await esperar(1500); // que la descarga arranque antes de recargar la página
-    for (let i = 0; services.estadoSync().ocupada && i < 100; i++) await esperar(200);
-    if (services.estadoSync().ocupada) { toast('La sincronización sigue en curso. Inténtalo en un momento. No se cambió nada.', 'err'); return; }
-    // Desde aquí hasta recargar no se cede el turno: nada puede guardar encima.
-    try {
-      aplicarPlan(localStorage, planDeRestauracion(localStorage, state.db, respaldo));
-    } catch (error) {
-      console.error('[Respaldo]', error);
-      if (error.pendiente) { bloquearGuardado(); location.reload(); return; }
-      const lleno = error?.name === 'QuotaExceededError' || error?.code === 22;
-      toast(lleno ? 'No hay espacio suficiente en este equipo para restaurar. No se cambió nada.' : 'No se pudo restaurar. No se cambió nada.', 'err');
-      return;
-    }
-    bloquearGuardado();
-    try { sessionStorage.setItem(CLAVE_AVISO, 'Respaldo restaurado'); } catch {}
-    location.reload();
-  } finally {
-    restaurando = false;
-    if (campo && 'value' in campo) campo.value = ''; // permite volver a elegir el mismo archivo
-  }
+    if (!respaldo.ok) throw new Alto(respaldo.error);
+    await restaurar(respaldo);
+  });
+  if (campo && 'value' in campo) campo.value = ''; // permite volver a elegir el mismo archivo
+}
+
+/** Botón del panel de sincronización: solo se ve si hay una copia de antes de la última restauración. */
+export async function iniciarCopiaPrevia() {
+  const caja = document.getElementById('copiaPrevia'), boton = document.getElementById('copiaPreviaBtn');
+  if (!caja || !boton) return;
+  await recuperacion.revisada;
+  if (!recuperacion.fechaCopia) return;
+  const titulo = 'Volver a lo que había antes de restaurar (' + fechaLegible(recuperacion.fechaCopia) + ')';
+  boton.textContent = titulo;
+  caja.hidden = false;
+  boton.addEventListener('click', () => intentar(async () => {
+    const respaldo = leerRespaldo(await leerCopiaPrevia(abrirBase(window.indexedDB)));
+    if (!respaldo.ok) throw new Alto(respaldo.error);
+    await restaurar(respaldo, titulo);
+  }));
 }

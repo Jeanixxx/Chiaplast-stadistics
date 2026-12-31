@@ -1,5 +1,5 @@
 /**
- * Punto de entrada. Carga los módulos en el mismo orden que el app.js original
+ * La app completa (la abre main.js). Carga los módulos en el mismo orden que el app.js original
  * y expone en window solo los handlers referenciados desde el HTML (onclick, onchange, ...).
  */
 import './vendor.js';

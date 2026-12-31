@@ -8,6 +8,10 @@ import { esc } from './format.js';
 
 import { entregarArchivo } from './descargas.js';
 
+import { anotarGuardadoPendiente, estaBloqueado } from './bloqueo.js';
+
+import { recuperacion } from './recuperacion.js';
+
 
 
 import { services, VIEW_CONFIG } from './services.js';
@@ -51,6 +55,7 @@ state._prevDbJson = null;
 export function vaciarDeshacer(){ UNDO_STACK.length=0; }
 
 export function undoLastChange(){
+  if(estaBloqueado()) return;
   if(!UNDO_STACK.length){ toast('No hay cambios para deshacer','err'); return; }
   const last=UNDO_STACK.pop();
   try{
@@ -71,15 +76,8 @@ export function toggleFocusMode(){
 /** Hooks de guardado: el sincronizador se registra aquí (antes se reemplazaba save() globalmente). */
 export const saveHooks = { before: [], after: [] };
 
-let guardadoBloqueado=false;
-
-/** Tras restaurar un respaldo y hasta que la página recarga, nada debe escribir la base anterior encima. */
-export function bloquearGuardado(){ guardadoBloqueado=true; }
-
-export function estaBloqueado(){ return guardadoBloqueado; }
-
 export function save(){
-  if(guardadoBloqueado) return;
+  if(estaBloqueado()){ anotarGuardadoPendiente(); return; }
   // Igual que el wrapper original: un error en "antes" impide guardar; un error en "después" se propaga tras guardar.
   saveHooks.before.forEach(fn=>fn());
   const result = persistDb();
@@ -96,6 +94,7 @@ function persistDb(){
   }catch{}
   state._prevDbJson=JSON.stringify(state.db);
   localStorage.setItem('SL_CMMS_DB_v2',state._prevDbJson);
+  recuperacion.otraGuardo=false;
   try{ services.syncMaintenanceStorageFromDb(); }catch{}
   try{ services.invalidateHistoryCache(); }catch{}
   services.anotarConteo();
