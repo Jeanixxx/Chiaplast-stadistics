@@ -1,0 +1,110 @@
+# Solo comprueba y arma archivos de prueba: no publica nada y no usa ningún secreto.
+name: Pruebas de la etapa 1
+
+on:
+  push:
+    branches:
+      - etapa-1-respaldo-y-candados
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Build static web app
+        run: npm run build
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check dist/app.js
+          node --check dist/sw.js
+          node --check electron/main.cjs
+
+      - name: Install Chromium for the tests
+        run: npx playwright install --with-deps chromium
+
+      # Incluye unitarias, respaldo, humo y etapa 1. Usan una nube falsa; no se conectan a Supabase.
+      - name: Run tests
+        run: npm test
+
+      - name: Package web bundle
+        run: |
+          cd dist
+          zip -r ../statistics-prueba-web.zip .
+
+      - name: Upload web bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: statistics-prueba-web
+          path: statistics-prueba-web.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Package web assets for native Android WebView
+        run: |
+          mkdir -p android/app/src/main/assets/public
+          cp -R dist/. android/app/src/main/assets/public/
+
+      # Se instala como "Chiaplast Prueba" (com.chiaplast.gestion.prueba), aparte de la app real.
+      - name: Build test APK
+        run: ./gradlew assembleDebug
+        working-directory: android
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: statistics-prueba-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

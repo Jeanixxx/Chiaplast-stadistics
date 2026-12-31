@@ -9,3 +9,17 @@ export function compararVersiones(a, b) {
   if (!x || !y) return null;
   return (x[0] - y[0]) || (x[1] - y[1]) || (x[2] - y[2]);
 }
+
+/** Valida statistics.json (tipo: 'windows', 'android' o 'web'). Devuelve {version, notas, archivo} para esta plataforma, o null. */
+export function leerAviso(texto, tipo, actual) {
+  let r;
+  try { r = JSON.parse(texto); } catch { return null; }
+  if (!r || typeof r !== 'object' || typeof r.version !== 'string') return null;
+  if (!(compararVersiones(r.version, actual) > 0)) return null;
+  const notas = typeof r.notas === 'string' ? r.notas.trim().slice(0, 300) : '';
+  if (tipo === 'web') return { version: r.version, notas, archivo: '' };
+  const a = r[tipo];
+  const bien = a && typeof a === 'object' && typeof a.archivo === 'string' && /^[\w][\w.-]{0,120}\.(exe|apk)$/i.test(a.archivo)
+    && typeof a.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(a.sha256);
+  return bien ? { version: r.version, notas, archivo: a.archivo } : null;
+}

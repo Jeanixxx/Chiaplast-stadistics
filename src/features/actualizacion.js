@@ -8,7 +8,7 @@ import { state } from '../core/state.js';
 
 import { toast } from '../core/ui.js';
 
-import { VERSION, compararVersiones } from '../core/version.js';
+import { VERSION, leerAviso } from '../core/version.js';
 
 import { abrirFuera, esAndroid } from '../core/descargas.js';
 
@@ -20,20 +20,6 @@ const CLAVE_VISTA = 'SL_VERSION_VISTA';
 const CADA = 6 * 60 * 60 * 1000;
 
 const plataforma = () => esAndroid() ? 'android' : /\bElectron\//.test(navigator.userAgent) ? 'windows' : 'web';
-
-/** Valida el archivo publicado. Devuelve {version, notas, archivo} para esta plataforma, o null. */
-export function leerAviso(texto, tipo, actual) {
-  let r;
-  try { r = JSON.parse(texto); } catch { return null; }
-  if (!r || typeof r !== 'object' || typeof r.version !== 'string') return null;
-  if (!(compararVersiones(r.version, actual) > 0)) return null;
-  const notas = typeof r.notas === 'string' ? r.notas.trim().slice(0, 300) : '';
-  if (tipo === 'web') return { version: r.version, notas, archivo: '' };
-  const a = r[tipo];
-  const bien = a && typeof a === 'object' && typeof a.archivo === 'string' && /^[\w][\w.-]{0,120}\.(exe|apk)$/i.test(a.archivo)
-    && typeof a.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(a.sha256);
-  return bien ? { version: r.version, notas, archivo: a.archivo } : null;
-}
 
 let aviso = null;
 let ultimaRevision = 0;

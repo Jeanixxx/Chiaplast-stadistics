@@ -13,15 +13,29 @@ La opción recomendada para una computadora Windows es el instalador `.exe` gene
 
 El instalador no está firmado digitalmente, por lo que Windows puede mostrar una advertencia de seguridad. Instálalo únicamente si verificaste que proviene de este repositorio.
 
-## Descargar la APK Android desde GitHub
+## APK de Android
 
-1. Abre **Actions**.
-2. Selecciona la ejecución de **Build Android APK (native WebView, no Capacitor)** para la rama `feature/supabase-sync`.
-3. Espera a que la ejecución termine correctamente.
-4. En **Artifacts**, descarga `chiaplast-android-native-debug-apk`.
-5. Extrae el ZIP e instala `app-debug.apk` en tu tablet. Android puede pedir autorización para instalar aplicaciones de esa fuente.
+El workflow **Build Android APK** genera una de dos cosas:
 
-La APK es de depuración para pruebas y no está preparada para publicarse en Google Play. Los artefactos de Actions se conservan durante 30 días.
+- **`chiaplast-android-apk`** (versión final): solo si el repositorio tiene los cuatro secretos de firma `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`. Todas las versiones finales deben ir firmadas con la misma llave; así se instala una encima de otra sin desinstalar ni perder datos. La llave no está en el repositorio y no se puede volver a crear: guárdala fuera de GitHub.
+- **`PRUEBA-no-instalar-en-planta-apk`**: si no hay secretos. Se instala como «Chiaplast Prueba», aparte de la app real y con sus propios datos. No sirve para actualizar.
+
+**No desinstales la app de un equipo de trabajo sin respaldar antes**: desinstalar borra lo que no esté en la nube. La primera vez que se pase de una APK de depuración a la versión final sí hay que desinstalar, porque la firma cambia.
+
+## Versión
+
+El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.2.0 es 10200.
+
+Para avisar de una versión nueva, la app lee `statistics.json` del almacén **privado** `chiaplast-versiones` de Supabase, solo con sesión iniciada. Si no existe, no dice nada. Formato:
+
+```json
+{
+  "version": "1.3.0",
+  "notas": "Qué cambia, en una línea",
+  "windows": { "archivo": "Chiaplast-1.3.0.exe", "sha256": "64 caracteres" },
+  "android": { "archivo": "chiaplast-1.3.0.apk", "sha256": "64 caracteres" }
+}
+```
 
 ## Probar localmente
 
@@ -40,7 +54,7 @@ La clave de cliente configurada es una publishable key. Nunca agregar una clave 
 ```bash
 npm ci          # dependencias exactas (lockfile)
 npm run build   # genera dist/: bundle JavaScript, HTML, CSS, manifest y service worker
-npm test        # pruebas unitarias + prueba de humo en Chromium sobre dist/ (requiere Playwright; ver abajo)
+npm test        # unitarias, respaldo, humo y etapa 1 en Chromium sobre dist/ (requiere Playwright; ver abajo)
 ```
 
 - Las librerías (Chart.js, jsPDF y Supabase) se empaquetan dentro de `dist/app.js`; ya no se cargan desde CDN.
@@ -51,7 +65,15 @@ npm test        # pruebas unitarias + prueba de humo en Chromium sobre dist/ (re
 
 ## Datos y limitaciones actuales
 
-La aplicación principal mantiene datos en `localStorage`. El sincronizador cubre las colecciones operativas indicadas arriba; no sincroniza preferencias de interfaz ni métricas derivadas. Borrar datos de la app o cambiar de navegador puede afectar los datos locales. Exporta respaldos antes de actualizar.
+La aplicación principal mantiene datos en `localStorage`. El sincronizador cubre las colecciones operativas indicadas arriba; no sincroniza preferencias de interfaz ni métricas derivadas. Borrar datos de la app o cambiar de navegador puede afectar los datos locales. Exporta un respaldo antes de actualizar.
+
+### Respaldo
+
+El botón **JSON** descarga un archivo con todo lo del equipo: la base, el catálogo de máquinas editado, las listas de preventivos del Dashboard, las fotos de las notas y los valores de finanzas. No incluye la sesión ni datos internos de la sincronización. Lleva una suma de comprobación: un archivo cortado o editado se rechaza.
+
+El botón **⇧** lo restaura (también acepta los respaldos del formato anterior). Enseña cuántos registros hay en el equipo y en el archivo, pregunta, descarga una copia de lo actual y aplica todo o nada; si algo falla o la app se cierra a la mitad, los datos vuelven a como estaban. Con sesión iniciada no borra nada de la nube: lo más nuevo que haya ahí vuelve a bajar, y lo que ya se borró ahí sigue borrado.
+
+Las personas del equipo no vienen en el código: un equipo nuevo empieza con la lista vacía y la recibe de la nube al iniciar sesión.
 
 ## Estructura del código
 
@@ -60,12 +82,17 @@ index.html               Marcado de la interfaz (punto de entrada; carga dist/ap
 src/
   main.js                Entrada: orden de carga, handlers expuestos en window y service worker
   vendor.js              Chart.js, jsPDF y Supabase empaquetados (globales window.Chart, window.jspdf, window.supabase)
+  core/version.js        Número de versión (lo pone el build) y lectura del aviso de versión nueva
+  core/recuperacion.js   Primer módulo: deshace una restauración que quedó a medias
+  core/descargas.js      Entrega de archivos (navegador, Windows y Android)
   core/state.js          Estado mutable único (state.db, state.currentView, ...)
   core/services.js       Registro de servicios de capas superiores (render, navegación, selectores); lo completa bootstrap.js
   core/format.js         Escape HTML y badges (puros)
   core/ui.js             Guardado (save + hooks), notificaciones, preferencias
-  data/seed.js           Datos iniciales (semilla)
+  data/seed.js           Datos iniciales (semilla, sin personas)
+  data/respaldo.js       Formato, revisión y restauración de respaldos (puro)
   domain/dates.js        Fechas locales puras (iso, parseLocalDate, now)
+  domain/saneo.js        Limpieza de números en registros que llegan de fuera (puro)
   domain/proxima-falla.js  Cálculo puro de próxima falla (con pruebas unitarias)
   domain/                Reglas de negocio sin DOM: máquinas, clasificación de fallas, producción, predicciones
   features/              Flujos: importación semanal/mensual, equipo, comidas, informes PDF, compras, financiero
@@ -77,7 +104,9 @@ src/
 pwa/sw.template.js       Plantilla del service worker (el build genera versión de caché y lista de precarga)
 scripts/build-web.mjs    Build con esbuild
 tests/unit.mjs           Pruebas unitarias de lógica pura
+tests/respaldo.mjs       Pruebas unitarias de respaldo, restauración, números y versión
 tests/smoke.mjs          Prueba de humo end-to-end
+tests/etapa1.mjs         Pruebas en navegador con una nube falsa
 ```
 
 Convenciones: los módulos se comunican por `import`/`export`; el estado compartido vive solo en `state`. Las capas bajas (núcleo, dominio, features) no importan vistas ni modales: llaman a `services`, que `bootstrap.js` completa. El grafo de imports no tiene ciclos. Solo los handlers que el HTML invoca (`onclick="..."`) se exponen en `window`.

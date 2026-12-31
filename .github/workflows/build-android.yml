@@ -50,14 +50,58 @@ jobs:
           mkdir -p android/app/src/main/assets/public
           cp -R dist/. android/app/src/main/assets/public/
 
-      - name: Build native Android APK (no Capacitor)
+      # La versión final solo se genera con la llave fija guardada en los secretos del repositorio.
+      # Sin ella se compila una de prueba, que se instala aparte y no sirve para actualizar la app de la planta.
+      - name: Prepare release signing key
+        id: firma
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" && -z "$ANDROID_KEYSTORE_PASSWORD" && -z "$ANDROID_KEY_ALIAS" && -z "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "lista=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=APK de PRUEBA::No están los secretos de firma. Se genera solo un APK de prueba: NO instalar en equipos de trabajo."
+            exit 0
+          fi
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "::error::Faltan secretos de firma: hacen falta los cuatro (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/chiaplast-release.jks"
+          test -s "$RUNNER_TEMP/chiaplast-release.jks"
+          echo "lista=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed release APK
+        if: steps.firma.outputs.lista == 'true'
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/chiaplast-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+        working-directory: android
+
+      - name: Upload signed release APK
+        if: steps.firma.outputs.lista == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chiaplast-android-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build test APK (compile check only)
+        if: steps.firma.outputs.lista != 'true'
         run: ./gradlew assembleDebug
         working-directory: android
 
-      - name: Upload debug APK
+      - name: Upload test APK
+        if: steps.firma.outputs.lista != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: chiaplast-android-native-debug-apk
+          name: PRUEBA-no-instalar-en-planta-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
