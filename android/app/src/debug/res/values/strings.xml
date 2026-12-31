@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- La compilación de prueba se instala junto a la app real, con otro nombre y otros datos. -->
+    <string name="app_name">Chiaplast Prueba</string>
+    <string name="title_activity_main">Chiaplast Prueba</string>
+</resources>

@@ -1,5 +1,25 @@
 apply plugin: 'com.android.application'
 
+// Versión: única fuente, package.json. 1.2.0 -> versionCode 10200.
+def versionApp = new groovy.json.JsonSlurper().parse(file('../../package.json'), 'UTF-8').version as String
+if (!(versionApp ==~ /\d+\.\d{1,2}\.\d{1,2}/)) {
+    throw new GradleException("package.json: la version debe ser del tipo 1.2.0 (es ${versionApp})")
+}
+def partesVersion = versionApp.tokenize('.').collect { it as Integer }
+def codigoVersion = partesVersion[0] * 10000 + partesVersion[1] * 100 + partesVersion[2]
+
+// Firma final: solo desde variables de entorno (secretos de GitHub). Aquí no va ninguna llave ni contraseña.
+def firmaRuta = System.getenv('ANDROID_KEYSTORE_PATH')
+def firmaClaveAlmacen = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def firmaAlias = System.getenv('ANDROID_KEY_ALIAS')
+def firmaClaveLlave = System.getenv('ANDROID_KEY_PASSWORD')
+def firmaValores = [firmaRuta, firmaClaveAlmacen, firmaAlias, firmaClaveLlave]
+def firmaCompleta = firmaValores.every { it != null && !it.trim().isEmpty() }
+def firmaParcial = !firmaCompleta && firmaValores.any { it != null && !it.trim().isEmpty() }
+if (firmaParcial) {
+    throw new GradleException('La firma final necesita ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS y ANDROID_KEY_PASSWORD.')
+}
+
 android {
     namespace = "com.chiaplast.gestion"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -8,24 +28,50 @@ android {
         applicationId "com.chiaplast.gestion"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.1"
+        versionCode codigoVersion
+        versionName versionApp
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (firmaCompleta) {
+            release {
+                storeFile file(firmaRuta)
+                storePassword firmaClaveAlmacen
+                keyAlias firmaAlias
+                keyPassword firmaClaveLlave
+            }
+        }
     }
 
     buildTypes {
         debug {
             minifyEnabled false
+            // Otra identidad: no toca ni reemplaza la app instalada en la planta.
+            applicationIdSuffix ".prueba"
+            versionNameSuffix "-prueba"
         }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (firmaCompleta) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// Una versión final sin la llave fija no se podría actualizar después: mejor no generarla.
+tasks.matching { it.name == 'packageRelease' || it.name == 'bundleRelease' }.configureEach {
+    doFirst {
+        if (!firmaCompleta) {
+            throw new GradleException('La version final debe ir firmada. Configura las cuatro variables ANDROID_KEY*.')
+        }
     }
 }
 
