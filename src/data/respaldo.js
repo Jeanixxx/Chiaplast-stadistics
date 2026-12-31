@@ -7,7 +7,7 @@ import { sanearDb } from '../domain/saneo.js';
 export const CLAVE_DB = 'SL_CMMS_DB_v2';
 export const FORMATO = 'chiaplast-statistics-respaldo';
 export const FORMATO_V = 1;
-/** Diario de una restauración en curso: guarda los valores anteriores hasta terminar. */
+/** Diario de reserva, para equipos sin IndexedDB: guarda los valores anteriores hasta terminar. */
 export const CLAVE_DIARIO = 'SL_RESTAURACION_DIARIO_V1';
 
 const CLAVE_CATALOGO = 'SL_MACHINE_DB_CUSTOM';
@@ -207,9 +207,10 @@ function huella(coleccion, fila) {
 
 /**
  * Los respaldos de antes de la sincronización no traen identificadores. Si el mismo registro ya está en este equipo,
- * toma el suyo; si no, al sincronizar se subiría repetido.
+ * toma el suyo; si no, al sincronizar se subiría repetido. Por eso el equipo debe tener ya lo de la nube.
+ * Devuelve cuántos registros siguen sin identificador, por colección: entran como nuevos.
  */
-function adoptarIds(db, dbActual) {
+export function adoptarIds(db, dbActual) {
   const actuales = new Map(listasDe(dbActual));
   const usados = idsDe(db);
   listasDe(db).forEach(([coleccion, filas]) => {
@@ -232,6 +233,21 @@ function adoptarIds(db, dbActual) {
       }
     });
   });
+  return sinIdentificador(db);
+}
+
+// Lo que se sincroniza fila por fila (COLLECTIONS en sync/supabase-sync.js).
+const SINCRONIZADAS = ['events', 'workOrders', 'pm', 'machines', 'cards', 'chassis', 'parts', 'negligencia', 'history', 'kanban', 'reminders',
+  'technicalNotes', 'dailyChecks', 'pmChecks', 'meal.employees', 'meal.historial', 'meal.semanaActual'];
+
+/** Cuántos registros de los que van a la nube no traen identificador: {coleccion: n}, vacío si todos lo traen. */
+export function sinIdentificador(db) {
+  const n = {};
+  listasDe(db).forEach(([coleccion, filas]) => {
+    const faltan = SINCRONIZADAS.includes(coleccion) ? filas.filter(f => f && typeof f === 'object' && !idDe(f)).length : 0;
+    if (faltan) n[coleccion] = faltan;
+  });
+  return n;
 }
 
 /**
@@ -272,7 +288,8 @@ export function planDeRestauracion(almacen, dbActual, respaldo) {
     const ids = idsDe(db);
     plan.set(CLAVE_BORRADOS, JSON.stringify(borrados.filter(b => b && !ids.has(b.id) && !String(b.collection).startsWith('config.'))));
   }
-  return [...plan].filter(([k, valor]) => almacen.getItem(k) !== valor);
+  // Van también las que hoy ya son iguales: si se corta la luz, en el disco puede haber quedado un valor anterior.
+  return [...plan];
 }
 
 // Diario: {"v":1,"claves":[[clave, longitud | -1 si no existía], ...]}\n + valores anteriores uno tras otro.
@@ -297,10 +314,12 @@ function regresar(almacen, previo) {
 }
 
 /**
+ * Solo para equipos sin IndexedDB (lo normal es data/diario.js): guarda el diario en el mismo localStorage.
  * Aplica el plan completo o nada. Si algo falla regresa a los valores exactos de antes y lanza el error.
  * Si ni siquiera se pudo regresar, el diario se queda y error.pendiente=true: se corrige al volver a abrir.
  */
-export function aplicarPlan(almacen, plan) {
+export function aplicarPlan(almacen, planCompleto) {
+  const plan = planCompleto.filter(([k, valor]) => almacen.getItem(k) !== valor);
   const previo = plan.map(([k]) => [k, almacen.getItem(k)]);
   almacen.setItem(CLAVE_DIARIO, armarDiario(previo)); // si no cabe, aún no se ha cambiado nada
   try {
