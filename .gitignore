@@ -7,3 +7,11 @@ android/app/build/
 android/local.properties
 android/captures/
 android/.idea/
+
+# Llaves de firma y respaldos con datos de la planta: nunca en el repositorio (es público)
+*.jks
+*.keystore
+Chiaplast_Statistics_respaldo_*.json
+Chiaplast_Statistics_antes_de_restaurar_*.json
+SL_CMMS_backup*.json
+*.tar
