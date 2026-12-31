@@ -203,3 +203,4 @@ await browser.close();
 server.close();
 if (failures.length) { console.error(`\n${failures.length} prueba(s) fallida(s)`); process.exit(1); }
 console.log('\nEtapa 1 OK');
+process.exit(0);
