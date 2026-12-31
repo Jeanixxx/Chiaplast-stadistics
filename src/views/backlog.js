@@ -5,7 +5,7 @@ import { Chart } from '../vendor.js';
 import { predecirProximaFalla } from '../domain/predictions.js';
 import { state } from '../core/state.js';
 
-import { badge, esc, escAttr, save, toast } from '../core/ui.js';
+import { argJs, badge, esc, escAttr, save, toast } from '../core/ui.js';
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
@@ -95,7 +95,7 @@ export function renderSemanaPlanta(){
   document.getElementById('spCritOt').innerHTML=bk.criticas.length?bk.criticas.slice(0,10).map(x=>`
     <div class="item"><div class="flex"><strong>${esc(x.id)} · ${esc(x.machine)}</strong>${badge(x.priority)}</div>
       <div style="font-size:12px;margin-top:4px">${esc(x.fault)}</div>
-      <div class="muted" style="font-size:10px">${esc(x.date)} · ${x.downtime||0} h · ${x.ready?'Listo':'No listo'}</div>
+      <div class="muted" style="font-size:10px">${esc(x.date)} · ${Number(x.downtime)||0} h · ${x.ready?'Listo':'No listo'}</div>
     </div>`).join(''):'<div class="success">No hay OT de prioridad alta/crítica abiertas</div>';
 
   const ratioBadge=bk.ratio>=2&&bk.ratio<=4?'b-ok':bk.ratio<2?'b-warn':'b-bad';
@@ -228,7 +228,7 @@ export function renderFichaMaquina(){
   <div class="card mt">
     <div class="section-title">Últimos eventos</div>
     ${evs.length?`<table><thead><tr><th>Fecha</th><th>Tipo</th><th>Min</th><th>Componente</th><th>Descripción</th></tr></thead><tbody>
-      ${evs.slice(0,15).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.type)}</td><td>${e.minutes||0}</td><td>${esc(e.componente||'—')}</td><td>${esc(e.desc)}</td></tr>`).join('')}
+      ${evs.slice(0,15).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.type)}</td><td>${Number(e.minutes)||0}</td><td>${esc(e.componente||'—')}</td><td>${esc(e.desc)}</td></tr>`).join('')}
     </tbody></table>`:'<div class="empty">Sin eventos en el periodo</div>'}
   </div>`;
 }
@@ -301,7 +301,7 @@ export function renderBacklog(){
   document.getElementById('cr_reserva').value=state.db.crew.reservaEmergenciaPct||'';
 
   const abiertas=state.db.workOrders.filter(x=>x.status!=='Cerrada');
-  document.getElementById('backlogOtTable').innerHTML=abiertas.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${x.downtime||0}</td><td style="text-align:center"><input type="checkbox" ${x.ready?'checked':''} onchange="backlogToggleReady('${x.id}',this.checked)"></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Sin OTs abiertas</td></tr>';
+  document.getElementById('backlogOtTable').innerHTML=abiertas.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${Number(x.downtime)||0}</td><td style="text-align:center"><input type="checkbox" ${x.ready?'checked':''} onchange="backlogToggleReady(${argJs(x.id)},this.checked)"></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Sin OTs abiertas</td></tr>';
 
   const st=getBacklogStats();
   document.getElementById('bkReadyWork').textContent=st.readyWork.toFixed(1);

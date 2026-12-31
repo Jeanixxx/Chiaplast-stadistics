@@ -69,7 +69,7 @@ export function renderMachineDetail(){
     return {p, label:labels[p], stops:e.length, pct:(mi/periodMinutes(p,state.dashRefDate)*100).toFixed(1), hours:(mi/60).toFixed(1), waste:pr.waste, range:iso(rg.start)+(p==='day'?'':' → '+iso(rg.end))};
   });
 
-  const listHtml=evs.length?evs.slice(0,30).map(x=>`<div class="item"><div class="flex"><strong>${esc(x.type)}</strong>${badge(x.severity)}</div><div style="font-size:12px;margin:4px 0">${esc(x.desc)}</div><div class="muted" style="font-size:10px">${esc(x.date)} • ${x.minutes||0} min${(x.kgTarget||x.kgActual)?` • Kg real ${parseKg(x.kgActual)} / obj ${parseKg(x.kgTarget)}`:''}</div></div>`).join(''):'<div class="empty">Sin eventos de <strong>'+esc(mid)+'</strong> en '+esc(rangeTxt)+'</div>';
+  const listHtml=evs.length?evs.slice(0,30).map(x=>`<div class="item"><div class="flex"><strong>${esc(x.type)}</strong>${badge(x.severity)}</div><div style="font-size:12px;margin:4px 0">${esc(x.desc)}</div><div class="muted" style="font-size:10px">${esc(x.date)} • ${Number(x.minutes)||0} min${(x.kgTarget||x.kgActual)?` • Kg real ${parseKg(x.kgActual)} / obj ${parseKg(x.kgTarget)}`:''}</div></div>`).join(''):'<div class="empty">Sin eventos de <strong>'+esc(mid)+'</strong> en '+esc(rangeTxt)+'</div>';
   const compHtml='<div class="muted mt" style="font-size:11px">Comparativa (fecha ref. '+esc(state.dashRefDate)+'):<br>'+comp.map(c=>`<strong>${c.label}</strong> [${esc(c.range)}]: ${c.stops} eventos, ${c.pct}% parado, ${c.hours}h, desperdicio ${c.waste.toLocaleString('es-MX')} kg`).join('<br>')+'</div>';
   document.getElementById('machinePeriodEvents').innerHTML=listHtml+compHtml;
 

@@ -4,7 +4,7 @@ import { Chart } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
-import { badge, esc, save, toast } from '../core/ui.js';
+import { argJs, badge, esc, save, toast } from '../core/ui.js';
 
 import { iso, parseLocalDate } from '../domain/machines.js';
 
@@ -97,12 +97,12 @@ export function renderTeam(){
   if(teamTableEl) teamTableEl.innerHTML=(TEAM()).map((r,i)=>{
     const name=r[0];
     const open=openBy[name]||0;
-    const safeN=esc(name).replace(/'/g,"\\'");
+    const arg=argJs(name);
     return `<tr><td><strong>${esc(name)}</strong></td>
-      <td><input value="${esc(r[1])}" style="width:120px" onchange="teamSetField('${safeN}','rol',this.value)"></td>
-      <td><input value="${esc(r[2])}" style="width:160px" placeholder="PLC, soldadura..." onchange="teamSetField('${safeN}','especialidad',this.value)"></td>
+      <td><input value="${esc(r[1])}" style="width:120px" onchange="teamSetField(${arg},'rol',this.value)"></td>
+      <td><input value="${esc(r[2])}" style="width:160px" placeholder="PLC, soldadura..." onchange="teamSetField(${arg},'especialidad',this.value)"></td>
       <td>${open}</td>
-      <td><select onchange="teamSetField('${safeN}','estado',this.value)">${['Disponible','En OT','Descanso','Inactivo'].map(s=>`<option ${r[4]===s?'selected':''}>${s}</option>`).join('')}</select></td>
+      <td><select onchange="teamSetField(${arg},'estado',this.value)">${['Disponible','En OT','Descanso','Inactivo'].map(s=>`<option ${r[4]===s?'selected':''}>${s}</option>`).join('')}</select></td>
       <td><button class="btn" data-name="${encodeURIComponent(name)}" onclick="selectTeamPerson(decodeURIComponent(this.dataset.name))">Analizar</button> <button class="btn" onclick="removePerson(${i})">✕</button></td></tr>`;
   }).join('')||'<tr><td colspan="6" class="empty">Sin personal registrado</td></tr>';
 

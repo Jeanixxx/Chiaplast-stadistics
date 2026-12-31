@@ -7,6 +7,7 @@ export const services = {
   save: () => {},
   navigateToView: () => {},
   closeModal: () => {},
+  openModal: () => {},
   updateDashPeriodLabel: () => {},
   syncPeriodControls: () => {},
   render: () => {},

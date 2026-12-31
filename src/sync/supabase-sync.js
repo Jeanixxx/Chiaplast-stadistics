@@ -9,6 +9,8 @@ import { save, saveHooks } from '../core/ui.js';
 
 import '../domain/machines.js';
 
+import { sanearFila } from '../domain/saneo.js';
+
 
 const SUPABASE_URL = 'https://kxediwwncowzksycazdt.supabase.co';
 
@@ -400,13 +402,13 @@ function decodeRemote(row) {
       return { id: row.id, collection: data.collection, deleted: true, updatedAt: data.clientUpdatedAt || row.actualizado_en || '' };
     }
     if (data && data._syncVersion === 1 && data.collection && Object.prototype.hasOwnProperty.call(data, 'record')) {
-      return { id: row.id, collection: data.collection, record: data.record, deleted: false,
+      return { id: row.id, collection: data.collection, record: sanearFila(data.collection, data.record), deleted: false,
         updatedAt: data.clientUpdatedAt || row.actualizado_en || '' };
     }
     // Backward compatibility with the first version, which stored events directly in datos.
     if (row?.tipo === 'falla' && data && typeof data === 'object') {
       const legacy = Object.assign({}, data, { _supabaseId: row.id });
-      return { id: row.id, collection: 'events', record: cleanRecord(legacy), deleted: false,
+      return { id: row.id, collection: 'events', record: sanearFila('events', cleanRecord(legacy)), deleted: false,
         updatedAt: row.actualizado_en || '' };
     }
     return null;

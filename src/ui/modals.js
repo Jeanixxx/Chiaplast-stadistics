@@ -87,23 +87,23 @@ function bindModalEnter(){
 export function openModal(type){
  const modal=document.getElementById('modal'), body=document.getElementById('modalBody'); modal.classList.add('open');
  if(type==='workOrder'){document.getElementById('modalTitle').textContent='Nueva orden de trabajo';body.innerHTML=`<div class="formgrid">
- <div class="field"><label>Fecha</label><input id="f_d" type="date" value="${state.dashRefDate}"></div>
- <div class="field"><label>Máquina</label><select id="f_m">${MACHINES().map(x=>`<option>${x}</option>`).join('')}</select></div>
+ <div class="field"><label>Fecha</label><input id="f_d" type="date" value="${esc(state.dashRefDate)}"></div>
+ <div class="field"><label>Máquina</label><select id="f_m">${MACHINES().map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>
  <div class="field"><label>Prioridad</label><select id="f_p"><option>Baja</option><option>Media</option><option>Alta</option><option>Crítica</option></select></div>
- <div class="field"><label>Técnico</label><select id="f_t">${TEAM().map(x=>`<option>${x[0]}</option>`).join('')}</select></div>
+ <div class="field"><label>Técnico</label><select id="f_t">${TEAM().map(x=>`<option>${esc(x[0])}</option>`).join('')}</select></div>
  <div class="field"><label>Horas de paro</label><input id="f_h" type="number" step=".1" value="0"></div>
  <div class="field full"><label>Falla / trabajo solicitado</label><textarea id="f_f" placeholder="Ej. pérdida de señal de fotocelda, cuchilla no corta, alarma VFD..."></textarea></div>
  </div><div class="actions mt"><button class="btn primary" onclick="saveWO()">Crear OT</button></div>`; bindModalEnter();}
  if(type==='event'){document.getElementById('modalTitle').textContent='Registrar falla / evento';body.innerHTML=`<div class="formgrid">
- <div class="field"><label>Fecha</label><input id="e_date" type="date" value="${state.dashRefDate}"></div>
- <div class="field"><label>Máquina</label><select id="e_m">${MACHINES().map(x=>`<option>${x}</option>`).join('')}</select></div>
+ <div class="field"><label>Fecha</label><input id="e_date" type="date" value="${esc(state.dashRefDate)}"></div>
+ <div class="field"><label>Máquina</label><select id="e_m">${MACHINES().map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>
  <div class="field"><label>Tipo</label><select id="e_t"><option>Falla</option><option>Apagón</option><option>E-stop</option><option>Alarma VFD</option><option>Sensor</option><option>Neumática</option><option>Sobretemperatura</option></select></div>
  <div class="field"><label>Severidad</label><select id="e_s"><option>Baja</option><option>Media</option><option>Alta</option><option>Crítica</option></select></div>
  <div class="field"><label>Minutos de paro</label><input id="e_min" type="number" value="0"></div>
  <div class="field full"><label>Descripción</label><textarea id="e_d"></textarea></div>
  </div><div class="actions mt"><button class="btn primary" onclick="saveEvent()">Guardar evento</button></div>`}
  if(type==='pm'){document.getElementById('modalTitle').textContent='Nuevo plan preventivo';body.innerHTML=`<div class="formgrid">
- <div class="field"><label>Máquina</label><select id="p_m">${MACHINES().map(x=>`<option>${x}</option>`).join('')}</select></div>
+ <div class="field"><label>Máquina</label><select id="p_m">${MACHINES().map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>
  <div class="field"><label>Frecuencia</label><select id="p_fr"><option>Diaria</option><option>Semanal</option><option>Quincenal</option><option>Mensual</option><option>Trimestral</option></select></div>
  <div class="field"><label>Prioridad</label><select id="p_pr"><option>Baja</option><option>Media</option><option>Alta</option><option>Crítica</option></select></div>
  <div class="field full"><label>Activo / actividad</label><input id="p_a" placeholder="Ej. revisión de termopar y resistencia de sellado"></div>

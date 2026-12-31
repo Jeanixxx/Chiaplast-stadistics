@@ -134,7 +134,7 @@ export function recomendarRefacciones(){
 }
 
 export function renderParts(){
- document.getElementById('partsTable').innerHTML=state.db.parts.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${r[2]}</td><td>${r[3]}</td><td>${esc(r[4])}</td><td>${r[2]<=r[3]?badge('Reponer'):'Disponible'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Sin refacciones</td></tr>';
+ document.getElementById('partsTable').innerHTML=state.db.parts.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${Number(r[2])||0}</td><td>${Number(r[3])||0}</td><td>${esc(r[4])}</td><td>${(Number(r[2])||0)<=(Number(r[3])||0)?badge('Reponer'):'Disponible'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Sin refacciones</td></tr>';
  const reco=document.getElementById('partsRecoList');
  if(reco){
    const top=recomendarRefacciones();

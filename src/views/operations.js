@@ -4,7 +4,7 @@ import { Chart } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
-import { badge, emptyState, esc, escAttr, flashLastTableRow, save, toast } from '../core/ui.js';
+import { argJs, badge, emptyState, esc, escAttr, flashLastTableRow, save, toast } from '../core/ui.js';
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
@@ -80,7 +80,7 @@ export function renderWO(){
    const machTxt=state.selectedMachine||'todas las máquinas';
    lbl.textContent=`Filtro: ${areaTxt} · ${machTxt} · ${iso(start)}${period==='day'?'':' → '+iso(end)} · ${rows.length} OT`;
  }
- document.getElementById('woTable').innerHTML=rows.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.date)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${badge(x.priority)}</td><td>${badge(x.status)}</td><td>${esc(x.downtime)}</td><td><button class="btn" onclick='closeWO(${JSON.stringify(String(x.id||''))})'>${x.status==='Cerrada'?'Ver':'Cerrar'}</button></td></tr>`).join('')||`<tr><td colspan="8">${emptyState('No hay OT en este filtro','Cambia área/periodo o crea una nueva orden.','<button class="btn primary" onclick="openModal(\'workOrder\')">+ Nueva OT</button>')}</td></tr>`;
+ document.getElementById('woTable').innerHTML=rows.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.date)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${badge(x.priority)}</td><td>${badge(x.status)}</td><td>${esc(x.downtime)}</td><td><button class="btn" onclick="closeWO(${argJs(x.id)})">${x.status==='Cerrada'?'Ver':'Cerrar'}</button></td></tr>`).join('')||`<tr><td colspan="8">${emptyState('No hay OT en este filtro','Cambia área/periodo o crea una nueva orden.','<button class="btn primary" onclick="openModal(\'workOrder\')">+ Nueva OT</button>')}</td></tr>`;
 }
 
 export function closeWO(id){
@@ -124,7 +124,7 @@ export function renderEvents(){
      <div class="flex"><strong>${esc(x.machine)} • ${esc(x.type)}</strong><span style="display:flex;gap:6px;flex-wrap:wrap">${catBadge}${badge(x.severity)}</span></div>
      <div style="font-size:11px;margin:4px 0;color:var(--muted)">${esc(niveles||'Sin desglose semántico')}</div>
      <div style="font-size:12px;margin:4px 0">${esc(x.desc)}</div>
-     <div class="muted" style="font-size:10px">${esc(x.date)} • Paro: ${x.minutes} min${x.kgTarget||x.kgActual?` • Kg ${parseKg(x.kgActual)}/${parseKg(x.kgTarget)}`:''}${keys?' · 🔑 '+esc(keys):''}</div>
+     <div class="muted" style="font-size:10px">${esc(x.date)} • Paro: ${Number(x.minutes)||0} min${x.kgTarget||x.kgActual?` • Kg ${parseKg(x.kgActual)}/${parseKg(x.kgTarget)}`:''}${keys?' · 🔑 '+esc(keys):''}</div>
    </div>`;
  }).join('')||'<div class="empty">Sin eventos en el filtro actual (área / máquina / periodo)</div>';
 

@@ -38,9 +38,9 @@ export function negligenciaEliminar(i){if(!confirm('¿Eliminar este registro?'))
 
 export function renderNegligencia(){
   fillNegligenciaMachineSelect();
-  document.getElementById('negligenciaTable').innerHTML=state.db.negligencia.map((r,i)=>`<tr><td>${esc(r.fecha)}</td><td>${esc(r.machine)}</td><td>${esc(r.pieza)}</td><td>${esc(r.jefe)}</td><td>${r.horas}</td><td style="max-width:260px">${esc(r.just)}</td><td><button class="btn red" onclick="negligenciaEliminar(${i})">✕</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Sin registros</td></tr>';
+  document.getElementById('negligenciaTable').innerHTML=state.db.negligencia.map((r,i)=>`<tr><td>${esc(r.fecha)}</td><td>${esc(r.machine)}</td><td>${esc(r.pieza)}</td><td>${esc(r.jefe)}</td><td>${Number(r.horas)||0}</td><td style="max-width:260px">${esc(r.just)}</td><td><button class="btn red" onclick="negligenciaEliminar(${i})">✕</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Sin registros</td></tr>';
   const porJefe={},porMaquina={};
-  state.db.negligencia.forEach(r=>{porJefe[r.jefe]=(porJefe[r.jefe]||0)+r.horas;porMaquina[r.machine]=(porMaquina[r.machine]||0)+r.horas;});
+  state.db.negligencia.forEach(r=>{const horas=Number(r.horas)||0;porJefe[r.jefe]=(porJefe[r.jefe]||0)+horas;porMaquina[r.machine]=(porMaquina[r.machine]||0)+horas;});
   if(state.charts.ngJefe){try{state.charts.ngJefe.destroy()}catch{}}
   if(state.charts.ngMaquina){try{state.charts.ngMaquina.destroy()}catch{}}
   const j=Object.entries(porJefe).sort((a,b)=>b[1]-a[1]);

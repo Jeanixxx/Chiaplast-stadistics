@@ -12,7 +12,7 @@ import { fillNegligenciaMachineSelect } from './features/purchases.js';
 Object.assign(services, {
   render, getDashPeriod, syncMaintenanceStorageFromDb, destroyCharts, destroyFinCharts, invalidateHistoryCache,
   fillAreaSelectUI, fillReportMachineSelect, fillFinMachineSelect, fillFichaMachineSelect, fillNegligenciaMachineSelect,
-  syncPeriodControls, updateDashPeriodLabel, closeModal, navigateToView, save,
+  syncPeriodControls, updateDashPeriodLabel, closeModal, openModal, navigateToView, save,
 });
 // Arranque: sincroniza el almacenamiento de mantenimiento antes de renderizar (antes era una sentencia suelta en monthly-import).
 importMaintenanceStorageIntoDb();

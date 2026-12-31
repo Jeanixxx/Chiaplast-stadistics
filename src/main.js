@@ -26,7 +26,7 @@ import { agregarEmpleadoComida, agregarHistorialComida, archivarSemanaComidas, g
 import { descargarInforme } from './features/report-pdf.js';
 import { agregarNegligencia, negligenciaEliminar } from './features/purchases.js';
 import { backlogToggleReady, guardarCrew, renderFichaMaquina, renderSemanaPlanta, renderTableroCompra } from './views/backlog.js';
-import { renderPmRecommendations } from './views/pm-recommendations.js';
+import { crearPmRecomendado, renderPmRecommendations } from './views/pm-recommendations.js';
 import { copiarFinanciero, exportarFinancieroPDF, onFinMachineChange, renderFinanciero, usarHorasRealesFin } from './features/financial.js';
 import './bootstrap.js';
 import { mtAddNote, mtAddReminder, mtAddTask, mtCompleteReminder, mtDeleteNote, mtDeleteReminder, mtDeleteTask, mtMoveTask, mtPmAllOk, mtPmCsv, mtPmReset, mtPmSetDate, mtSaveDaily, mtSavePreventive, mtShiftMonth, mtUpdatePmChecklist } from './tools/maintenance-tools.js';
@@ -47,6 +47,7 @@ Object.assign(window, {
   closeWO,
   completePm,
   copiarFinanciero,
+  crearPmRecomendado,
   descargarInforme,
   editKeywords,
   eliminarMaquinaDB,

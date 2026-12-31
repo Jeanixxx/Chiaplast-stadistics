@@ -83,7 +83,7 @@ export function renderMealBoard(){
  const card=document.getElementById('mealBoardCard');const board=document.getElementById('mealBoard');
  if(!state.db.meal.semanaActual||!state.db.meal.semanaActual.length){card.style.display='none';return}
  card.style.display='block';
- board.innerHTML=state.db.meal.semanaActual.map(d=>`<div class="machine-tile"><strong>${esc(d.dia)}</strong><small>${mToDisplay(d.fecha)}</small>
+ board.innerHTML=state.db.meal.semanaActual.map(d=>`<div class="machine-tile"><strong>${esc(d.dia)}</strong><small>${esc(mToDisplay(d.fecha))}</small>
   <div class="mt" style="font-size:12px"><span class="muted">AM:</span> ${esc(d.manana)}</div>
   <div style="font-size:12px"><span class="muted">PM:</span> ${esc(d.tarde)}</div></div>`).join('');
 }
@@ -120,17 +120,17 @@ export function renderMealEmpleados(){
   <div class="card kpi"><div class="label">Turno noche</div><div class="value">${noche}</div></div>
   <div class="card kpi"><div class="label">En capacitación</div><div class="value">${cap}</div></div>
   <div class="card kpi"><div class="label">Registros historial</div><div class="value">${state.db.meal.historial.length}</div></div>`;
- document.getElementById('mealEmpTable').innerHTML=state.db.meal.employees.map(e=>`<tr>
-  <td><input value="${esc(e.nombre)}" onchange="mealSetField(${e.id},'nombre',this.value)"></td>
-  <td><select onchange="mealSetField(${e.id},'grupo',this.value)"><option ${e.grupo==='A'?'selected':''}>A</option><option ${e.grupo==='B'?'selected':''}>B</option></select></td>
-  <td style="text-align:center"><input type="checkbox" ${e.turnoNoche?'checked':''} onchange="mealSetField(${e.id},'turnoNoche',this.checked)"></td>
-  <td style="text-align:center"><input type="checkbox" ${e.enCapacitacion?'checked':''} onchange="mealSetField(${e.id},'enCapacitacion',this.checked)"></td>
-  <td><input value="${esc(e.ausencias)}" placeholder="SAB,DOM" onchange="mealSetField(${e.id},'ausencias',this.value)"></td>
-  <td><input type="date" value="${e.ultimaFecha||''}" onchange="mealSetField(${e.id},'ultimaFecha',this.value)"></td>
-  <td><input type="number" value="${e.vecesAsignado||0}" style="width:60px" onchange="mealSetField(${e.id},'vecesAsignado',Number(this.value)||0)"></td>
-  <td style="text-align:center"><input type="checkbox" ${e.activo?'checked':''} onchange="mealSetField(${e.id},'activo',this.checked)"></td>
-  <td><button class="btn red" onclick="mealEliminarEmpleado(${e.id})">✕</button></td>
- </tr>`).join('')||'<tr><td colspan="9" class="empty">Sin empleados</td></tr>';
+ document.getElementById('mealEmpTable').innerHTML=state.db.meal.employees.map(e=>{const id=Number(e.id)||0;return `<tr>
+  <td><input value="${esc(e.nombre)}" onchange="mealSetField(${id},'nombre',this.value)"></td>
+  <td><select onchange="mealSetField(${id},'grupo',this.value)"><option ${e.grupo==='A'?'selected':''}>A</option><option ${e.grupo==='B'?'selected':''}>B</option></select></td>
+  <td style="text-align:center"><input type="checkbox" ${e.turnoNoche?'checked':''} onchange="mealSetField(${id},'turnoNoche',this.checked)"></td>
+  <td style="text-align:center"><input type="checkbox" ${e.enCapacitacion?'checked':''} onchange="mealSetField(${id},'enCapacitacion',this.checked)"></td>
+  <td><input value="${esc(e.ausencias)}" placeholder="SAB,DOM" onchange="mealSetField(${id},'ausencias',this.value)"></td>
+  <td><input type="date" value="${esc(e.ultimaFecha||'')}" onchange="mealSetField(${id},'ultimaFecha',this.value)"></td>
+  <td><input type="number" value="${Number(e.vecesAsignado)||0}" style="width:60px" onchange="mealSetField(${id},'vecesAsignado',Number(this.value)||0)"></td>
+  <td style="text-align:center"><input type="checkbox" ${e.activo?'checked':''} onchange="mealSetField(${id},'activo',this.checked)"></td>
+  <td><button class="btn red" onclick="mealEliminarEmpleado(${id})">✕</button></td>
+ </tr>`}).join('')||'<tr><td colspan="9" class="empty">Sin empleados</td></tr>';
 }
 
 export function mealSetField(id,field,value){const e=state.db.meal.employees.find(x=>x.id===id);if(!e)return;e[field]=value;save();if(field==='turnoNoche'||field==='enCapacitacion'||field==='activo')renderMealEmpleados();}
@@ -160,7 +160,7 @@ export function mealEliminarHistorial(idx){if(!confirm('¿Eliminar este registro
 
 export function renderMealHistorial(){
  const filas=state.db.meal.historial.map((r,i)=>({...r,_idx:i})).sort((a,b)=>(b.fecha+b.turno).localeCompare(a.fecha+a.turno));
- document.getElementById('mealHistTable').innerHTML=filas.map(r=>`<tr><td>${mToDisplay(r.fecha)}</td><td>${esc(r.dia)}</td><td>${esc(r.turno)}</td><td>${esc(r.empleado)}</td><td><button class="btn red" onclick="mealEliminarHistorial(${r._idx})">✕</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Todavía no hay registros</td></tr>';
+ document.getElementById('mealHistTable').innerHTML=filas.map(r=>`<tr><td>${esc(mToDisplay(r.fecha))}</td><td>${esc(r.dia)}</td><td>${esc(r.turno)}</td><td>${esc(r.empleado)}</td><td><button class="btn red" onclick="mealEliminarHistorial(${r._idx})">✕</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Todavía no hay registros</td></tr>';
  const conteo=state.db.meal.employees.map(e=>{const n=e.nombre.trim().toUpperCase();const veces=state.db.meal.historial.filter(r=>(r.empleado||'').trim().toUpperCase()===n).length;return{nombre:e.nombre,veces}}).sort((a,b)=>b.veces-a.veces);
  document.getElementById('mealResumenTable').innerHTML=conteo.map(c=>`<tr><td>${esc(c.nombre)}</td><td>${c.veces}</td></tr>`).join('');
  const dl=document.getElementById('mealNombres');if(dl)dl.innerHTML=state.db.meal.employees.map(e=>`<option value="${esc(e.nombre)}">`).join('');

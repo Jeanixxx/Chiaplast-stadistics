@@ -212,5 +212,5 @@ export function exportCSV(){
   toast('CSV exportado');
 }
 
-export { esc, escAttr, badge } from './format.js';
+export { esc, escAttr, argJs, badge } from './format.js';
 

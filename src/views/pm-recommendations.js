@@ -1,8 +1,10 @@
 /** Módulo: views/pm-recommendations.js */
 
+import { services } from '../core/services.js';
+
 import { state } from '../core/state.js';
 
-import { esc } from '../core/ui.js';
+import { argJs, esc } from '../core/ui.js';
 
 import { eventsInPeriod } from '../domain/production.js';
 
@@ -21,8 +23,17 @@ export function renderPmRecommendations(){
     const comp=kw.length?kw.slice(0,3).map(x=>x.k).join(', '):'sin componente identificado por palabra clave';
     return `<div class="item"><div class="flex"><strong>${esc(r.m)}</strong><span class="badge b-warn">${(r.minutes/60).toFixed(1)} h · ${r.events} eventos</span></div>
       <div class="muted" style="font-size:11px;margin-top:4px">Componente(s) que más se repite(n): ${esc(comp)}. Sugerencia: agregar/adelantar un preventivo enfocado en ${esc(comp)} para esta máquina.</div>
-      <div class="actions mt"><button class="btn" onclick="openModal('pm');setTimeout(()=>{document.getElementById('modalTitle').textContent='Nuevo plan preventivo (RECOMENDACIÓN)';const s=document.getElementById('p_m');if(s)s.value='${r.m}';const n=document.getElementById('p_a');if(n)n.value='(Recomendación) Revisión preventiva de ${esc(comp).replace(/'/g,"\\'")}'},50)">+ Crear como recomendación</button></div>
+      <div class="actions mt"><button class="btn" onclick="crearPmRecomendado(${argJs(r.m)},${argJs(comp)})">+ Crear como recomendación</button></div>
     </div>`;
   }).join(''):'<div class="empty">Sin suficientes eventos en el periodo para generar recomendaciones</div>';
 }
 
+/** Abre "Nuevo plan preventivo" con la máquina y la actividad recomendadas ya escritas. */
+export function crearPmRecomendado(maquina,componentes){
+  services.openModal('pm');
+  setTimeout(()=>{
+    document.getElementById('modalTitle').textContent='Nuevo plan preventivo (RECOMENDACIÓN)';
+    const s=document.getElementById('p_m'); if(s) s.value=maquina;
+    const n=document.getElementById('p_a'); if(n) n.value='(Recomendación) Revisión preventiva de '+componentes;
+  },50);
+}
