@@ -474,6 +474,50 @@ function tombstoneRow(item) {
     };
   }
 
+const COLUMNAS = 'id,tipo,fecha_reporte,area,maquina,datos,actualizado_en';
+
+const PAGINA = 1000;
+
+let porPaginas = false; // la tabla ya no cabe en una sola respuesta
+
+/**
+ * Lee TODAS las filas de la nube o lanza un error. La API entrega como máximo cierto número de filas por respuesta
+ * (1000 de fábrica, se puede bajar) y no avisa: una fila sin leer parecería que no existe y se subiría encima la de este equipo.
+ */
+async function leerNube() {
+    let primeras = [];
+    if (!porPaginas) {
+      const { data, error, count } = await supabase.from(TABLE).select(COLUMNAS, { count: 'exact' });
+      if (error) throw error;
+      if (Array.isArray(data) && data.length === count) return data;
+      primeras = data || [];
+      porPaginas = true;
+    }
+    // Por identificador a partir del último leído: no se salta filas aunque el tope sea menor que PAGINA o entren otras a la mitad.
+    const filas = new Map();
+    let ultimo = null, esperadas = 0;
+    for (;;) {
+      let pagina = supabase.from(TABLE).select(COLUMNAS, ultimo === null ? { count: 'exact' } : {});
+      if (ultimo !== null) pagina = pagina.gt('id', ultimo);
+      const { data, error, count } = await pagina.order('id', { ascending: true }).limit(PAGINA);
+      if (error) throw error;
+      if (ultimo === null) esperadas = count || 0;
+      if (!data?.length) break;
+      data.forEach(fila => {
+        if (!fila.id || filas.has(fila.id)) throw new Error('la nube repitió registros al leer. No se subió nada.');
+        filas.set(fila.id, fila);
+      });
+      ultimo = data[data.length - 1].id;
+    }
+    if (filas.size < esperadas) throw new Error('la nube entregó ' + filas.size + ' de ' + esperadas + ' registros. No se subió nada.');
+    // Un equipo nuevo guarda los registros en el orden en que llegan: se conserva el de antes, no el del identificador.
+    const lugar = new Map(primeras.map((fila, i) => [fila.id, i]));
+    const clave = fila => [lugar.get(fila.id) ?? Infinity, String(fila.actualizado_en || ''), String(fila.fecha_reporte || '')];
+    return [...filas.values()].map(fila => [clave(fila), fila])
+      .sort(([a], [b]) => { const i = a.findIndex((x, n) => x !== b[n]); return i < 0 ? 0 : a[i] < b[i] ? -1 : 1; })
+      .map(([, fila]) => fila);
+  }
+
 async function syncAll() {
     if (!supabase || busy || estaBloqueado() || typeof state.db === 'undefined') return;
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
@@ -484,24 +528,30 @@ async function syncAll() {
     try {
       status('Recibiendo datos de Supabase…', 'download');
       ensureLocalIds();
-      const { data: rows, error } = await supabase.from(TABLE)
-        .select('id,tipo,fecha_reporte,area,maquina,datos,actualizado_en');
-      if (error) throw error;
+      const rows = await leerNube();
       if (estaBloqueado()) return; // se está restaurando un respaldo: la página va a recargar
 
+      // Un registro que sigue en este equipo (o volvió con Deshacer) ya no se borra de la nube.
+      const vivos = new Set(collectionEntries().map(item => item.id));
       const antesDeRecibir = JSON.stringify(state.db);
-      const merged = mergeRemote(rows || []);
+      const merged = mergeRemote(rows);
       const llegoAlgo = JSON.stringify(state.db) !== antesDeRecibir;
       status('Enviando cambios pendientes a Supabase…', 'upload');
       const pending = getPendingDeletions();
-      const pendingByKey = new Map(pending.map(item => [item.collection + ':' + item.id, item]));
       const localEntries = collectionEntries();
+      const pendingByKey = new Map(pending.filter(item => !vivos.has(item.id)).map(item => [item.collection + ':' + item.id, item]));
+      const porId = new Map(rows.map(row => [row.id, row]));
       const writes = [];
+      const nuevos = [];
 
       localEntries.forEach(item => {
-        const remoteRow = (rows || []).find(row => row.id === item.id);
+        const remoteRow = porId.get(item.id);
         const remote = remoteRow ? decodeRemote(remoteRow) : null;
-        if (!remoteRow || !remote || remote.deleted) {
+        if (!remoteRow) {
+          nuevos.push(toCloudRow(item));
+          return;
+        }
+        if (!remote || remote.deleted) {
           writes.push(toCloudRow(item));
           return;
         }
@@ -516,6 +566,11 @@ async function syncAll() {
       if (writes.length) {
         const { error: upsertError } = await supabase.from(TABLE).upsert(writes, { onConflict: 'id' });
         if (upsertError) throw upsertError;
+      }
+      // Lo que no se vio en la nube solo se agrega: si mientras tanto apareció, se queda el de la nube y se compara en la siguiente vuelta.
+      if (nuevos.length) {
+        const { error: insertError } = await supabase.from(TABLE).upsert(nuevos, { onConflict: 'id', ignoreDuplicates: true });
+        if (insertError) throw insertError;
       }
       if (pending.length) setPendingDeletions([]);
 
