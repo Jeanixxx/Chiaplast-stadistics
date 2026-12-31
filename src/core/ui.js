@@ -6,6 +6,8 @@ import { AREAS, syncMachines } from '../domain/machines.js';
 import { iso } from '../domain/dates.js';
 import { esc } from './format.js';
 
+import { entregarArchivo } from './descargas.js';
+
 
 
 import { services, VIEW_CONFIG } from './services.js';
@@ -69,7 +71,15 @@ export function toggleFocusMode(){
 /** Hooks de guardado: el sincronizador se registra aquí (antes se reemplazaba save() globalmente). */
 export const saveHooks = { before: [], after: [] };
 
+let guardadoBloqueado=false;
+
+/** Tras restaurar un respaldo y hasta que la página recarga, nada debe escribir la base anterior encima. */
+export function bloquearGuardado(){ guardadoBloqueado=true; }
+
+export function estaBloqueado(){ return guardadoBloqueado; }
+
 export function save(){
+  if(guardadoBloqueado) return;
   // Igual que el wrapper original: un error en "antes" impide guardar; un error en "después" se propaga tras guardar.
   saveHooks.before.forEach(fn=>fn());
   const result = persistDb();
@@ -91,8 +101,12 @@ function persistDb(){
   saveFinConfig();
 }
 
+let finCargada=false;
+
 export function saveFinConfig(){
   try{
+    // Al arrancar, los campos aún tienen los valores de fábrica: no deben pisar los que la persona ya guardó.
+    if(!finCargada && localStorage.getItem('SL_FIN_CONFIG')) return;
     const finConfig={
       costoRefaccion:document.getElementById('finCostoRefaccion')?.value||'25000',
       horasHombre:document.getElementById('finHorasHombre')?.value||'8',
@@ -106,6 +120,7 @@ export function saveFinConfig(){
 }
 
 export function loadFinConfig(){
+  finCargada=true;
   try{
     const raw=localStorage.getItem('SL_FIN_CONFIG');
     if(!raw) return;
@@ -138,6 +153,14 @@ export function toast(msg, type){
     setTimeout(()=>{ t.style.display='none'; t.className='toast'; }, 280);
   }, 2600);
   t.style.display='block';
+}
+
+/** Única salida de archivos de la app: entrega el archivo y avisa. Resuelve a true si se entregó. */
+export async function descargarArchivo(nombre, blob, mensaje){
+  const r=await entregarArchivo(nombre, blob);
+  if(r.ok) toast((mensaje||'Archivo descargado')+(r.donde?' · '+r.donde:''));
+  else toast('No se guardó '+nombre+(r.error?': '+r.error:''),'err');
+  return !!r.ok;
 }
 
 export function emptyState(title, subtitle, actionHtml){
@@ -210,12 +233,7 @@ export function exportCSV(){
   (state.db.history||[]).forEach(h=>rows.push([h[0],h[1],h[2],String(h[3]||'').replace(/;/g,','),h[4],h[5]]));
   const csv='\uFEFF'+rows.map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(';')).join('\n');
   const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);
-  a.download='historial_chiaplast_'+iso(new Date())+'.csv';
-  a.click();
-  URL.revokeObjectURL(a.href);
-  toast('CSV exportado');
+  descargarArchivo('historial_chiaplast_'+iso(new Date())+'.csv',blob,'CSV exportado');
 }
 
 export { esc, escAttr, argJs, badge } from './format.js';

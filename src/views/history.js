@@ -3,7 +3,7 @@ import { services } from '../core/services.js';
 
 import { state } from '../core/state.js';
 
-import { badge, esc, save, toast } from '../core/ui.js';
+import { badge, descargarArchivo, esc, save, toast } from '../core/ui.js';
 
 import { MACHINES, isAllAreas, iso, parseLocalDate } from '../domain/machines.js';
 
@@ -78,8 +78,7 @@ export function historyExportSelected(){
   source.forEach(h=>rows.push([h[0],h[1],h[2],String(h[3]||'').replace(/;/g,','),h[4],h[5]]));
   const csv='\uFEFF'+rows.map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(';')).join('\n');
   const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
-  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='historial_seleccion_'+iso(new Date())+'.csv'; a.click();
-  toast('CSV exportado ('+source.length+')');
+  descargarArchivo('historial_seleccion_'+iso(new Date())+'.csv',blob,'CSV exportado ('+source.length+')');
 }
 
 export function renderHistory(){

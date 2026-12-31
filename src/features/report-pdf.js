@@ -5,7 +5,7 @@ import { Chart } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
-import { esc, toast } from '../core/ui.js';
+import { descargarArchivo, esc, toast } from '../core/ui.js';
 
 import { MACHINES, isAllAreas, iso } from '../domain/machines.js';
 
@@ -176,9 +176,8 @@ export async function descargarInforme(){
     ch.destroy();cv.remove();
   }
 
-  doc.save('informe_mantenimiento_'+ref+'.pdf');
-  status.textContent='Informe descargado.';
-  toast('PDF generado');
+  const entregado=await descargarArchivo('informe_mantenimiento_'+ref+'.pdf',doc.output('blob'),'PDF generado');
+  status.textContent=entregado?'Informe descargado.':'El informe no se guardó. Inténtalo de nuevo.';
   }catch(err){
     console.error(err);
     status.textContent='Error al generar el informe: '+(err?.message||'desconocido');

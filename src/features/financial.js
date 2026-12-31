@@ -5,7 +5,7 @@ import { Chart } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
-import { esc, saveFinConfig, toast } from '../core/ui.js';
+import { descargarArchivo, esc, saveFinConfig, toast } from '../core/ui.js';
 
 import { MACHINES, iso } from '../domain/machines.js';
 
@@ -279,8 +279,7 @@ export async function exportarFinancieroPDF(){
     doc.setFontSize(11);
     doc.text('Recomendacion: la refaccion representa el '+pct+'% del costo total de falla.',40,y); y+=16;
     doc.text('Ahorro estimado al tener stock: $'+state.finData.ahorro.toLocaleString('es-MX')+' por evento.',40,y);
-    doc.save('justificacion_compras_'+(state.finData.machine||'general')+'_'+iso(new Date())+'.pdf');
-    toast('PDF con gráficas generado');
+    await descargarArchivo('justificacion_compras_'+(state.finData.machine||'general')+'_'+iso(new Date())+'.pdf',doc.output('blob'),'PDF con gráficas generado');
   }catch(err){
     console.error(err);
     toast('Error al generar PDF','err');

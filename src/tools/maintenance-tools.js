@@ -3,7 +3,7 @@ import { services } from '../core/services.js';
 
 import { state } from '../core/state.js';
 
-import { argJs, esc, save, toast } from '../core/ui.js';
+import { argJs, descargarArchivo, esc, save, toast } from '../core/ui.js';
 
 import '../domain/machines.js';
 
@@ -236,7 +236,7 @@ export function mtPmToggle(id){var it=PM_ITEMS.find(function(i){return i.id===id
 
 export function mtPmReset(){var r=pmRec(pmMonth),n=r?Object.keys(r.board.done).length:0;if(!n){toastT('Este mes no tiene checks.');return;}if(!confirm('Se quitarán los '+n+' checks de '+monthName(pmMonth)+'. ¿Continuar?'))return;r.board.done={};pmCommit(r);renderCalendar();}
 
-export function mtPmCsv(){var done=pmDone(pmMonth),q=function(v){return '"'+String(v).replace(/"/g,'""')+'"';},rows=[['Zona','Máquina','Preventivo','Fecha']];PM_ITEMS.forEach(function(i){var r=done[i.id];rows.push([i.zone,i.name,r?'Hecho':'Pendiente',r?fd(r.d):'']);});var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+rows.map(function(r){return r.map(q).join(',');}).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='PREVENTIVO_'+pmMonth.replace('-','')+'.csv';document.body.appendChild(a);a.click();a.remove();}
+export function mtPmCsv(){var done=pmDone(pmMonth),q=function(v){return '"'+String(v).replace(/"/g,'""')+'"';},rows=[['Zona','Máquina','Preventivo','Fecha']];PM_ITEMS.forEach(function(i){var r=done[i.id];rows.push([i.zone,i.name,r?'Hecho':'Pendiente',r?fd(r.d):'']);});descargarArchivo('PREVENTIVO_'+pmMonth.replace('-','')+'.csv',new Blob(['﻿'+rows.map(function(r){return r.map(q).join(',');}).join('\r\n')],{type:'text/csv;charset=utf-8'}),'CSV exportado');}
 
 function pmCell(z,m,done){var id=z+':'+m.key,rec=done[id];return '<button type="button" class="pm-cell'+(rec?' is-done':'')+(m.short.length>=9&&m.short.indexOf(' ')<0?' is-long':'')+'" data-id="'+escT(id)+'" title="'+escT(m.name)+'">'+escT(m.short)+'<small>'+(rec?escT(fd(rec.d).slice(0,5)):'')+'</small></button>';}
 

@@ -2,7 +2,7 @@
 
 import { state } from '../core/state.js';
 
-import { toast } from '../core/ui.js';
+import { descargarArchivo } from '../core/ui.js';
 
 import { iso } from '../domain/machines.js';
 
@@ -17,11 +17,6 @@ export function exportPowerBI(){
   });
   const csv='\uFEFF'+rows.map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(';')).join('\n');
   const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);
-  a.download='eventos_powerbi_'+iso(new Date())+'.csv';
-  a.click();
-  URL.revokeObjectURL(a.href);
-  toast('CSV BI exportado ('+((state.db.events||[]).length)+' filas)');
+  descargarArchivo('eventos_powerbi_'+iso(new Date())+'.csv',blob,'CSV BI exportado ('+((state.db.events||[]).length)+' filas)');
 }
 
