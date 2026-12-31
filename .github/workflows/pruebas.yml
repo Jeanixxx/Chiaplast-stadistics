@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   web:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.56 todavía no conoce ubuntu 26.04, que ahora es "latest"
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -101,7 +101,7 @@ jobs:
           mkdir -p android/app/src/main/assets/public
           cp -R dist/. android/app/src/main/assets/public/
 
-      # Se instala como "Chiaplast Prueba" (com.chiaplast.gestion.prueba), aparte de la app real.
+      # Se instala como "Statistics Prueba" (com.chiaplast.gestion.prueba), aparte de la app real.
       - name: Build test APK
         run: ./gradlew assembleDebug
         working-directory: android
