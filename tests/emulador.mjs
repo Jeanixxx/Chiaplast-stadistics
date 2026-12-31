@@ -28,13 +28,14 @@ async function abrir() {
       if (!pag) continue;
       const ws = new WebSocket(pag.webSocketDebuggerUrl); await new Promise((s, m) => { ws.onopen = s; ws.onerror = m; });
       let id = 0; const pend = new Map(); ws.onmessage = e => { const d = JSON.parse(e.data); if (pend.has(d.id)) { const [s, m] = pend.get(d.id); pend.delete(d.id); d.error ? m(new Error(d.error.message)) : s(d.result); } };
+      ws.onclose = () => { pend.forEach(([, m]) => m(new Error('la conexión con la app se cerró'))); pend.clear(); };
       const mandar = (method, params) => new Promise((s, m) => { pend.set(++id, [s, m]); ws.send(JSON.stringify({ id, method, params })); });
       const ev = async expression => { const r = await mandar('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
       // Toque por el protocolo: cuenta como toque de la persona, que es lo que pide el selector de archivos.
       const tocar = async sel => { const c = await ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); await espera(400); mandar('Input.synthesizeTapGesture', { x: Math.round(c[0]), y: Math.round(c[1]) }).catch(() => {}); };
       for (let k = 0; k < 60; k++) { if (await ev("typeof window.mtAddTask==='function'")) break; await espera(250); }
       return { ev, tocar, cerrar: () => ws.close() };
-    } catch {}
+    } catch (e) { info('reintento: ' + e.message); }
   }
   throw new Error('la app no abrió');
 }
@@ -72,6 +73,6 @@ try {
   console.log('\n' + n + ' comprobaciones en Android OK'); process.exit(0);
 } catch (e) {
   console.error(e); info('pantalla: ' + textos(pantalla()));
-  console.log(intenta('shell', 'logcat', '-d', '-t', '3000').split('\n').filter(l => /chromium|ActivityTaskManager: START|AndroidRuntime|Chiaplast/i.test(l)).slice(-30).map(l => 'info ' + l.slice(0, 260)).join('\n'));
+  console.log(intenta('shell', 'logcat', '-d', '-t', '6000').split('\n').filter(l => /chromium|ActivityTaskManager: START|AndroidRuntime|DEBUG|FATAL|Chiaplast/i.test(l)).slice(-60).map(l => 'info ' + l.slice(0, 260)).join('\n'));
   process.exit(1);
 }
