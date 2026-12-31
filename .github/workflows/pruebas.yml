@@ -47,6 +47,14 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # Lo que se entrega para probar no se conecta a la nube de trabajo. Se arma después de las pruebas, que usan la compilación normal.
+      - name: Build test web app
+        run: |
+          if grep -q "supabase\.co" dist/app.js; then echo "ok   la compilación normal sí se conecta"; else exit 1; fi
+          CHIAPLAST_PRUEBA=1 npm run build
+          if grep -rq "[a-z0-9]\{20\}\.supabase\.co" dist; then echo "La compilación de prueba apunta a la nube de trabajo"; exit 1; fi
+          node --check dist/app.js
+
       - name: Package web bundle
         run: |
           cd dist
@@ -94,7 +102,7 @@ jobs:
           npm run build
           if grep -q "supabase\.co" dist/app.js; then echo "ok   la compilación normal sí se conecta"; else exit 1; fi
           CHIAPLAST_PRUEBA=1 npm run build
-          if grep -q "[a-z0-9]\{20\}\.supabase\.co" dist/app.js; then echo "La compilación de prueba apunta a la nube de trabajo"; exit 1; fi
+          if grep -rq "[a-z0-9]\{20\}\.supabase\.co" dist; then echo "La compilación de prueba apunta a la nube de trabajo"; exit 1; fi
 
       - name: Package web assets for native Android WebView
         run: |
