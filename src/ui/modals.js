@@ -90,7 +90,7 @@ export function openModal(type){
  <div class="field"><label>Fecha</label><input id="f_d" type="date" value="${esc(state.dashRefDate)}"></div>
  <div class="field"><label>Máquina</label><select id="f_m">${MACHINES().map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>
  <div class="field"><label>Prioridad</label><select id="f_p"><option>Baja</option><option>Media</option><option>Alta</option><option>Crítica</option></select></div>
- <div class="field"><label>Técnico</label><select id="f_t">${TEAM().map(x=>`<option>${esc(x[0])}</option>`).join('')}</select></div>
+ <div class="field"><label>Técnico</label><select id="f_t">${TEAM().map(x=>`<option>${esc(x[0])}</option>`).join('')||'<option value="">Sin personal: agrégalo en Equipo de mantenimiento</option>'}</select></div>
  <div class="field"><label>Horas de paro</label><input id="f_h" type="number" step=".1" value="0"></div>
  <div class="field full"><label>Falla / trabajo solicitado</label><textarea id="f_f" placeholder="Ej. pérdida de señal de fotocelda, cuchilla no corta, alarma VFD..."></textarea></div>
  </div><div class="actions mt"><button class="btn primary" onclick="saveWO()">Crear OT</button></div>`; bindModalEnter();}
@@ -129,6 +129,7 @@ export function saveWO(){
   const machine=document.getElementById('f_m')?.value;
   const fault=(document.getElementById('f_f')?.value||'').trim();
   const tech=document.getElementById('f_t')?.value;
+  if(!tech && !TEAM().length){ toast('Primero agrega a alguien en Equipo de mantenimiento','err'); return; }
   if(!machine || !fault || !tech){ toast('Completa máquina, falla y técnico','err'); return; }
   const id='OT-'+String(Date.now()).slice(-6);
   const d=iso(document.getElementById('f_d')?.value||new Date());

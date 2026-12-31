@@ -42,6 +42,12 @@ state.historyPage = 0;
 
 state._prevDbJson = null;
 
+/**
+ * Vacía "Deshacer". La sincronización la llama al recibir cambios de otro equipo: volver a la copia anterior
+ * quitaría lo recién llegado y el siguiente guardado lo borraría de la nube para todos.
+ */
+export function vaciarDeshacer(){ UNDO_STACK.length=0; }
+
 export function undoLastChange(){
   if(!UNDO_STACK.length){ toast('No hay cambios para deshacer','err'); return; }
   const last=UNDO_STACK.pop();

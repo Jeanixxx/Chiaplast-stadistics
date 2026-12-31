@@ -5,7 +5,7 @@ import { createClient } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
-import { save, saveHooks } from '../core/ui.js';
+import { save, saveHooks, vaciarDeshacer } from '../core/ui.js';
 
 import '../domain/machines.js';
 
@@ -473,7 +473,9 @@ async function syncAll() {
         .select('id,tipo,fecha_reporte,area,maquina,datos,actualizado_en');
       if (error) throw error;
 
+      const antesDeRecibir = JSON.stringify(state.db);
       const merged = mergeRemote(rows || []);
+      const llegoAlgo = JSON.stringify(state.db) !== antesDeRecibir;
       status('Enviando cambios pendientes a Supabase…', 'upload');
       const pending = getPendingDeletions();
       const pendingByKey = new Map(pending.map(item => [item.collection + ':' + item.id, item]));
@@ -513,6 +515,7 @@ async function syncAll() {
         syncingRemote = true;
         try { save(); } finally { syncingRemote = false; }
       }
+      if (llegoAlgo) vaciarDeshacer();
       lastSnapshot = snapshotNow();
       status('Sincronización completada: ' + collectionEntries().length + ' registros operativos compartidos.', 'ok');
     } catch (err) {

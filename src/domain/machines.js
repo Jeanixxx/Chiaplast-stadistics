@@ -5,7 +5,9 @@ import { services } from '../core/services.js';
 
 import { esc } from '../core/format.js';
 
-import { seed, seedMealEmployees } from '../data/seed.js';
+import { mealVacio, seed } from '../data/seed.js';
+
+import { sanearDb } from './saneo.js';
 
 
 
@@ -206,7 +208,16 @@ Object.values(AREAS).flat().forEach(id=>{
 });
 
 
-if(!state.db.meal) state.db.meal={employees:seedMealEmployees(),historial:[],config:{numSemana:1,nextId:20},semanaActual:[]};
+// La lista de personas ya no viene en el código: empieza vacía y llega de la nube o de lo guardado en el equipo.
+// Aquí solo se completan los huecos; una lista que ya existe no se toca.
+if(!state.db.meal || typeof state.db.meal!=='object') state.db.meal=mealVacio();
+
+Object.entries(mealVacio()).forEach(([campo,valor])=>{
+  if(campo==='config'?!state.db.meal.config:!Array.isArray(state.db.meal[campo])) state.db.meal[campo]=valor;
+});
+
+// Números guardados como texto (respaldos viejos, registros de otra versión) se corrigen al abrir.
+sanearDb(state.db);
 
 if(!state.db.keywords) state.db.keywords=['Estática','Resistencia de la selladora','Sello de fondo','Rodillo','Balero','Pirómetro','Cuchilla','Cabezal'];
 
