@@ -5,7 +5,7 @@ import { createClient } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
-import { save, saveHooks, vaciarDeshacer } from '../core/ui.js';
+import { estaBloqueado, loadFinConfig, save, saveHooks, vaciarDeshacer } from '../core/ui.js';
 
 import '../domain/machines.js';
 
@@ -36,6 +36,11 @@ let syncingRemote = false;
 
 let lastSnapshot = null;
 
+// Cambios guardados en este equipo contra los que ya confirmó la nube.
+let cambios = 1;
+
+let cambiosSubidos = 0;
+
 const statusId = 'supabaseSyncStatus';
 
 const COLLECTIONS = [
@@ -65,7 +70,8 @@ const SINGLETONS = [
     { key: 'config.meal', type: 'configuracion', get: () => state.db.meal?.config, set: v => { if (!state.db.meal) state.db.meal = {}; state.db.meal.config = v; } },
     { key: 'config.finanzas', type: 'configuracion_financiera',
       get: () => { try { return JSON.parse(localStorage.getItem('SL_FIN_CONFIG') || 'null'); } catch { return null; } },
-      set: v => { try { localStorage.setItem('SL_FIN_CONFIG', JSON.stringify(v)); } catch {} } }
+      // loadFinConfig pasa lo recibido a los campos; si no, el siguiente guardado escribiría los valores viejos encima.
+      set: v => { try { localStorage.setItem('SL_FIN_CONFIG', JSON.stringify(v)); loadFinConfig(); } catch {} } }
   ];
 
 function status(message, kind = 'info') {
@@ -93,6 +99,7 @@ function status(message, kind = 'info') {
   }
 
 function showAuth(session) {
+    haySesion = !!session;
     const gate=document.getElementById('chiaplastAuthGate');
     if(gate) gate.hidden=!!session;
     document.body.dataset.authenticated=session?'true':'false';
@@ -461,17 +468,19 @@ function tombstoneRow(item) {
   }
 
 async function syncAll() {
-    if (!supabase || busy || typeof state.db === 'undefined') return;
+    if (!supabase || busy || estaBloqueado() || typeof state.db === 'undefined') return;
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
     if (sessionError) return status('No se pudo validar la sesión: ' + sessionError.message, 'error');
     if (!sessionData.session) return status('Inicia sesión para sincronizar.', 'error');
     busy = true;
+    const cambiosAlEmpezar = cambios;
     try {
       status('Recibiendo datos de Supabase…', 'download');
       ensureLocalIds();
       const { data: rows, error } = await supabase.from(TABLE)
         .select('id,tipo,fecha_reporte,area,maquina,datos,actualizado_en');
       if (error) throw error;
+      if (estaBloqueado()) return; // se está restaurando un respaldo: la página va a recargar
 
       const antesDeRecibir = JSON.stringify(state.db);
       const merged = mergeRemote(rows || []);
@@ -516,6 +525,7 @@ async function syncAll() {
         try { save(); } finally { syncingRemote = false; }
       }
       if (llegoAlgo) vaciarDeshacer();
+      cambiosSubidos = cambiosAlEmpezar;
       lastSnapshot = snapshotNow();
       status('Sincronización completada: ' + collectionEntries().length + ' registros operativos compartidos.', 'ok');
     } catch (err) {
@@ -539,6 +549,14 @@ async function startRealtime() {
       });
   }
 
+let haySesion = false;
+
+/** Lo consultan el respaldo y el aviso de versión sin depender de este módulo. */
+Object.assign(services, {
+  estadoSync: () => ({ sesion: haySesion, ocupada: busy, pendientes: haySesion && (cambios !== cambiosSubidos || getPendingDeletions().length > 0) }),
+  sincronizarAhora: () => syncAll(),
+});
+
 function installSaveHook() {
     if (installSaveHook.installed) return;
     installSaveHook.installed = true;
@@ -548,6 +566,7 @@ function installSaveHook() {
       // save() también escribe ajustes sueltos (p. ej. SL_FIN_CONFIG): volver a marcar tras guardar.
       if (!syncingRemote) markLocalChanges();
       if (!syncingRemote) {
+        cambios++;
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => { if (supabase) syncAll(); }, 1200);
       }

@@ -15,6 +15,8 @@ Object.assign(services, {
   syncPeriodControls, updateDashPeriodLabel, closeModal, openModal, navigateToView, save,
 });
 // Arranque: sincroniza el almacenamiento de mantenimiento antes de renderizar (antes era una sentencia suelta en monthly-import).
+// Si una restauración quedó a medias y no se pudo deshacer, no se guarda nada encima: se reintenta al volver a abrir.
+if(estadoRecuperacion==='fallida') bloquearGuardado();
 importMaintenanceStorageIntoDb();
 save();
 
@@ -22,7 +24,11 @@ import { state } from './core/state.js';
 
 import { VERSION } from './core/version.js';
 
-import { closeMobileMenu, loadFinConfig, loadUiState, save, toast, undoLastChange } from './core/ui.js';
+import { estadoRecuperacion } from './core/recuperacion.js';
+
+import { CLAVE_AVISO, mostrarUltimoRespaldo } from './features/respaldo.js';
+
+import { bloquearGuardado, closeMobileMenu, loadFinConfig, loadUiState, save, toast, undoLastChange } from './core/ui.js';
 
 import { iso } from './domain/machines.js';
 
@@ -113,6 +119,18 @@ document.addEventListener('keydown',e=>{
   }
   if(e.key==='Escape'){ closeModal(); closeMobileMenu(); document.body.classList.remove('focus-mode'); }
 });
+
+// Avisos que quedaron de antes de recargar
+
+mostrarUltimoRespaldo();
+
+if(estadoRecuperacion==='revertida') toast('La restauración no terminó y se deshizo. Tus datos están como antes.','err');
+if(estadoRecuperacion==='fallida') toast('No se pudo terminar de recuperar los datos. Cierra la app y vuelve a abrirla.','err');
+
+try{
+  const aviso=sessionStorage.getItem(CLAVE_AVISO);
+  if(aviso){ sessionStorage.removeItem(CLAVE_AVISO); toast(aviso); }
+}catch{}
 
 // Snapshot inicial para undo
 

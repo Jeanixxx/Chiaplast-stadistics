@@ -21,8 +21,9 @@ import { removePerson, renderPersonAnalysis, renderTeam, savePerson, selectTeamP
 import './ui/charts.js';
 import { togglePreventiveMachine } from './views/preventive.js';
 import { setMachinePeriod } from './views/machine-detail.js';
-import { closeModal, exportData, importData, openModal, saveEvent, savePart, savePm, saveWO } from './ui/modals.js';
+import { closeModal, openModal, saveEvent, savePart, savePm, saveWO } from './ui/modals.js';
 import { agregarEmpleadoComida, agregarHistorialComida, archivarSemanaComidas, generarSemanaComidas, limpiarSemanalComidas, mealEliminarEmpleado, mealEliminarHistorial, mealSetField, recalcularComidas, showMealTab } from './features/meals.js';
+import { exportData, importData } from './features/respaldo.js';
 import { descargarInforme } from './features/report-pdf.js';
 import { agregarNegligencia, negligenciaEliminar } from './features/purchases.js';
 import { backlogToggleReady, guardarCrew, renderFichaMaquina, renderSemanaPlanta, renderTableroCompra } from './views/backlog.js';
