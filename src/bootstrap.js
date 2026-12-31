@@ -20,6 +20,8 @@ save();
 
 import { state } from './core/state.js';
 
+import { VERSION } from './core/version.js';
+
 import { closeMobileMenu, loadFinConfig, loadUiState, save, toast, undoLastChange } from './core/ui.js';
 
 import { iso } from './domain/machines.js';
@@ -71,6 +73,10 @@ fillFinMachineSelect();
 const darkBtn=document.getElementById('darkModeBtn');
 
 if(darkBtn) darkBtn.textContent=document.documentElement.classList.contains('dark')?'☀️ Modo claro':'🌙 Modo oscuro';
+
+const versionEl=document.getElementById('appVersion');
+
+if(versionEl) versionEl.textContent='Versión '+VERSION;
 
 navigateToView(state.currentView);
 

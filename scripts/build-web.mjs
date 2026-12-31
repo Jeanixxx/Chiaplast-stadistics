@@ -6,6 +6,9 @@ import { resolve, join, relative } from 'node:path';
 
 const root = resolve('.');
 const dist = resolve('dist');
+// Número de versión: única fuente, package.json (Android lo lee del mismo archivo en android/app/build.gradle).
+const { version: appVersion } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+if (!/^\d+\.\d+\.\d+$/.test(appVersion)) throw new Error('package.json: la versión debe ser del tipo 1.2.0');
 
 await rm(dist, { recursive: true, force: true });
 await mkdir(join(dist, 'icons'), { recursive: true });
@@ -20,6 +23,7 @@ await build({
   outfile: join(dist, 'app.js'),
   legalComments: 'none',
   logLevel: 'warning',
+  define: { __CHIAPLAST_VERSION__: JSON.stringify(appVersion) },
 });
 
 // 2) Estáticos.
@@ -51,4 +55,4 @@ const sw = template
 if (sw.includes('__CACHE_VERSION__') || sw.includes('__SHELL__')) throw new Error('Plantilla de service worker sin sustituir');
 await writeFile(join(dist, 'sw.js'), sw);
 
-console.log(`Web/PWA app built in ${dist} (${assets.length} archivos, cache ${version})`);
+console.log(`Web/PWA app ${appVersion} built in ${dist} (${assets.length} archivos, cache ${version})`);
