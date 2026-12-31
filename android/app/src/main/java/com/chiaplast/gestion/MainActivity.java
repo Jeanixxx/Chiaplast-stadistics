@@ -5,7 +5,9 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -104,11 +106,16 @@ public class MainActivity extends AppCompatActivity {
         if (archivosPedidos != null) archivosPedidos.onReceiveValue(null);
         archivosPedidos = callback;
         boolean imagenes = tipos != null && tipos.length > 0 && tipos[0] != null && tipos[0].startsWith("image/");
-        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         // Los respaldos .json llegan con tipos distintos según la app que los guardó: se muestran todos y la página revisa.
         intent.setType(imagenes ? "image/*" : "*/*");
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, varios);
+        // Abre donde la app guarda los respaldos. En "Recientes" Android no enseña los .json.
+        if (!imagenes && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents", "primary:Download/Chiaplast"));
+        }
         try {
             elegirArchivos.launch(intent);
         } catch (ActivityNotFoundException e) {

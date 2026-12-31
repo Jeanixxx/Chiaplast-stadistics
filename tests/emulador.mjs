@@ -29,11 +29,12 @@ async function abrir() {
       const ws = new WebSocket(pag.webSocketDebuggerUrl); await new Promise((s, m) => { ws.onopen = s; ws.onerror = m; });
       let id = 0; const pend = new Map(); ws.onmessage = e => { const d = JSON.parse(e.data); if (pend.has(d.id)) { const [s, m] = pend.get(d.id); pend.delete(d.id); d.error ? m(new Error(d.error.message)) : s(d.result); } };
       ws.onclose = () => { pend.forEach(([, m]) => m(new Error('la conexión con la app se cerró'))); pend.clear(); };
-      const mandar = (method, params) => new Promise((s, m) => { pend.set(++id, [s, m]); ws.send(JSON.stringify({ id, method, params })); });
+      const mandar = (method, params) => new Promise((s, m) => { if (ws.readyState !== 1) return m(new Error('cerrada')); pend.set(++id, [s, m]); ws.send(JSON.stringify({ id, method, params })); });
       const ev = async expression => { const r = await mandar('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
       // Toque por el protocolo: cuenta como toque de la persona, que es lo que pide el selector de archivos.
       const tocar = async sel => { const c = await ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); await espera(400); mandar('Input.synthesizeTapGesture', { x: Math.round(c[0]), y: Math.round(c[1]) }).catch(() => {}); };
       for (let k = 0; k < 60; k++) { if (await ev("typeof window.mtAddTask==='function'")) break; await espera(250); }
+      await espera(1500); await ev('1');
       return { ev, tocar, cerrar: () => ws.close() };
     } catch (e) { info('reintento: ' + e.message); }
   }
