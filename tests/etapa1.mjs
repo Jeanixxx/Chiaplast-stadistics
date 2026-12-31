@@ -48,7 +48,23 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
 class Nube {
   filas = new Map();
   aviso = null;
-  escribir(texto) { JSON.parse(texto).forEach(f => this.filas.set(f.id, f)); }
+  tope = 1000; // filas por respuesta, como la API real
+  pisadas = 0;
+  leer(texto) {
+    const { desde, orden, limite } = JSON.parse(texto);
+    let filas = [...this.filas.values()];
+    if (orden) filas.sort((a, b) => (a.id < b.id ? -1 : 1));
+    if (desde !== null) filas = filas.filter(f => f.id > desde);
+    return JSON.stringify({ total: this.filas.size, filas: filas.slice(0, Math.min(this.tope, limite ?? Infinity)) });
+  }
+  escribir(texto, soloNuevas) {
+    JSON.parse(texto).forEach(f => {
+      const habia = this.filas.get(f.id);
+      if (habia && soloNuevas) return;
+      if (habia && habia.datos.clientUpdatedAt > f.datos.clientUpdatedAt) this.pisadas++;
+      this.filas.set(f.id, f);
+    });
+  }
   de(coleccion, borrados = false) { return [...this.filas.values()].filter(f => f.datos.collection === coleccion && !!f.datos.deleted === borrados); }
   borrados() { return [...this.filas.values()].filter(f => f.datos.deleted).length; }
 }
@@ -63,8 +79,8 @@ async function equipo(nube, { sesion = false, guardado = {} } = {}) {
   const e = { context, page, errores: [], preguntas: [] };
   page.on('pageerror', err => e.errores.push(err.message));
   page.on('dialog', d => { e.preguntas.push(d.message()); d.accept().catch(() => {}); });
-  await page.exposeFunction('nubeLeer', () => JSON.stringify([...nube.filas.values()]));
-  await page.exposeFunction('nubeEscribir', t => nube.escribir(t));
+  await page.exposeFunction('nubeLeer', t => nube.leer(t));
+  await page.exposeFunction('nubeEscribir', (t, soloNuevas) => nube.escribir(t, soloNuevas));
   await page.exposeFunction('nubeVersion', () => nube.aviso);
   // Primero una página en blanco del mismo sitio, para dejar listo el almacén antes de que arranque la app.
   await page.goto(base + '/icons/chiaplast.svg');
@@ -197,6 +213,76 @@ async function equipo(nube, { sesion = false, guardado = {} } = {}) {
   await espera(200);
   check(await visible(e), 'con una versión más nueva publicada: avisa');
   await e.context.close();
+}
+
+// 6) Una nube con más filas que el tope por respuesta: se lee completa y restaurar algo viejo no pisa ni revive nada.
+{
+  const nube = new Nube();
+  nube.tope = 35;
+  const a = await equipo(nube, { sesion: true });
+  await a.evento('primera');
+  await a.evento('segunda');
+  await a.sincronizar();
+  const viejo = await a.respaldo();
+  const b = await equipo(nube, { sesion: true });
+  await b.sincronizar();
+  check((await b.db()).events.length === 2 && nube.filas.size > 70, `nube de ${nube.filas.size} filas con tope ${nube.tope}: el equipo nuevo la recibe completa`);
+  // Otro equipo corrige una falla y borra la otra.
+  const [uno, dos] = nube.de('events'), despues = '2031-01-01T00:00:00.000Z';
+  nube.filas.set(uno.id, { ...uno, actualizado_en: despues, datos: { ...uno.datos, record: { ...uno.datos.record, minutes: 99 }, clientUpdatedAt: despues } });
+  nube.filas.set(dos.id, { ...dos, actualizado_en: despues, datos: { ...dos.datos, record: null, deleted: true, clientUpdatedAt: despues } });
+  await a.importar(viejo);
+  await a.aviso('Respaldo restaurado');
+  await a.sincronizar();
+  const eventos = (await a.db()).events;
+  check(nube.pisadas === 0 && nube.borrados() === 1 && eventos.length === 1 && eventos[0].minutes === 99, `restaurar un respaldo viejo: ${nube.pisadas} filas más nuevas pisadas, lo borrado sigue borrado`);
+  await a.context.close(); await b.context.close();
+}
+
+// 7) Copia previa dentro de la app, corte a la mitad con IndexedDB de verdad y otra ventana abierta.
+{
+  const a = await equipo(new Nube());
+  await a.evento('del archivo');
+  const texto = await a.respaldo();
+  const b = await equipo(new Nube());
+  await b.evento('de este equipo');
+  const eventos = async () => (await b.db()).events.map(x => x.desc).join();
+  check(await b.page.evaluate(() => document.getElementById('copiaPrevia').hidden), 'sin restauraciones no se ofrece volver');
+  await b.importar(texto);
+  await b.aviso('Respaldo restaurado');
+  await b.page.waitForFunction(() => !document.getElementById('copiaPrevia').hidden);
+  check(await eventos() === 'del archivo', 'restaurado');
+  await b.page.evaluate(() => { document.getElementById('toast').textContent = ''; document.getElementById('copiaPreviaBtn').click(); });
+  await b.aviso('Respaldo restaurado');
+  check(await eventos() === 'de este equipo', 'volver a lo que había antes de restaurar');
+
+  // Corte a la mitad: la señal y el diario quedaron, y solo parte de los datos es nueva.
+  await b.page.evaluate(() => new Promise((bien, mal) => {
+    const clave = 'SL_CMMS_DB_v2', antes = localStorage.getItem(clave), r = indexedDB.open('chiaplast-statistics-restauracion', 1);
+    r.onerror = () => mal(r.error);
+    r.onsuccess = () => {
+      const tx = r.result.transaction('registros', 'readwrite'), s = tx.objectStore('registros');
+      s.put({ id: 'diario', valor: { numero: 'corte', estado: 'aplicando', fecha: Date.now() } });
+      s.put({ id: 'diario_datos', valor: { antes: [[clave, antes]], despues: [[clave, '{}']] } });
+      tx.oncomplete = () => { r.result.close(); localStorage.setItem('SL_RESTAURACION_EN_CURSO', '1'); localStorage.setItem(clave, '{"events":[],"machines":[],"history":[],"workOrders":[]}'); bien(); };
+    };
+  }));
+  await b.page.goto(base + '/index.html', { waitUntil: 'load' });
+  await b.aviso('se deshizo');
+  check(await eventos() === 'de este equipo' && !b.errores.length, 'corte a la mitad: al abrir, los datos están como antes');
+
+  if (await b.page.evaluate(() => !!navigator.locks)) {
+    const otra = await b.context.newPage();
+    await otra.goto(base + '/index.html', { waitUntil: 'load' });
+    await otra.waitForFunction(() => typeof window.saveEvent === 'function');
+    await otra.evaluate(() => { window.__vieja = true; });
+    await b.importar(texto);
+    await b.aviso('Respaldo restaurado');
+    await otra.waitForFunction(() => !window.__vieja && typeof window.saveEvent === 'function');
+    await otra.evaluate(() => { window.openModal('event'); document.getElementById('e_d').value = 'en la otra ventana'; window.saveEvent(); });
+    check(await eventos() === 'en la otra ventana,del archivo', 'la otra ventana recarga sola y no guarda encima lo que tenía en memoria');
+  }
+  await a.context.close(); await b.context.close();
 }
 
 await browser.close();

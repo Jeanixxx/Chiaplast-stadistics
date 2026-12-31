@@ -37,7 +37,7 @@ export async function antesDeAbrir() {
       if (!enCurso()) return; // la terminó otra ventana mientras esta esperaba
       if (!hayIndexedDB()) { localStorage.removeItem(CLAVE_EN_CURSO); return; } // se usó el diario de localStorage, ya revisado arriba
       try {
-        const resultado = await recuperar(localStorage, abrirBase(window.indexedDB));
+        const resultado = await recuperar(localStorage, abrirBase(window.indexedDB, 30000));
         if (resultado !== 'nada') recuperacion.estado = resultado;
       } catch (error) {
         console.error('[Respaldo]', error);
@@ -53,7 +53,7 @@ export async function antesDeAbrir() {
  * para no retrasar cada arranque; mientras tanto no se sincroniza.
  */
 async function revisarDiario() {
-  const base = abrirBase(window.indexedDB, 3000);
+  const base = abrirBase(window.indexedDB, 10000);
   try {
     const resultado = await conCandado(() => recuperar(localStorage, base, { alEscribir: () => bloquearPantalla(RESTAURANDO) }));
     if (resultado !== 'nada') {

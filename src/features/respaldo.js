@@ -122,7 +122,7 @@ async function reemplazarDatos(respaldo) {
   const plan = planDeRestauracion(localStorage, state.db, respaldo);
   try {
     if (!hayIndexedDB()) throw Object.assign(new Error('Sin IndexedDB'), { sinDiario: true });
-    await aplicarConDiario({ almacen: localStorage, base: abrirBase(window.indexedDB), plan, copia, igual });
+    await aplicarConDiario({ almacen: localStorage, base: abrirBase(window.indexedDB, 60000), plan, copia, igual });
     return;
   } catch (error) {
     if (!error.sinDiario) throw error;
@@ -202,7 +202,7 @@ export async function iniciarCopiaPrevia() {
   boton.textContent = titulo;
   caja.hidden = false;
   boton.addEventListener('click', () => intentar(async () => {
-    const respaldo = leerRespaldo(await leerCopiaPrevia(abrirBase(window.indexedDB)));
+    const respaldo = leerRespaldo(await leerCopiaPrevia(abrirBase(window.indexedDB, 30000)));
     if (!respaldo.ok) throw new Alto(respaldo.error);
     await restaurar(respaldo, titulo);
   }));

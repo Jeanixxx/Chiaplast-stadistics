@@ -23,33 +23,40 @@ const DIA = 24 * 60 * 60 * 1000;
 /**
  * Base del diario sobre IndexedDB. cambiar(ids, hacer) lee esos registros y guarda lo que devuelva hacer(valores)
  * ([[id, valor | null], ...]) en una sola transacción: o entra todo o nada. Resuelve a los valores leídos.
+ * limite: milisegundos antes de darse por vencido.
  */
-export function abrirBase(idb, limite = 8000) {
-  const abrir = () => new Promise((bien, mal) => {
-    let tarde = false;
-    const reloj = setTimeout(() => { tarde = true; mal(new Error('El almacén del diario no respondió')); }, limite);
-    const r = idb.open(BASE, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(ALMACEN, { keyPath: 'id' });
-    r.onsuccess = () => { if (tarde) { r.result.close(); return; } clearTimeout(reloj); bien(r.result); };
-    r.onerror = () => { clearTimeout(reloj); mal(r.error || new Error('No se pudo abrir el diario')); };
-  });
+export function abrirBase(idb, limite) {
   return {
-    async cambiar(ids, hacer) {
-      const db = await abrir();
-      try {
-        return await new Promise((bien, mal) => {
-          const tx = db.transaction(ALMACEN, hacer ? 'readwrite' : 'readonly', { durability: 'strict' }), almacen = tx.objectStore(ALMACEN);
-          let valores = [];
-          tx.oncomplete = () => bien(valores);
-          tx.onabort = tx.onerror = () => mal(tx.error || new Error('No se pudo guardar el diario'));
-          const escribir = () => (hacer?.(valores) || []).forEach(([id, valor]) => (valor === null ? almacen.delete(id) : almacen.put({ id, valor })));
+    cambiar: (ids, hacer) => new Promise((bien, mal) => {
+      let db = null, tx = null, valores = [], fallo = null, vencido = false;
+      const cerrar = (seguir, valor) => { clearTimeout(reloj); db?.close(); seguir(valor); };
+      const reloj = setTimeout(() => {
+        vencido = true;
+        try { tx?.abort(); } catch {} // si ya había terminado de guardar, gana lo guardado y esto no hace nada
+        cerrar(mal, new Error('El almacén del diario no respondió'));
+      }, limite);
+      const r = idb.open(BASE, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(ALMACEN, { keyPath: 'id' });
+      r.onerror = () => cerrar(mal, r.error || new Error('No se pudo abrir el diario'));
+      r.onsuccess = () => {
+        db = r.result;
+        if (vencido) { db.close(); return; }
+        try {
+          tx = db.transaction(ALMACEN, hacer ? 'readwrite' : 'readonly', { durability: 'strict' });
+          tx.oncomplete = () => cerrar(bien, valores);
+          tx.onabort = () => cerrar(mal, fallo || tx.error || new Error('No se pudo guardar el diario'));
+          const almacen = tx.objectStore(ALMACEN);
+          const escribir = () => {
+            try { (hacer?.(valores) || []).forEach(([id, valor]) => (valor === null ? almacen.delete(id) : almacen.put({ id, valor }))); }
+            catch (error) { fallo = error; tx.abort(); } // lo que ya se había pedido tampoco entra
+          };
           if (!ids.length) { escribir(); return; }
-          let faltan = ids.length;
           const pedidos = ids.map(id => almacen.get(id));
+          let faltan = ids.length;
           pedidos.forEach(p => { p.onsuccess = () => { if (--faltan) return; valores = pedidos.map(x => x.result?.valor); escribir(); }; });
-        });
-      } finally { db.close(); }
-    },
+        } catch (error) { cerrar(mal, error); }
+      };
+    }),
   };
 }
 

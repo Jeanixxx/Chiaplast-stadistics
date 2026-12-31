@@ -71,7 +71,9 @@ La aplicación principal mantiene datos en `localStorage`. El sincronizador cubr
 
 El botón **JSON** descarga un archivo con todo lo del equipo: la base, el catálogo de máquinas editado, las listas de preventivos del Dashboard, las fotos de las notas y los valores de finanzas. No incluye la sesión ni datos internos de la sincronización. Lleva una suma de comprobación: un archivo cortado o editado se rechaza.
 
-El botón **⇧** lo restaura (también acepta los respaldos del formato anterior). Enseña cuántos registros hay en el equipo y en el archivo, pregunta, descarga una copia de lo actual y aplica todo o nada; si algo falla o la app se cierra a la mitad, los datos vuelven a como estaban. Con sesión iniciada no borra nada de la nube: lo más nuevo que haya ahí vuelve a bajar, y lo que ya se borró ahí sigue borrado.
+El botón **⇧** lo restaura (también acepta los respaldos del formato anterior). Enseña cuántos registros hay en el equipo y en el archivo, pregunta, guarda una copia de lo actual (en las descargas y dentro de la app) y aplica todo o nada con la pantalla tapada; si algo falla o la app se cierra a la mitad, los datos vuelven a como estaban. Después, en el panel de sincronización queda el botón «Volver a lo que había antes de restaurar».
+
+Un respaldo de antes de la sincronización no trae identificadores: hay que iniciar sesión para restaurarlo, porque así cada registro se reconoce contra la nube y no se sube repetido. La pregunta dice cuántos entrarían como nuevos. Con sesión iniciada no borra nada de la nube: lo más nuevo que haya ahí vuelve a bajar, y lo que ya se borró ahí sigue borrado.
 
 Las personas del equipo no vienen en el código: un equipo nuevo empieza con la lista vacía y la recibe de la nube al iniciar sesión.
 
@@ -80,17 +82,20 @@ Las personas del equipo no vienen en el código: un equipo nuevo empieza con la 
 ```
 index.html               Marcado de la interfaz (punto de entrada; carga dist/app.js)
 src/
-  main.js                Entrada: orden de carga, handlers expuestos en window y service worker
+  main.js                Entrada: resuelve una restauración a medias y luego carga app.js
+  app.js                 Orden de carga, handlers expuestos en window y service worker
   vendor.js              Chart.js, jsPDF y Supabase empaquetados (globales window.Chart, window.jspdf, window.supabase)
   core/version.js        Número de versión (lo pone el build) y lectura del aviso de versión nueva
-  core/recuperacion.js   Primer módulo: deshace una restauración que quedó a medias
+  core/recuperacion.js   Primer módulo: termina o deshace una restauración a medias y avisa a otras ventanas
+  core/bloqueo.js        Tapa la pantalla y detiene los guardados mientras se restaura
   core/descargas.js      Entrega de archivos (navegador, Windows y Android)
   core/state.js          Estado mutable único (state.db, state.currentView, ...)
   core/services.js       Registro de servicios de capas superiores (render, navegación, selectores); lo completa bootstrap.js
   core/format.js         Escape HTML y badges (puros)
   core/ui.js             Guardado (save + hooks), notificaciones, preferencias
   data/seed.js           Datos iniciales (semilla, sin personas)
-  data/respaldo.js       Formato, revisión y restauración de respaldos (puro)
+  data/respaldo.js       Formato, revisión y plan de restauración de respaldos (puro)
+  data/diario.js         Restauración a prueba de cierres: diario y copia previa en IndexedDB
   domain/dates.js        Fechas locales puras (iso, parseLocalDate, now)
   domain/saneo.js        Limpieza de números en registros que llegan de fuera (puro)
   domain/proxima-falla.js  Cálculo puro de próxima falla (con pruebas unitarias)
@@ -105,6 +110,7 @@ pwa/sw.template.js       Plantilla del service worker (el build genera versión 
 scripts/build-web.mjs    Build con esbuild
 tests/unit.mjs           Pruebas unitarias de lógica pura
 tests/respaldo.mjs       Pruebas unitarias de respaldo, restauración, números y versión
+tests/diario.mjs         Cierres de golpe en cada paso de una restauración
 tests/smoke.mjs          Prueba de humo end-to-end
 tests/etapa1.mjs         Pruebas en navegador con una nube falsa
 ```
