@@ -12,7 +12,11 @@ import '../domain/machines.js';
 import { sanearFila } from '../domain/saneo.js';
 
 
-const SUPABASE_URL = 'https://kxediwwncowzksycazdt.supabase.co';
+/* global __CHIAPLAST_PRUEBA__ */
+// Compilación de prueba: abre sin cuenta y nunca se conecta. Así se puede restaurar un respaldo real sin tocar la nube de trabajo.
+const PRUEBA = typeof __CHIAPLAST_PRUEBA__ === 'boolean' && __CHIAPLAST_PRUEBA__;
+
+const SUPABASE_URL = typeof __CHIAPLAST_PRUEBA__ === 'boolean' && __CHIAPLAST_PRUEBA__ ? '' : 'https://kxediwwncowzksycazdt.supabase.co';
 
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_J-wKdhig_K5uHFlMqSzzfQ_8BOEVoKU';
 
@@ -23,7 +27,7 @@ const VERSIONES = 'chiaplast-versiones';
 
 const PENDING_DELETIONS_KEY = 'SL_SUPABASE_PENDING_DELETIONS_V1';
 
-const supabase = createClient
+const supabase = createClient && !PRUEBA
     ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
       })
@@ -596,6 +600,16 @@ function installSaveHook() {
 
   async function init() {
     installSyncDock();
+    if (PRUEBA) {
+      ensureLocalIds();
+      showAuth({});
+      haySesion = false;
+      ['cpSyncManual', 'supabaseSignOut'].forEach(id => { const b = document.getElementById(id); if (b) b.hidden = true; });
+      const v = document.getElementById('appVersion');
+      if (v) v.textContent += '-prueba';
+      status('Versión de prueba: los datos se quedan en este dispositivo y no van a la nube.');
+      return;
+    }
     if (!supabase) {
       showAuth(null);
       status('No se pudo cargar Supabase JS. Verifica internet o el CDN.', 'error');

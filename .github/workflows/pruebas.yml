@@ -88,8 +88,13 @@ jobs:
           accept-android-sdk-licenses: true
           packages: platform-tools platforms;android-36 build-tools;36.0.0
 
+      # Compilación de prueba: sin conexión a la nube de trabajo. La revisión falla si la dirección quedó dentro.
       - name: Build web assets
-        run: npm run build
+        run: |
+          npm run build
+          if grep -q "supabase\.co" dist/app.js; then echo "ok   la compilación normal sí se conecta"; else exit 1; fi
+          CHIAPLAST_PRUEBA=1 npm run build
+          if grep -q "[a-z0-9]\{20\}\.supabase\.co" dist/app.js; then echo "La compilación de prueba apunta a la nube de trabajo"; exit 1; fi
 
       - name: Package web assets for native Android WebView
         run: |
@@ -108,3 +113,16 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      # Comprueba el camino de la versión final con una llave desechable, que no se guarda ni se entrega.
+      - name: Compile final version with a throwaway key
+        run: |
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/desechable.jks" ANDROID_KEY_ALIAS=statistics
+          export ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"
+          export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          keytool -genkeypair -keystore "$ANDROID_KEYSTORE_PATH" -storetype PKCS12 -keyalg RSA -keysize 4096 -validity 18250 -alias statistics -dname "CN=Chiaplast Statistics" -storepass "$ANDROID_KEYSTORE_PASSWORD"
+          cd android && ./gradlew assembleRelease
+          TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)"
+          "$TOOLS/aapt2" dump badging app/build/outputs/apk/release/app-release.apk | grep -E "^package|application-label:"
+          "$TOOLS/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -E "^package|application-label:"
+          "$TOOLS/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk

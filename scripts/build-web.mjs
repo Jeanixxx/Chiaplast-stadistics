@@ -23,7 +23,11 @@ await build({
   outfile: join(dist, 'app.js'),
   legalComments: 'none',
   logLevel: 'warning',
-  define: { __CHIAPLAST_VERSION__: JSON.stringify(appVersion) },
+  define: {
+    __CHIAPLAST_VERSION__: JSON.stringify(appVersion),
+    // CHIAPLAST_PRUEBA=1: compilación que no se conecta a la nube (ver src/sync/supabase-sync.js).
+    __CHIAPLAST_PRUEBA__: process.env.CHIAPLAST_PRUEBA === '1' ? 'true' : 'false',
+  },
 });
 
 // 2) Estáticos.

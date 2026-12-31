@@ -94,8 +94,11 @@ jobs:
 
       - name: Build test APK (compile check only)
         if: steps.firma.outputs.lista != 'true'
-        run: ./gradlew assembleDebug
-        working-directory: android
+        # Sin conexión a la nube de trabajo: ver src/sync/supabase-sync.js
+        run: |
+          CHIAPLAST_PRUEBA=1 npm run build
+          cp -R dist/. android/app/src/main/assets/public/
+          cd android && ./gradlew assembleDebug
 
       - name: Upload test APK
         if: steps.firma.outputs.lista != 'true'

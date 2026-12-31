@@ -17,8 +17,8 @@ El instalador no está firmado digitalmente, por lo que Windows puede mostrar un
 
 El workflow **Build Android APK** genera una de dos cosas:
 
-- **`chiaplast-android-apk`** (versión final): solo si el repositorio tiene los cuatro secretos de firma `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`. Todas las versiones finales deben ir firmadas con la misma llave; así se instala una encima de otra sin desinstalar ni perder datos. La llave no está en el repositorio y no se puede volver a crear: guárdala fuera de GitHub.
-- **`PRUEBA-no-instalar-en-planta-apk`**: si no hay secretos. Se instala como «Chiaplast Prueba», aparte de la app real y con sus propios datos. No sirve para actualizar.
+- **`chiaplast-android-apk`** (versión final): solo si el repositorio tiene los cuatro secretos de firma `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`. Todas las versiones finales deben ir firmadas con la misma llave; así se instala una encima de otra sin desinstalar ni perder datos. La llave no está en el repositorio y no se puede volver a crear: guárdala fuera de GitHub. Los pasos están en `herramientas/FIRMA.md`.
+- **`PRUEBA-no-instalar-en-planta-apk`**: si no hay secretos. Se instala como «Chiaplast Prueba», aparte de la app real y con sus propios datos. Abre sin cuenta y nunca se conecta a la nube. No sirve para actualizar.
 
 **No desinstales la app de un equipo de trabajo sin respaldar antes**: desinstalar borra lo que no esté en la nube. La primera vez que se pase de una APK de depuración a la versión final sí hay que desinstalar, porque la firma cambia.
 
