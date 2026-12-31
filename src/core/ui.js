@@ -98,6 +98,7 @@ function persistDb(){
   localStorage.setItem('SL_CMMS_DB_v2',state._prevDbJson);
   try{ services.syncMaintenanceStorageFromDb(); }catch{}
   try{ services.invalidateHistoryCache(); }catch{}
+  services.anotarConteo();
   saveFinConfig();
 }
 

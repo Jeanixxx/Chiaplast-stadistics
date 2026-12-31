@@ -18,6 +18,7 @@ Object.assign(services, {
 // Si una restauración quedó a medias y no se pudo deshacer, no se guarda nada encima: se reintenta al volver a abrir.
 if(estadoRecuperacion==='fallida') bloquearGuardado();
 importMaintenanceStorageIntoDb();
+iniciarActualizacion(); // compara conteos antes de que el primer guardado los anote de nuevo
 save();
 
 import { state } from './core/state.js';
@@ -27,6 +28,8 @@ import { VERSION } from './core/version.js';
 import { estadoRecuperacion } from './core/recuperacion.js';
 
 import { CLAVE_AVISO, mostrarUltimoRespaldo } from './features/respaldo.js';
+
+import { iniciarActualizacion } from './features/actualizacion.js';
 
 import { bloquearGuardado, closeMobileMenu, loadFinConfig, loadUiState, save, toast, undoLastChange } from './core/ui.js';
 

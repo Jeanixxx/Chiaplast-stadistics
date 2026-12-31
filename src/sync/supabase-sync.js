@@ -18,6 +18,9 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_J-wKdhig_K5uHFlMqSzzfQ_8BOEVoKU
 
 const TABLE = 'chiaplast_reportes';
 
+// Almacén PRIVADO con los instaladores y statistics.json (versión más reciente). Lo publica la persona dueña del proyecto.
+const VERSIONES = 'chiaplast-versiones';
+
 const PENDING_DELETIONS_KEY = 'SL_SUPABASE_PENDING_DELETIONS_V1';
 
 const supabase = createClient
@@ -528,6 +531,7 @@ async function syncAll() {
       cambiosSubidos = cambiosAlEmpezar;
       lastSnapshot = snapshotNow();
       status('Sincronización completada: ' + collectionEntries().length + ' registros operativos compartidos.', 'ok');
+      services.trasSincronizar();
     } catch (err) {
       status('Error de sincronización: ' + (err?.message || String(err)), 'error');
       console.error('[Chiaplast Supabase]', err);
@@ -551,11 +555,28 @@ async function startRealtime() {
 
 let haySesion = false;
 
-/** Lo consultan el respaldo y el aviso de versión sin depender de este módulo. */
+/** Lo usan el respaldo y el aviso de versión sin depender de este módulo. */
 Object.assign(services, {
   estadoSync: () => ({ sesion: haySesion, ocupada: busy, pendientes: haySesion && (cambios !== cambiosSubidos || getPendingDeletions().length > 0) }),
   sincronizarAhora: () => syncAll(),
+  leerVersionPublicada,
+  enlaceInstalador,
 });
+
+/** Texto de statistics.json, o null si no hay sesión, archivo o red. */
+async function leerVersionPublicada() {
+    if (!supabase || !haySesion) return null;
+    const { data, error } = await supabase.storage.from(VERSIONES).download('statistics.json');
+    if (error || !data || data.size > 20000) return null;
+    return await data.text();
+  }
+
+/** Enlace de 5 minutos para descargar un instalador del almacén privado. */
+async function enlaceInstalador(archivo) {
+    const { data, error } = await supabase.storage.from(VERSIONES).createSignedUrl(archivo, 300, { download: true });
+    const url = data?.signedUrl || '';
+    return !error && url.startsWith(SUPABASE_URL + '/') ? url : null;
+  }
 
 function installSaveHook() {
     if (installSaveHook.installed) return;

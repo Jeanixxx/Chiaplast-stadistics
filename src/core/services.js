@@ -11,6 +11,11 @@ export const services = {
   /** Lo completa sync/supabase-sync.js. pendientes = hay cambios de este equipo que la nube aún no tiene. */
   estadoSync: () => ({ sesion: false, ocupada: false, pendientes: false }),
   sincronizarAhora: async () => {},
+  leerVersionPublicada: async () => null,
+  enlaceInstalador: async () => null,
+  /** Tras cada sincronización completa y tras cada guardado (features/actualizacion.js). */
+  trasSincronizar: () => {},
+  anotarConteo: () => {},
   updateDashPeriodLabel: () => {},
   syncPeriodControls: () => {},
   render: () => {},
