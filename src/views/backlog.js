@@ -10,6 +10,7 @@ import { argJs, badge, esc, escAttr, save, toast } from '../core/ui.js';
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
 import { MACHINE_TARGETS, allMachineIds, isAllAreas, parseLocalDate } from '../domain/machines.js';
+import { numero } from '../domain/saneo.js';
 
 import { downtimeMinutes, eventsInPeriod, periodMinutes, productionHybrid } from '../domain/production.js';
 
@@ -38,7 +39,7 @@ function getBacklogStats(){
   const abiertas=(state.db.workOrders||[]).filter(x=>x.status!=='Cerrada');
   const readyWork=abiertas.filter(x=>x.ready).reduce((a,x)=>a+(Number(x.downtime)||0),0);
   const c=state.db.crew||{};
-  const netCapacity=Math.max(0,(c.personasTotal||0)*(c.horasSemanaPersona||c.horasTurno||8)*(1-(c.indirectoPct||0)/100)*(1-(c.reservaEmergenciaPct||0)/100));
+  const netCapacity=Math.max(0,numero(c.personasTotal)*(numero(c.horasSemanaPersona)||numero(c.horasTurno)||8)*(1-numero(c.indirectoPct)/100)*(1-numero(c.reservaEmergenciaPct)/100));
   const ratio=netCapacity>0?readyWork/netCapacity:0;
   const criticas=abiertas.filter(x=>{
     const p=String(x.priority||'').toLowerCase();
@@ -194,7 +195,7 @@ export function renderFichaMaquina(){
   box.innerHTML=`
   <div class="grid kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
     <div class="card kpi"><div class="label">Máquina</div><div class="value" style="font-size:20px">${esc(mid)}</div><div class="sub">Área ${esc(area)}</div></div>
-    <div class="card kpi"><div class="label">Capacidad</div><div class="value" style="font-size:20px">${Number(daily).toLocaleString('es-MX')}</div><div class="sub">kg / día</div></div>
+    <div class="card kpi"><div class="label">Capacidad</div><div class="value" style="font-size:20px">${numero(daily).toLocaleString('es-MX')}</div><div class="sub">kg / día</div></div>
     <div class="card kpi"><div class="label">Disponibilidad</div><div class="value" style="font-size:20px">${avail.toFixed(1)}%</div><div class="sub">${(mins/60).toFixed(1)} h paro</div></div>
     <div class="card kpi"><div class="label">Eventos</div><div class="value" style="font-size:20px">${evs.length}</div><div class="sub">en el periodo</div></div>
     <div class="card kpi"><div class="label">MTBF</div><div class="value" style="font-size:20px">${mtbf!=null?mtbf.toFixed(1)+' d':'—'}</div><div class="sub">intervalo medio</div></div>

@@ -1,6 +1,6 @@
 /**
  * Limpieza pura de registros que llegan de fuera (nube, respaldo JSON, datos viejos del equipo).
- * Solo toca los campos que deben ser número y traen otra cosa; lo demás se deja igual.
+ * Solo toca los campos que deben ser número y traen uno escrito como texto; lo demás se deja igual.
  */
 const CAMPOS_NUMERO = {
   events: ['minutes', 'confianza'],
@@ -15,15 +15,27 @@ const CAMPOS_NUMERO = {
 // Refacciones es una lista: [nombre, categoría, existencia, mínimo, equipo]
 const POSICIONES_NUMERO = { parts: [2, 3] };
 
-/** Número a partir de lo que venga: "12" -> 12, "1,200 kg" -> 1200, "45 min" -> 45; lo que no se entiende -> 0. */
-export function numero(valor) {
-  if (typeof valor === 'number') return Number.isFinite(valor) ? valor : 0;
-  if (typeof valor !== 'string') return 0;
+const SIMPLE = /^[+-]?(\d+(\.\d+)?|\.\d+)$/;
+const COMA_DECIMAL = /^[+-]?\d+,\d{1,2}$/;                    // "1,5"
+const MILES = /^[+-]?\d{1,3}(,\d{3})+\.\d+$|^[+-]?\d{1,3}(,\d{3}){2,}$/; // "1,200.50" o "1,200,300"
+
+/**
+ * Convierte un texto solo si es un número y nada más: "12" -> 12, "1,5" -> 1.5, "1,200.50" -> 1200.5.
+ * Lo que no es seguro ("1:30", "3 piezas", "1,200") se deja como se escribió: nadie más tiene ese dato.
+ * Al mostrarlo se escapa y al calcular se usa numero().
+ */
+export function soloNumero(valor) {
+  if (typeof valor !== 'string') return valor;
   const texto = valor.trim();
-  const directo = Number(texto);
-  if (Number.isFinite(directo)) return directo;
-  const m = texto.match(/^(-?\d[\d,]*(?:\.\d+)?)\s*[a-z%.]{0,12}$/i);
-  return m ? Number(m[1].replace(/,/g, '')) || 0 : 0;
+  if (SIMPLE.test(texto)) return Number(texto);
+  if (COMA_DECIMAL.test(texto)) return Number(texto.replace(',', '.'));
+  return MILES.test(texto) ? Number(texto.replace(/,/g, '')) : valor;
+}
+
+/** Para calcular: el número, o 0 si no se entiende. Nunca NaN ni texto. */
+export function numero(valor) {
+  const n = soloNumero(valor);
+  return typeof n === 'number' && Number.isFinite(n) ? n : 0;
 }
 
 /** Devuelve la misma fila si está bien, o una copia corregida (mismo orden de campos). */
@@ -33,13 +45,12 @@ export function sanearFila(coleccion, fila) {
   let copia = null;
   const poner = (clave, valor) => { if (!copia) copia = Array.isArray(fila) ? fila.slice() : { ...fila }; copia[clave] = valor; };
   (claves || []).forEach(clave => {
-    const valor = fila[clave];
-    if (valor === undefined || valor === null) return;
-    if (typeof valor !== 'number' || !Number.isFinite(valor)) poner(clave, numero(valor));
+    const limpio = soloNumero(fila[clave]);
+    if (limpio !== fila[clave] && typeof limpio === 'number') poner(clave, limpio);
   });
   if (coleccion === 'meal.employees' && !Array.isArray(fila)) {
     if (typeof fila.nombre !== 'string') poner('nombre', String(fila.nombre ?? ''));
-    if (typeof fila.id === 'string' && /^\d+$/.test(fila.id)) poner('id', Number(fila.id));
+    if (typeof fila.id === 'string' && /^(0|[1-9]\d{0,14})$/.test(fila.id)) poner('id', Number(fila.id));
   }
   return copia || fila;
 }

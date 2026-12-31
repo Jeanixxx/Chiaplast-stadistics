@@ -2,7 +2,7 @@
  * Respaldo completo y restauración segura. Lógica pura: recibe la base y un almacén tipo localStorage.
  * No importa nada de la interfaz (se prueba en tests/respaldo.mjs).
  */
-import { sanearDb } from '../domain/saneo.js';
+import { sanearDb, soloNumero } from '../domain/saneo.js';
 
 export const CLAVE_DB = 'SL_CMMS_DB_v2';
 export const FORMATO = 'chiaplast-statistics-respaldo';
@@ -143,8 +143,8 @@ function revisarLocales(locales) {
     const valor = leerJson(texto, null);
     if (k === CLAVE_CATALOGO) {
       if (!Array.isArray(valor) || !valor.every(m => esObjeto(m) && typeof m.code === 'string')) return null;
-      const bien = valor.every(m => typeof m.dailyKg === 'number');
-      out[k] = bien ? texto : JSON.stringify(valor.map(m => ({ ...m, dailyKg: Number(m.dailyKg) || 0 })));
+      const limpio = m => soloNumero(m.dailyKg);
+      out[k] = valor.every(m => limpio(m) === m.dailyKg) ? texto : JSON.stringify(valor.map(m => ({ ...m, dailyKg: limpio(m) })));
     } else if (k === CLAVE_FOTOS) {
       if (!esObjeto(valor) || !Object.values(valor).every(l => Array.isArray(l) && l.every(f => typeof f === 'string'))) return null;
       out[k] = texto;

@@ -5,6 +5,7 @@ import { state } from '../core/state.js';
 import { esc, save, toast } from '../core/ui.js';
 
 import { iso } from '../domain/machines.js';
+import { numero } from '../domain/saneo.js';
 
 // ================= ROL DE COMIDAS (rotación de tienda) =================
 
@@ -45,8 +46,8 @@ function mElegir(pool){
  const key=e=>e.ultimaFecha||'2000-01-01';
  let minFecha=pool.reduce((m,e)=>key(e)<m?key(e):m,key(pool[0]));
  let emp1=pool.filter(e=>key(e)===minFecha);
- let minVeces=Math.min(...emp1.map(e=>e.vecesAsignado||0));
- let emp2=emp1.filter(e=>(e.vecesAsignado||0)===minVeces);
+ let minVeces=Math.min(...emp1.map(e=>numero(e.vecesAsignado)));
+ let emp2=emp1.filter(e=>numero(e.vecesAsignado)===minVeces);
  return emp2[Math.floor(Math.random()*emp2.length)];
 }
 
@@ -66,12 +67,12 @@ export function generarSemanaComidas(){
   const poolM=disp.filter(e=>!usados.has(e.id));
   let eM=mElegir(poolM);
   if(!eM){eM=mElegir(disp);if(eM)relajado=true;}
-  if(eM){usados.add(eM.id);eM.vecesAsignado=(eM.vecesAsignado||0)+1;eM.ultimaFecha=iso(fecha);}
+  if(eM){usados.add(eM.id);eM.vecesAsignado=numero(eM.vecesAsignado)+1;eM.ultimaFecha=iso(fecha);}
 
   const poolT=disp.filter(e=>!usados.has(e.id)&&(!eM||e.id!==eM.id));
   let eT=mElegir(poolT);
   if(!eT){eT=mElegir(disp.filter(e=>!eM||e.id!==eM.id));if(eT)relajado=true;}
-  if(eT){usados.add(eT.id);eT.vecesAsignado=(eT.vecesAsignado||0)+1;eT.ultimaFecha=iso(fecha);}
+  if(eT){usados.add(eT.id);eT.vecesAsignado=numero(eT.vecesAsignado)+1;eT.ultimaFecha=iso(fecha);}
 
   semana.push({dia:MEAL_DIAS[i],fecha:iso(fecha),manana:eM?eM.nombre:'SIN DISPONIBLE',tarde:eT?eT.nombre:'SIN DISPONIBLE'});
  }
@@ -106,7 +107,7 @@ export function agregarEmpleadoComida(){
  const nombre=document.getElementById('m_nombre').value.trim();
  if(!nombre){toast('Escribe un nombre');return}
  const grupo=document.getElementById('m_grupo').value;
- const id=state.db.meal.config.nextId||(Math.max(0,...state.db.meal.employees.map(e=>e.id))+1);
+ const id=numero(state.db.meal.config.nextId)||(Math.max(0,...state.db.meal.employees.map(e=>numero(e.id)))+1);
  state.db.meal.employees.push({id,nombre,grupo,turnoNoche:false,enCapacitacion:false,ausencias:'',ultimaFecha:'',vecesAsignado:0,activo:true});
  state.db.meal.config.nextId=id+1;document.getElementById('m_nombre').value='';
  save();renderMealEmpleados();toast('Empleado agregado');

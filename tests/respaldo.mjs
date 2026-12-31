@@ -12,7 +12,7 @@ await writeFile(entrada, modulos.map(m => `export * from ${JSON.stringify(resolv
 const out = join(dir, 'modulos.mjs');
 await build({ entryPoints: [entrada], bundle: true, format: 'esm', outfile: out, logLevel: 'silent' });
 const { crearRespaldo, leerRespaldo, planDeRestauracion, aplicarPlan, recuperarRestauracion, contarDb, faltantes, CLAVE_DIARIO, CLAVE_DB,
-  numero, sanearDb, sanearFila, compararVersiones, leerAviso, argJs, seed } = await import(out);
+  adoptarIds, sinIdentificador, numero, sanearFila, soloNumero, compararVersiones, leerAviso, argJs, seed } = await import(out);
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log('ok   ' + name); };
@@ -165,15 +165,26 @@ test('faltantes: solo avisa cuando hay menos', () => {
   assert.deepEqual(faltantes(null, n), []);
 });
 
-test('números: texto numérico se convierte y código se vuelve 0, sin tocar filas sanas', () => {
-  assert.deepEqual(['12', ' 7.5 ', '1,200 kg', '45 min', '<img src=x>', '', null, {}, NaN].map(numero), [12, 7.5, 1200, 45, 0, 0, 0, 0, 0]);
+test('números: solo se convierte lo que es un número; lo demás se queda como se escribió', () => {
+  assert.deepEqual(['12', ' 7.5 ', '1,5', '0,25', '1,200.50', '1,200,300', '-3', 4].map(soloNumero), [12, 7.5, 1.5, 0.25, 1200.5, 1200300, -3, 4]);
+  for (const t of ['1:30', '3 piezas', '45 min', '1,200', '1/2', '~5', '', '1e5', '0x10', '<img src=x>']) { assert.equal(soloNumero(t), t); }
+  assert.deepEqual(['1,5', '1:30', '3 piezas', '', null, undefined, {}, NaN].map(numero), [1.5, 0, 0, 0, 0, 0, 0, 0]);
   const sana = { minutes: 5, desc: 'x' };
   assert.equal(sanearFila('events', sana), sana);
-  const db = base('A'), copia = JSON.stringify(db);
-  assert.equal(JSON.stringify(sanearDb(db)), copia);
-  db.parts[0][2] = '<img src=x onerror=1>'; db.events[0].minutes = '30';
-  sanearDb(db);
-  assert.equal(db.parts[0][2], 0); assert.equal(db.events[0].minutes, 30);
+  const db = base('A');
+  db.parts[0][2] = '3 piezas'; db.parts[0][3] = '1,5'; db.events[0].minutes = '30'; db.workOrders[0].downtime = '1:30'; db.meal.employees[0].id = '20';
+  const r = leerRespaldo(JSON.stringify(db));
+  assert.deepEqual([r.db.parts[0][2], r.db.parts[0][3], r.db.events[0].minutes, r.db.workOrders[0].downtime, r.db.meal.employees[0].id], ['3 piezas', 1.5, 30, '1:30', 20]);
+});
+
+test('archivo sin identificadores: cuenta los que entran como nuevos y no cuenta lo que no va a la nube', () => {
+  const sin = base('A'), aqui = base('A');
+  [sin.machines[0], sin.workOrders[0], sin.events[0]].forEach(f => { delete f._supabaseId; delete f._cloudUpdatedAt; });
+  Object.assign(sin, { pm: [], parts: [], history: [], kanban: [], technicalNotes: [], pmChecks: [], predictive: [['P1']] });
+  sin.meal.employees = [];
+  assert.deepEqual(sinIdentificador(sin), { machines: 1, workOrders: 1, events: 1 });
+  sin.events.push({ date: '2026-01-01', desc: 'solo en el archivo' });
+  assert.deepEqual(adoptarIds(sin, aqui), { events: 1 });
 });
 
 test('argumento de un botón: ida y vuelta con comillas y barras', () => {

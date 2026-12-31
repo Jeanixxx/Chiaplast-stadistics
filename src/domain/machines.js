@@ -7,7 +7,7 @@ import { esc } from '../core/format.js';
 
 import { mealVacio, seed } from '../data/seed.js';
 
-import { sanearDb } from './saneo.js';
+import { numero, sanearDb } from './saneo.js';
 
 
 
@@ -240,7 +240,7 @@ if(state.db.team){
  state.db.team.forEach(t=>{
   const nombre=t[0];
   if(drop.has(nombre)||state.db.meal.employees.some(e=>e.nombre===nombre))return;
-  const id=state.db.meal.config.nextId||(Math.max(0,...state.db.meal.employees.map(e=>e.id))+1);
+  const id=numero(state.db.meal.config.nextId)||(Math.max(0,...state.db.meal.employees.map(e=>numero(e.id)))+1);
   state.db.meal.employees.push({id,nombre,grupo:'A',turnoNoche:false,enCapacitacion:false,ausencias:'',ultimaFecha:'',vecesAsignado:0,activo:true,rol:t[1]||'Técnico',especialidad:t[2]||'General',estado:t[4]||'Disponible'});
   state.db.meal.config.nextId=id+1;
  });

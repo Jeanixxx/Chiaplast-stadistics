@@ -7,6 +7,7 @@ import { state } from '../core/state.js';
 import { argJs, badge, esc, save, toast } from '../core/ui.js';
 
 import { iso, parseLocalDate } from '../domain/machines.js';
+import { numero } from '../domain/saneo.js';
 
 import { periodRange } from '../domain/production.js';
 
@@ -221,7 +222,7 @@ export function ensurePerson(name){
   const n=String(name||'').trim();
   if(!n) return;
   if(!state.db.meal.employees.some(e=>e.nombre===n)){
-    const id=state.db.meal.config.nextId||(Math.max(0,...state.db.meal.employees.map(e=>e.id))+1);
+    const id=numero(state.db.meal.config.nextId)||(Math.max(0,...state.db.meal.employees.map(e=>numero(e.id)))+1);
     state.db.meal.employees.push({id,nombre:n,grupo:'A',turnoNoche:false,enCapacitacion:false,ausencias:'',ultimaFecha:'',vecesAsignado:0,activo:true,rol:'Técnico',especialidad:'General',estado:'Disponible'});
     state.db.meal.config.nextId=id+1;
   }
@@ -235,7 +236,7 @@ export function savePerson(){
   const g=document.getElementById('per_g').value||'A';
   if(!n){toast('Nombre requerido');return;}
   if(state.db.meal.employees.some(x=>x.nombre===n)){toast('Ya existe esa persona');return;}
-  const id=state.db.meal.config.nextId||(Math.max(0,...state.db.meal.employees.map(x=>x.id))+1);
+  const id=numero(state.db.meal.config.nextId)||(Math.max(0,...state.db.meal.employees.map(x=>numero(x.id)))+1);
   state.db.meal.employees.push({id,nombre:n,grupo:g,turnoNoche:false,enCapacitacion:false,ausencias:'',ultimaFecha:'',vecesAsignado:0,activo:true,rol:r,especialidad:e,estado:s});
   state.db.meal.config.nextId=id+1;
   save(); services.closeModal(); renderTeam(); renderMealEmpleados(); toast(n+' agregado');
