@@ -1,0 +1,77 @@
+// Prueba en un Android simulado (emulador): lo que un navegador de escritorio no puede comprobar.
+// Uso: node tests/emulador.mjs statistics-prueba.apk   La corre .github/workflows/pruebas.yml.
+import { execFileSync, spawnSync } from 'node:child_process';
+
+const apk = process.argv[2], P = 'com.chiaplast.gestion.prueba';
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 28 }).toString().trim();
+const intenta = (...a) => { const r = spawnSync('adb', a); return (r.stdout + '' + r.stderr).trim(); };
+let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLA: ' + m); n++; console.log('ok   ' + m); };
+const info = m => console.log('info ' + m);
+const pantalla = () => { intenta('shell', 'uiautomator', 'dump', '/sdcard/v.xml'); return intenta('shell', 'cat', '/sdcard/v.xml'); };
+const textos = x => [...x.matchAll(/text="([^"]+)"/g)].map(q => q[1]).slice(0, 25).join(' | ');
+async function tocarTexto(re, veces = 6) {
+  for (let i = 0; i < veces; i++) {
+    const m = [...pantalla().matchAll(/<node [^>]*text="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].find(q => re.test(q[1]));
+    if (m) { adb('shell', 'input', 'tap', String((+m[2] + +m[4]) >> 1), String((+m[3] + +m[5]) >> 1)); return m[1]; }
+    await espera(1200);
+  }
+  return null;
+}
+async function abrir() {
+  adb('shell', 'am', 'start', '-W', '-n', P + '/com.chiaplast.gestion.MainActivity');
+  for (let i = 0; i < 60; i++) {
+    await espera(500); const pid = intenta('shell', 'pidof', P); if (!/^\d+$/.test(pid)) continue;
+    intenta('forward', 'tcp:9334', 'localabstract:webview_devtools_remote_' + pid);
+    try {
+      const pag = (await (await fetch('http://127.0.0.1:9334/json')).json()).find(x => x.type === 'page' && /index\.html/.test(x.url));
+      if (!pag) continue;
+      const ws = new WebSocket(pag.webSocketDebuggerUrl); await new Promise((s, m) => { ws.onopen = s; ws.onerror = m; });
+      let id = 0; const pend = new Map(); ws.onmessage = e => { const d = JSON.parse(e.data); if (pend.has(d.id)) { const [s, m] = pend.get(d.id); pend.delete(d.id); d.error ? m(new Error(d.error.message)) : s(d.result); } };
+      const mandar = (method, params) => new Promise((s, m) => { pend.set(++id, [s, m]); ws.send(JSON.stringify({ id, method, params })); });
+      const ev = async expression => { const r = await mandar('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
+      // Toque por el protocolo: cuenta como toque de la persona, que es lo que pide el selector de archivos.
+      const tocar = async sel => { const c = await ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); await espera(400); mandar('Input.synthesizeTapGesture', { x: Math.round(c[0]), y: Math.round(c[1]) }).catch(() => {}); };
+      for (let k = 0; k < 60; k++) { if (await ev("typeof window.mtAddTask==='function'")) break; await espera(250); }
+      return { ev, tocar, cerrar: () => ws.close() };
+    } catch {}
+  }
+  throw new Error('la app no abrió');
+}
+const DB = "JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')||'{}')";
+const descargas = () => intenta('shell', 'ls', '/sdcard/Download/Chiaplast/').split(/\s+/).filter(x => /respaldo.*json$/i.test(x));
+
+try {
+  adb('install', apk); let a = await abrir();
+  ok(await a.ev("document.getElementById('chiaplastAuthGate').hidden"), 'la versión de prueba abre sin cuenta');
+  ok(/1\.\d+\.\d+-prueba/.test(await a.ev("document.getElementById('appVersion').textContent")), 'versión a la vista');
+  await a.ev("document.querySelector('.nav button[data-view=\"mtKanban\"]').click();['Uno','Dos'].forEach(t=>{document.getElementById('mtTaskTitle').value=t;mtAddTask()});1");
+  ok(await a.ev(DB + ".kanban.length") === 2, 'se guardan tareas');
+
+  /* Preguntar antes de borrar */
+  await a.ev(`setTimeout(()=>mtDeleteTask(${DB}.kanban.find(t=>t.title==='Uno').id),50);1`); await espera(2500);
+  const x = pantalla(); ok(/¿Eliminar esta tarea\?/.test(x), 'Android enseña la pregunta de borrar: ' + textos(x));
+  ok(!!await tocarTexto(/^(ok|aceptar)$/i), 'se puede contestar'); await espera(800);
+  ok(await a.ev(DB + ".kanban.length") === 1, 'y al aceptar, borra');
+
+  /* Respaldo a Descargas */
+  await a.tocar('button[onclick="exportData()"]');
+  for (let i = 0; i < 20 && !descargas().length; i++) await espera(500);
+  const f = descargas()[0]; ok(!!f, 'el respaldo queda en Descargas/Chiaplast: ' + f);
+  ok(JSON.parse(execFileSync('adb', ['exec-out', 'cat', '/sdcard/Download/Chiaplast/' + f], { maxBuffer: 1 << 28 }).toString()).db.kanban.length === 1, 'y está completo');
+
+  /* Restaurar con el selector de Android */
+  await a.ev("document.getElementById('mtTaskTitle').value='Tres';mtAddTask();1"); ok(await a.ev(DB + ".kanban.length") === 2, 'hay un cambio posterior');
+  await a.tocar('button[title="Importar respaldo JSON"]'); await espera(5000);
+  info('al frente: ' + textos(pantalla()));
+  ok(!!await tocarTexto(/^Chiaplast_Statistics_respaldo/), 'abre el selector de Android y encuentra el respaldo'); await espera(4000);
+  info('pregunta: ' + textos(pantalla()).slice(0, 700));
+  ok(!!await tocarTexto(/^(ok|aceptar)$/i), 'pregunta antes de restaurar'); await espera(9000); a.cerrar();
+  a = await abrir(); ok(await a.ev(DB + ".kanban.length") === 1, 'restaurado: queda lo del archivo');
+  intenta('shell', `run-as ${P} kill -9 $(pidof ${P})`); a.cerrar(); await espera(800); a = await abrir(); ok(await a.ev(DB + ".kanban.length") === 1, 'cerrada a la fuerza justo después: sigue restaurado');
+  console.log('\n' + n + ' comprobaciones en Android OK'); process.exit(0);
+} catch (e) {
+  console.error(e); info('pantalla: ' + textos(pantalla()));
+  console.log(intenta('shell', 'logcat', '-d', '-t', '3000').split('\n').filter(l => /chromium|ActivityTaskManager: START|AndroidRuntime|Chiaplast/i.test(l)).slice(-30).map(l => 'info ' + l.slice(0, 260)).join('\n'));
+  process.exit(1);
+}
