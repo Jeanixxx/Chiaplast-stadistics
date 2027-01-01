@@ -21,7 +21,13 @@ async function tocarTexto(re, veces = 6) {
 async function abrir() {
   adb('shell', 'am', 'start', '-W', '-n', P + '/com.chiaplast.gestion.MainActivity');
   for (let i = 0; i < 60; i++) {
-    await espera(500); const pid = intenta('shell', 'pidof', P); if (!/^\d+$/.test(pid)) continue;
+    await espera(500);
+    if (i === 16 || i === 36) { // la pantalla de inicio del emulador se traba («isn't responding») y no deja abrir nada
+      intenta('shell', 'am', 'force-stop', 'com.google.android.apps.nexuslauncher'); await espera(1500);
+      if (i === 36) intenta('shell', 'am', 'force-stop', P);
+      adb('shell', 'am', 'start', '-n', P + '/com.chiaplast.gestion.MainActivity');
+    }
+    const pid = intenta('shell', 'pidof', P); if (!/^\d+$/.test(pid)) continue;
     intenta('forward', 'tcp:9334', 'localabstract:webview_devtools_remote_' + pid);
     try {
       const pag = (await (await fetch('http://127.0.0.1:9334/json')).json()).find(x => x.type === 'page' && /index\.html/.test(x.url));
@@ -44,6 +50,7 @@ const DB = "JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')||'{}')";
 const descargas = () => intenta('shell', 'ls', '/sdcard/Download/Chiaplast/').split(/\s+/).filter(x => /respaldo.*json$/i.test(x));
 
 try {
+  intenta('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1');
   adb('install', apk); let a = await abrir();
   ok(await a.ev("document.getElementById('chiaplastAuthGate').hidden"), 'la versión de prueba abre sin cuenta');
   ok(/1\.\d+\.\d+-prueba/.test(await a.ev("document.getElementById('appVersion').textContent")), 'versión a la vista');

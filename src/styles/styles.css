@@ -87,14 +87,11 @@ html.dark .progress{background:#334155}
 .toast.show{display:block;opacity:1;transform:translateY(0)}
 /* «No se guardó» se queda: la página y las ventanas bajan para que no tape nada. */
 .toast.fijo{left:272px;right:22px;max-width:660px;pointer-events:auto;font-weight:650}.toast.fijo.show{display:flex!important;gap:10px;align-items:center}
-body:has(.toast.fijo.show) .main{padding-top:110px}
-body:has(.toast.fijo.show) .modal{padding-top:110px}
-body:has(.toast.fijo.show) .modal-box{max-height:calc(100vh - 125px)}
+body:has(.toast.fijo.show) .main,body:has(.toast.fijo.show) .modal{padding-top:calc(var(--aviso-alto,86px) + 24px)}
+body:has(.toast.fijo.show) .modal-box{max-height:calc(100vh - var(--aviso-alto,86px) - 39px)}
 @media(max-width:1250px){.toast:not(.fijo){left:12px;max-width:min(460px,calc(100vw - 482px))}}
 @media(max-width:760px){
   .toast:not(.fijo){left:64px;right:12px;top:10px;max-width:none}.toast.fijo{left:12px;right:12px}
-  body:has(.toast.fijo.show) .main,body:has(.toast.fijo.show) .modal{padding-top:130px}
-  body:has(.toast.fijo.show) .modal-box{max-height:calc(100vh - 145px)}
 }
 .toast.ok{border-left:4px solid var(--green)}.toast.err{border-left:4px solid var(--red)}
 small.tag{font-size:10px;color:#89a0bd}

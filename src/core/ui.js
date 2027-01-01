@@ -202,7 +202,14 @@ function mostrarNoGuardo(){
   t.replaceChildren(document.createTextNode(noGuardo),boton);
   t.className='toast show err fijo';
   t.style.display='block';
+  medirAviso();
 }
+/* Lo que baja la página depende de cuántos renglones ocupó el aviso en esta pantalla. */
+function medirAviso(){
+  const t=document.getElementById('toast');
+  if(t?.classList.contains('fijo')) document.documentElement.style.setProperty('--aviso-alto',Math.ceil(t.offsetHeight)+'px');
+}
+if(typeof window!=='undefined'&&window.addEventListener) window.addEventListener('resize',medirAviso);
 
 function quitarAvisoNoGuardo(){
   if(!noGuardo) return;
