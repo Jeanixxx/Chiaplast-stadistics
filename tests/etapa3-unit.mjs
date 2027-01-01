@@ -246,8 +246,10 @@ test('limpiar: 158 máquinas repetidas quedan en una por casilla; personas y aju
   filas.push(fila('meal.employees', persona(20, 'Persona Uno', { rol: 'Viejo' }), 1), fila('meal.employees', persona(20, 'PERSONA  UNO', { rol: 'Nuevo' }), 5), fila('meal.employees', persona(20, 'Persona Dos'), 2), fila('meal.employees', persona(22, 'Persona Dos López'), 2));
   filas.push(fila('config.crew', { personasTotal: 3 }, 1), fila('config.crew', { personasTotal: 9 }, 4), fila('config.meal', { numSemana: 1, nextId: 20 }, 1));
   filas.push({ id: uuid(), datos: { _syncVersion: 1, collection: 'events', record: null, deleted: true, clientUpdatedAt: T(3) } });
+  // La marca de un preventivo borrado sí pasa: sin ella, lo que mandó una tablet lo regresaría.
+  const quitado = { id: uuid(), datos: { _syncVersion: 1, collection: 'pmChecks', record: null, deleted: true, revision: 2, clientUpdatedAt: T(3) } }; filas.push(quitado);
   const r = M.ensayar(filas), de = k => r.filas.filter(f => f.collection === k);
-  assert.deepEqual([cuantos(r, 'machines').antes, de('machines').length, r.dudas.length, r.borrados], [158, 103, 0, 1]);
+  assert.deepEqual([cuantos(r, 'machines').antes, de('machines').length, r.dudas.length, r.borrados, r.marcas], [158, 103, 0, 1, [quitado]]);
   assert.equal(new Set(de('machines').map(f => f.record.lista)).size, 103); assert.equal(de('machines').find(f => f.record.id === 'BK-1').de_antes.length, 2);
   assert.deepEqual(de('meal.employees').map(f => [f.record.nombre, f.record.rol, f.record.id, f.id]).sort(), [['PERSONA  UNO', 'Nuevo', 20, M.idPersona('Persona Uno')], ['Persona Dos', 'Técnico', 23, M.idPersona('Persona Dos')], ['Persona Dos López', 'Técnico', 22, M.idPersona('Persona Dos López')]].sort());
   assert.ok(r.avisos.some(a => /estaba 2 veces/.test(a)) && r.avisos.some(a => /Nombres parecidos/.test(a)));

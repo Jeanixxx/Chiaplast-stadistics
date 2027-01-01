@@ -257,10 +257,12 @@ Las tablets con Informes 1.5.0 pueden dejar en la nube sus preventivos y sus rec
 **Prenderlo**, en este orden:
 
 1. Statistics 1.7.0 puede instalarse antes que nada: sin el buzón, no se nota.
-2. En Supabase, editor de SQL: `supabase/etapa-6/1-tablets.sql`. No cambia datos y se puede correr más de una vez. Al final enseña las tablas y vistas sin candado: **no debe salir ningún renglón**. Lo que salga lo podría leer también la cuenta de una tablet; hay que activarle RLS (o, si es una vista, quitarle el permiso) y volver a correr el archivo antes de dar de alta la primera.
-3. Crear una cuenta para cada tablet en Authentication > Users y darla de alta en el editor SQL: `select public.chiaplast_alta_tablet('correo', 'Tablet DIM');`. Desde ese momento esa cuenta ya no entra a Statistics: dice «Esta cuenta es de una tablet. Entra con la tuya.».
-4. Conectar la tablet desde Informes 1.5.0.
+2. En Supabase, Authentication: que las inscripciones libres y las sesiones anónimas estén apagadas. Una cuenta que no esté dada de alta como tablet cuenta como persona y entra a Statistics.
+3. En el editor de SQL: `supabase/etapa-6/1-tablets.sql` y después `supabase/etapa-6/2-archivos.sql`. No cambian datos y se pueden correr más de una vez. El segundo deja que cada tablet lea su aviso de versión nueva y nada más del almacén de archivos.
+4. `supabase/etapa-6/3-revisar.sql`, que solo lee. **No debe salir ningún renglón que empiece con «ARREGLAR»**: es algo que la cuenta de una tablet también alcanzaría. Se corre otra vez cada que se agregue una tabla, una vista o una función. También enseña qué cuentas entran a Statistics.
+5. Crear una cuenta para cada tablet en Authentication > Users y darla de alta en el editor SQL: `select public.chiaplast_alta_tablet('correo', 'Tablet DIM');`. Desde ese momento esa cuenta ya no entra a Statistics: dice «Esta cuenta es de una tablet. Entra con la tuya.».
+6. Conectar la tablet desde Informes 1.5.0.
 
-Si después se corre `supabase/etapa-3/1-tabla-nueva.sql`, también le pone el candado a la tabla nueva. Para parar todo, `supabase/etapa-6/2-regresar.sql`: el buzón deja de recibir y lo que llegó se queda.
+Si después se corre `supabase/etapa-3/1-tabla-nueva.sql`, también le pone el candado a la tabla nueva. Para parar todo, `supabase/etapa-6/4-regresar.sql`: el buzón deja de recibir y lo que llegó se queda.
 
 **Nube de prueba.** La compilación de prueba no trae escrita la dirección de trabajo y no la acepta. En el panel de sincronización, «Conectar a una nube de prueba» pide la dirección y la clave pública de otro proyecto de Supabase. Al entrar con una cuenta de ese proyecto, los datos de ese dispositivo se suben ahí. La dirección y la clave se guardan solo en el dispositivo y no van en el respaldo.

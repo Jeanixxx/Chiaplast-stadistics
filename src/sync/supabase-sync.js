@@ -772,7 +772,7 @@ const CADA_REVISION = 2 * 60 * 1000;
 
 let tablets = { estado: 'cargando', filas: [], leido: 0 };
 
-let deBuzon = { nuevos: 0, omitidos: 0 };
+let deBuzon = { nuevos: 0 };
 
 let vistos = new Set(); // números del buzón que ya se leyeron, del tramo que siempre se vuelve a leer
 
@@ -798,7 +798,7 @@ function recibirBuzon({ estado, filas, todo }, remotos, habia) {
       const recibidos = r.tocados.map(id => ({ collection: 'pmChecks', id: idDe(r.checks.find(f => f?.id === id)) }));
       noSonMios(recibidos);
       anotarRecibido(state.db, recibidos.map(({ collection, id }) => ({ ruta: collection, id })));
-      deBuzon = { nuevos: r.nuevos, omitidos: r.omitidos };
+      deBuzon = { nuevos: r.nuevos };
       vistos = new Set(filas.map(f => Number(f.orden)).filter(n => n > r.buzon.hasta - MARGEN));
       // También cuenta lo que otro equipo leyó primero y llegó por la tabla de siempre en esta misma vuelta.
       const ahora = comoEstan(), vigentes = new Set((state.db.pmChecks || []).filter(f => esRegistro(f) && !f.baja).map(f => f.id));
@@ -902,7 +902,7 @@ Object.assign(services, {
   leerVersionPublicada,
   enlaceInstalador,
   tablets: {
-    estado: () => ({ ...tablets, ...deBuzon, danados: avanceDe(state.db, nubeEnUso()).danados, estado: !supabase ? 'sinNube' : !haySesion ? 'sinSesion' : tablets.estado }),
+    estado: () => ({ ...tablets, ...deBuzon, ...(({ danados, omitidos }) => ({ danados, omitidos: omitidos.length }))(avanceDe(state.db, nubeEnUso())), estado: !supabase ? 'sinNube' : !haySesion ? 'sinSesion' : tablets.estado }),
     recorridos: async dia => (!supabase ? { estado: 'sinNube', filas: [] } : !haySesion ? { estado: 'sinSesion', filas: [] } : leerRecorridos(supabase, dia)),
     nube: nubeEnUso,
   },

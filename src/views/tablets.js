@@ -115,13 +115,15 @@ function pintarRecorridos() {
   if (!el('recCuerpo')) return;
   const d = dia();
   poner(el('recDia'), esc(nombreDia(d).replace(/^./, c => c.toUpperCase())));
+  if (document.activeElement !== el('recFecha')) el('recFecha').value = d;
   el('recSiguiente').disabled = d >= hoy();
   el('recActualizar').disabled = hoja.cargando;
   el('recActualizar').textContent = hoja.cargando ? 'Leyendo…' : 'Actualizar';
   poner(el('recCuerpo'), cuerpo());
 }
 
-function elegirDia(d) { elegido = d >= hoy() ? '' : d; cargar(); }
+/** Con la fecha se puede ir a cualquier día, también a uno futuro: ahí queda lo de una tablet con la fecha adelantada. */
+function elegirDia(d) { elegido = d === hoy() ? '' : d; cargar(); }
 
 /** Una máquina del recorrido, con sus renglones por sección. */
 function abrir(r) {
@@ -141,7 +143,7 @@ function abrir(r) {
 /** Lo que se agrega a «Preventivo» y a «Chequeo diario». */
 export const CAJA_TABLETS = '<div class="card mt" data-tablets></div>';
 export const CAJA_RECORRIDOS = `<div class="card mt" id="recorridos"><div class="section-title">Recorridos de las tablets</div>
-  <div class="rec-barra"><button class="btn" type="button" id="recAnterior" aria-label="Día anterior">‹</button><strong id="recDia" aria-live="polite"></strong><button class="btn" type="button" id="recSiguiente" aria-label="Día siguiente">›</button><button class="btn" type="button" id="recActualizar">Actualizar</button></div><div id="recCuerpo"></div></div>`;
+  <div class="rec-barra"><button class="btn" type="button" id="recAnterior" aria-label="Día anterior">‹</button><strong id="recDia" aria-live="polite"></strong><button class="btn" type="button" id="recSiguiente" aria-label="Día siguiente">›</button><input type="date" id="recFecha" aria-label="Ir a un día"><button class="btn" type="button" id="recActualizar">Actualizar</button></div><div id="recCuerpo"></div></div>`;
 
 /** Al pintar «Preventivo» o «Chequeo diario». El día se lee de la nube al abrirlo y al volver después de un rato, no en cada pintada. */
 export function pintarTablets() {
@@ -165,3 +167,5 @@ document.addEventListener('click', e => {
   if (b.dataset.recorrido) { const r = recorridos[Number(b.dataset.recorrido)]; if (r) abrir(r); return; }
   ({ recAnterior: () => elegirDia(correr(dia(), -1)), recSiguiente: () => elegirDia(correr(dia(), 1)), recActualizar: cargar })[b.id]?.();
 });
+
+document.addEventListener('change', e => { if (e.target.id === 'recFecha' && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) elegirDia(e.target.value); });

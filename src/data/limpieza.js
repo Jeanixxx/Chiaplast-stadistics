@@ -43,15 +43,16 @@ function parecidos(a, b) {
  * decisiones: { [clave de la duda]: respuesta }. Devuelve:
  *  filas       lo que iría a la tabla nueva: [{ id, collection, record, updatedAt, de_antes }]
  *  crudas      filas que la app no reconoce; se copian igual
+ *  marcas      preventivos borrados: su marca se copia igual, para que lo que mandó una tablet no los regrese
  *  dudas       [{ clave, tipo, titulo, detalle: [texto], opciones: [[valor, texto]], respuesta, sugerida }]; respuesta null = falta decidir
  *  avisos      [texto] para enseñar, sin nada que decidir
  *  conteo      [{ coleccion, antes, despues }]; borrados, las marcas de borrado que no pasan
  *  horas       [{ mes, antes, despues, juntadas }] en minutos
  */
 export function ensayar(filas, decisiones = {}) {
-  const todos = [], crudas = [], dudas = [], avisos = [];
+  const todos = [], crudas = [], marcas = [], dudas = [], avisos = [];
   let borrados = 0;
-  filas.forEach(f => { const r = leerFilaNube(f); if (!r || (!r.deleted && !(r.collection in NOMBRES))) crudas.push(f); else if (r.deleted) borrados++; else if (r.record) todos.push(r); });
+  filas.forEach(f => { const r = leerFilaNube(f); if (!r || (!r.deleted && !(r.collection in NOMBRES))) crudas.push(f); else if (r.deleted && r.collection === 'pmChecks') marcas.push(f); else if (r.deleted) borrados++; else if (r.record) todos.push(r); });
   const de = k => todos.filter(r => r.collection === k), out = [];
   const pasar = (r, grupo = [r], cambios = {}) => { const fila = { id: r.id, collection: r.collection, record: r.record, updatedAt: r.updatedAt, de_antes: [...new Set(grupo.map(x => x.id))], ...cambios }; out.push(fila); return fila; };
   const preguntar = (tipo, grupo, titulo, detalle, opciones, sugerida = null) => {
@@ -73,7 +74,7 @@ export function ensayar(filas, decisiones = {}) {
   const min = parosPorMes(queCuentan(todos), () => true), minDespues = parosPorMes(queCuentan(out), () => true);
   const contar = (lista, k) => lista.filter(r => r.collection === k).length, colecciones = Object.keys(NOMBRES).filter(k => contar(todos, k) || contar(out, k));
   return {
-    filas: out, crudas, dudas, avisos, borrados,
+    filas: out, crudas, marcas, dudas, avisos, borrados,
     faltan: dudas.filter(d => d.respuesta === null).length,
     conteo: colecciones.map(k => ({ coleccion: k, antes: contar(todos, k), despues: contar(out, k) })),
     horas: Object.keys(min).sort().map(mes => ({ mes, antes: min[mes].total, despues: minDespues[mes]?.total || 0, juntadas: quitados[mes] || 0 })),
@@ -228,7 +229,7 @@ export function comprobar(r, leidas) {
   r.conteo.forEach(c => { const n = buenas.filter(x => x.collection === c.coleccion).length; if (n !== c.despues) malos.push(nombreDe(c.coleccion) + ': ' + n + ' de ' + c.despues); });
   const horas = parosPorMes(queCuentan(buenas), () => true);
   r.horas.forEach(m => { const n = horas[m.mes]?.total || 0; if (Math.abs(n - m.despues) > 0.01) malos.push('Horas de ' + m.mes + ': ' + (n / 60).toFixed(2) + ' de ' + (m.despues / 60).toFixed(2)); });
-  const faltan = [...r.filas, ...r.crudas].filter(f => !llegaron.has(f.id)).length, distintas = r.filas.filter(f => { const x = llegaron.get(f.id); return x && canon(leerFilaNube(x)?.record) !== canon(f.record); }).length;
+  const faltan = [...r.filas, ...r.crudas, ...r.marcas].filter(f => !llegaron.has(f.id)).length, distintas = r.filas.filter(f => { const x = llegaron.get(f.id); return x && canon(leerFilaNube(x)?.record) !== canon(f.record); }).length;
   if (faltan) malos.push(faltan + ' registro(s) no llegaron');
   if (distintas) malos.push(distintas + ' registro(s) llegaron distintos');
   if (r.horas.some(m => Math.abs(m.antes - m.despues - m.juntadas) > 0.01)) malos.push('Las horas que faltan no son las de los paros juntados');

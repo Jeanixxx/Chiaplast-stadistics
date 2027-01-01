@@ -21,11 +21,13 @@ const dia = async e => { await e.page.waitForFunction(() => document.getElementB
 const filas = e => e.page.evaluate(() => [...document.querySelectorAll('.rec-area')].map(a => a.querySelector('h3').textContent.trim() + ': ' + [...a.querySelectorAll('.rec-fila strong')].map(x => x.textContent).join()));
 
 await caso('1) Llegan solos: tablero, lista y un aviso por vuelta; repetir no dice nada', async () => {
-  const nube = nubeCon(ren(), ren({ id: 'b', maquinaId: 'DIM:BM-2', folio: 'MTTO-2027-K7-2' })), e = await abrir(nube);
+  const nube = nubeCon(ren(), ren({ id: 'b', maquinaId: 'DIM:BM-2', folio: 'MTTO-2027-K7-2', hizo: '=HYPERLINK(1)' })), e = await abrir(nube);
   check(await aviso(e) === 'Llegaron 2 preventivos de las tablets', 'avisa: ' + await aviso(e));
   await e.ir('mtPreventive');
   check(/MTTO-2027-K7-1/.test(await e.texto('mtPmRows')) && /MTTO-2027-K7-2/.test(await e.texto('mtPmRows')), 'se ven en Últimas ejecuciones sin tocar nada');
   await e.ir('mtCalendar'); check(await e.page.evaluate(() => document.querySelectorAll('#mtPmPlant .is-done').length) === 2, 'y en el tablero del mes');
+  const [csv] = await Promise.all([e.page.waitForEvent('download'), e.page.evaluate(() => { window.mtPmCsv(); })]);
+  check((await readFile(await csv.path(), 'utf8')).includes('"\'=HYPERLINK(1)"'), 'en el CSV, un texto de la tablet que parece fórmula queda como texto');
   await e.page.evaluate(() => { document.getElementById('toast').textContent = ''; }); await quieto(e);
   check(await aviso(e) === '' && await ver(e) === 'b:1,captura-1:1', 'volver a leer no avisa ni repite');
   await e.page.evaluate(() => window.undoLastChange());
@@ -89,6 +91,9 @@ await caso('4) Recorridos del día: por área, con falla primero, detalle y otro
   await e.tocar('recAnterior'); check(await dia(e) === 'Ese día no llegó ningún recorrido.', 'un día vacío lo dice');
   await e.tocar('recSiguiente'); await e.tocar('recSiguiente'); await dia(e);
   check((await filas(e)).length === 2, 'y regresa a hoy');
+  const ir = d => e.page.evaluate(v => { const c = document.getElementById('recFecha'); c.value = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, d);
+  nube.dejar(rec(77, { fecha: '2027-02-20', maquinaId: 'DIM:BM-9', maquina: 'BM-9' }, { fecha: '2027-02-20' })); await ir('2027-02-20'); await dia(e);
+  check(/BM-9/.test((await filas(e)).join()) && await e.page.evaluate(() => document.getElementById('recSiguiente').disabled), 'con la fecha se llega a cualquier día, también al de una tablet adelantada'); await ir(DIA); await dia(e);
   nube.dejar(rec(7)); await e.page.evaluate(f => window.nubeAvisar('chiaplast_tablet_envios', { clase: 'recorrido', fecha: f }), DIA); await e.page.waitForFunction(() => /4 máquinas revisadas/.test(document.getElementById('recCuerpo').textContent));
   check(!(await e.db()).pmChecks?.length && !/LOTE-1/.test(await e.page.evaluate(() => JSON.stringify(localStorage))), 'lo que va llegando se ve solo, y nada queda en la base');
   await e.poner({ mtDailyNotes: 'nota' }); await e.boton('Guardar chequeo', '#mtDaily');

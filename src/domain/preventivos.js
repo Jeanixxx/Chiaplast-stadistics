@@ -349,7 +349,8 @@ const ORIGENES = new Set(['informes', 'historial', 'mano', 'tablero', 'statistic
 function revisar(r) {
   if (!esObjeto(r) || r.v !== 1 || !texto(r.id) || !/^([^:]+:.+)?$/.test(texto(r.maquinaId)) || !esFecha(texto(r.fecha)) || !['liberada', 'no_liberada'].includes(r.estado)) return null;
   const revision = r.revision === undefined ? 1 : r.revision, listas = ['puntos', 'mediciones', 'pruebas', 'piezas'].map(k => r[k] ?? []);
-  if (!Number.isInteger(revision) || revision < 1 || !listas.every(l => Array.isArray(l) && l.every(esObjeto)) || !(r.grasera == null || (Array.isArray(r.grasera) && r.grasera.every(Number.isInteger)))) return null;
+  // Una revisión o una hora imposibles taparían para siempre a las buenas.
+  if (/^[+-]/.test(texto(r.modificado)) || /^[+-]/.test(texto(r.creado)) || !Number.isInteger(revision) || revision < 1 || revision > 999 || !listas.every(l => Array.isArray(l) && l.every(esObjeto)) || !(r.grasera == null || (Array.isArray(r.grasera) && r.grasera.every(Number.isInteger)))) return null;
   const [puntos, mediciones, pruebas, piezas] = listas, minutos = cifra(r.minutos), de = (v, buenos) => (buenos.includes(v) ? v : '');
   const limpio = {
     v: 1, id: texto(r.id), folio: texto(r.folio), revision, maquinaId: casillaDe(texto(r.maquinaId)), ...(texto(r.maquinaId) ? {} : { maquina: texto(r.maquina).trim() }), fecha: r.fecha, hora: texto(r.hora), inicio: texto(r.inicio) || null, fin: texto(r.fin) || null,

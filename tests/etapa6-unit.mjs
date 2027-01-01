@@ -64,8 +64,16 @@ test('lo que aquí se deshizo no regresa solo; una revisión mayor sí, y por el
   assert.equal(M.completo(M.prever([deshecha], M.leerArchivo(archivo(r2.registro)).registros).checks[0]).minutos, 20, 'a propósito sí');
   assert.equal(M.completo(juntar([deshecha], numerar(r2, r3)).checks[0]).minutos, 30);
   const sin = { buzon: { ...VACIO, deshechos: [['captura-1', 2, T(60)]] } }, b = juntar([], numerar(ren(), r2), sin);
-  assert.deepEqual([b.checks, b.omitidos, b.buzon.hasta], [[], 1, 2], 'quitado completo: no regresa ninguna');
+  assert.deepEqual([b.checks, b.buzon.omitidos.length, b.buzon.hasta], [[], 1, 2], 'quitado completo: no regresa ninguna');
   assert.equal(juntar([], numerar(ren(), r2, r3), sin).checks[0].revision, 3);
+  // Se sigue diciendo aunque ya no venga en el tramo que se relee, y deja de decirse cuando entra.
+  const c = juntar([], [{ ...ren({ id: 'otro' }), orden: 900, recibido_en: T(300) }], { buzon: b.buzon });
+  assert.deepEqual([c.buzon.omitidos, juntar(c.checks, numerar(r3), { buzon: c.buzon }).buzon.omitidos], [['captura-1'], []]);
+});
+test('una revisión o una hora imposibles cuentan como dañadas, y lo dañado no crece sin fin', () => {
+  const a = juntar([], numerar(ren({ id: 'a', revision: 9007199254740991 }), ren({ id: 'b', modificado: '+275760-09-13T00:00:00.000Z' }), ren({ id: 'c' })));
+  assert.deepEqual([a.ids, a.buzon.danados.length], [['c'], 2]);
+  assert.equal(juntar([], Array.from({ length: 900 }, (_, i) => ({ orden: i + 1, llave: 'x', registro: null }))).buzon.danados.length, 200);
 });
 test('lo mismo con el borrado que otro equipo dejó en la nube; una marca puesta después sí entra', () => {
   const id = M.idFijo('preventivo', 'captura-1'), borrados = (hora, revision) => ({ borrados: new Map([[id, { hora, revision }]]), horas: new Map([[id, hora]]) });

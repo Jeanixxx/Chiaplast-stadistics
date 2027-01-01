@@ -179,7 +179,7 @@ export function mtPmReset(){var lista=preventivos(state.db.pmChecks).filter(func
  if(!confirm('Se '+(lista.length===1?'quitará 1 marca':'quitarán '+lista.length+' marcas')+' sin formato de '+monthName(pmMonth)+'.'+(nota?'\n\n'+nota:'')+'\n\n¿Continuar?'))return;
  state.db.pmChecks=lista.reduce(function(checks,r){return quitar(checks,r,listaMaquinas());},state.db.pmChecks);persist();renderCalendar();}
 
-export function mtPmCsv(){var estado=pmEstado(pmMonth),q=function(v){return '"'+String(v).replace(/"/g,'""')+'"';},rows=[['Zona','Máquina','Preventivo','Fecha','Folio','Quién','Estado']];PM_ITEMS.forEach(function(i){var e=estado.get(i.id),r=e&&e.registro;rows.push([pmTitulo(i.zona),i.name,e&&e.hecho?'Hecho':'Pendiente',e&&e.hecho?fechaCorta(r.fecha):'',r?r.folio:'',r?r.hizo:'',r?(e.hecho?'Liberada':'No liberada'):'']);});descargarArchivo('PREVENTIVO_'+pmMonth.replace('-','')+'.csv',new Blob(['﻿'+rows.map(function(r){return r.map(q).join(',');}).join('\r\n')],{type:'text/csv;charset=utf-8'}),'CSV exportado');}
+export function mtPmCsv(){var estado=pmEstado(pmMonth),q=function(v){return '"'+String(v).replace(/^(?=[=+\-@\t\r])/,"'").replace(/"/g,'""')+'"';},rows=[['Zona','Máquina','Preventivo','Fecha','Folio','Quién','Estado']];PM_ITEMS.forEach(function(i){var e=estado.get(i.id),r=e&&e.registro;rows.push([pmTitulo(i.zona),i.name,e&&e.hecho?'Hecho':'Pendiente',e&&e.hecho?fechaCorta(r.fecha):'',r?r.folio:'',r?r.hizo:'',r?(e.hecho?'Liberada':'No liberada'):'']);});descargarArchivo('PREVENTIVO_'+pmMonth.replace('-','')+'.csv',new Blob(['﻿'+rows.map(function(r){return r.map(q).join(',');}).join('\r\n')],{type:'text/csv;charset=utf-8'}),'CSV exportado');}
 
 var pmTitulo=function(zona){return PM_LAYOUT.find(function(z){return z.code===zona;}).title;};
 

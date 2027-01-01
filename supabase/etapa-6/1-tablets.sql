@@ -71,7 +71,8 @@ begin
   for e in select x from jsonb_array_elements(p_envios) as l(x) loop
     k := case when jsonb_typeof(e) = 'object' then e ->> 'llave' end;
     begin
-      if octet_length((e -> 'registro')::text) > 300000 then raise exception 'pesa más de lo permitido' using errcode = '22023'; end if;
+      if octet_length((e -> 'registro')::text) > 60000 then raise exception 'pesa más de lo permitido' using errcode = '22023'; end if;
+      if coalesce(e ->> 'fecha', '') !~ '^\d{4}-\d{2}-\d{2}$' then raise exception 'la fecha no es válida' using errcode = '22023'; end if;
       insert into public.chiaplast_tablet_envios (llave, clase, fecha, registro, equipo, version, usuario)
         values (k, e ->> 'clase', (e ->> 'fecha')::date, e -> 'registro', left(coalesce(p_equipo, ''), 8), left(coalesce(p_version, ''), 30), quien)
         on conflict (llave) do nothing;
@@ -132,10 +133,5 @@ end $$;
 
 commit;
 
--- Para comprobar: no debe salir ningún renglón. Lo que salga aquí lo puede leer o cambiar también la cuenta de una tablet: antes de dar
--- de alta la primera, hay que activarle RLS a esa tabla y volver a correr este archivo. De una vista, hay que quitarle el permiso a authenticated.
-select c.relname as sin_candado, case when c.relkind in ('v', 'm') then 'vista' when not c.relrowsecurity then 'tabla sin RLS' else 'tabla sin la regla' end as por_que
-from pg_class c join pg_namespace n on n.oid = c.relnamespace
-where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm') and c.relname not in ('chiaplast_tablets', 'chiaplast_tablet_envios')
-  and has_table_privilege('authenticated', c.oid, 'select, insert, update, delete')
-  and not (c.relrowsecurity and exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and p.policyname = 'tablets: aqui no entran'));
+-- Sigue 2-archivos.sql y después 3-revisar.sql, que dice si algo más quedó al alcance de una tablet.
+select 'Listo. Ahora corre 2-archivos.sql' as sigue;

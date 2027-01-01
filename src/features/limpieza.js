@@ -129,7 +129,7 @@ export const pasarLimpieza = () => trabajar('Revisando la tabla nueva…', async
     ensayo = otra;
     throw new Error('Llegaron cambios a la nube después del ensayo. Revisa los números otra vez antes de pasar. No se cambió nada.');
   }
-  const { r } = otra, filas = [...r.filas.map(f => ({ ...nube.fila(f), de_antes: f.de_antes })), ...r.crudas.map(({ de_antes, ...f }) => ({ ...f, de_antes: [f.id] }))]; // eslint-disable-line no-unused-vars
+  const { r } = otra, filas = [...r.filas.map(f => ({ ...nube.fila(f), de_antes: f.de_antes })), ...[...r.crudas, ...r.marcas].map(({ de_antes, ...f }) => ({ ...f, de_antes: [f.id] }))]; // eslint-disable-line no-unused-vars
   if (estado === 'aMedias') {
     // Se cortó a la mitad: se sigue solo si lo que hay es de esta misma limpieza.
     const ids = new Set(filas.map(f => f.id)), ajenas = (await nube.leer(nube.TABLA_NUEVA)).filter(f => !ids.has(f.id)).length;
