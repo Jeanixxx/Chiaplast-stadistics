@@ -2,7 +2,9 @@
 
 import { state } from '../core/state.js';
 
-import { MACHINE_TARGETS, allMachineIds, enAlcance, isAllAreas, iso, parseKg, parseLocalDate } from './machines.js';
+import { MACHINE_TARGETS, allMachineIds, enAlcance, filaDe, isAllAreas, iso, parseKg, parseLocalDate } from './machines.js';
+
+import { armarParos, enFechas, horasDeArea, indicadores, leerCuenta } from './paros.js';
 
 import { SIN_PRECISAR, kgDe } from './catalogo.js';
 
@@ -48,25 +50,65 @@ export function eventDate(ev){
   return parseLocalDate(ev.date);
 }
 
-export function eventsInPeriod(machineId, period, areaOnly, refDate){
-  const {start,end}=periodRange(period, refDate||state.dashRefDate);
-  const scopeIds = enAlcance();
-  return state.db.events.filter(x=>{
-    if(machineId && x.machine!==machineId) return false;
-    if(!machineId && state.selectedMachine && x.machine!==state.selectedMachine) return false;
-    if(areaOnly && !scopeIds.has(x.machine)) return false;
-    const d=eventDate(x);
-    return d>=start && d<=end;
+// ---------- Paros: todas las pantallas leen de aquí ----------
+
+let armado=null;
+/**
+ * { paros, renglones } de la base, armados una sola vez por cada cambio guardado. Cada paro lleva .vista: el evento tal como se
+ * enseña, con sus minutos y .paro para abrirlo. Las vistas son copias: para cambiar un paro, features/paros.js.
+ */
+export function parosActuales(){
+  const db=state.db, n=k=>db[k]?.length||0;
+  if(armado && armado.db===db && armado.json===state._prevDbJson && armado.n===n('events')+'/'+n('workOrders')+'/'+n('history')) return armado;
+  armado={db, json:state._prevDbJson, n:n('events')+'/'+n('workOrders')+'/'+n('history'), ...armarParos(db)};
+  armado.porMaquina=new Map();
+  armado.paros.forEach(p=>{
+    p.vista={...p.evento, minutes:p.minutos, clase:p.clase};
+    Object.defineProperty(p.vista,'paro_',{value:p});
+    const m=p.evento.machine;
+    if(armado.porMaquina.has(m)) armado.porMaquina.get(m).push(p); else armado.porMaquina.set(m,[p]);
   });
+  return armado;
+}
+/** Después de cambiar la base sin guardar todavía. */
+export function olvidarParos(){ armado=null; }
+
+/** Lo de esas fechas, como eventos. Un paro de varios días trae solo los minutos de los días pedidos (trozos) y su kg va en su primer día. */
+function vistasEnFechas(paros, desde, hasta){
+  return enFechas(paros, desde, hasta).map(({paro,min,trozos,empieza})=>{
+    if(trozos.length===paro.trozos.length && trozos.length===1) return paro.vista;
+    const v={...paro.vista, minutes:min, trozos, parte:trozos.length<paro.trozos.length, ...(empieza?{}:{date:trozos[0].dia, kgTarget:0, kgActual:0})};
+    Object.defineProperty(v,'paro_',{value:paro.vista.paro_});
+    return v;
+  });
+}
+
+const fechasDe=(period, refDate)=>{ const {start,end}=periodRange(period, refDate||state.dashRefDate); return [iso(start),iso(end)]; };
+
+/** Paros del periodo. Los repetidos que se juntaron no salen; las órdenes con horas y sin paro sí. */
+export function eventsInPeriod(machineId, period, areaOnly, refDate){
+  const {paros,porMaquina}=parosActuales(), suya=machineId||state.selectedMachine;
+  let lista=suya?porMaquina.get(suya)||[]:paros;
+  if(areaOnly){ const scopeIds=enAlcance(); lista=lista.filter(p=>scopeIds.has(p.evento.machine)); }
+  return vistasEnFechas(lista, ...fechasDe(period, refDate));
 }
 
 export function downtimeMinutes(evs){ return evs.reduce((a,x)=>a+(Number(x.minutes)||0),0); }
 
+/** Minutos de un evento en cada día: [{ dia, min }]. */
+export const diasDe=ev=>ev.trozos||[{dia:iso(eventDate(ev)),min:Number(ev.minutes)||0}];
+
+/** Paro total, MTTR, MTBF y disponibilidad (ver indicadores). ids: máquinas; sin ids, la elegida o las del área. fechas: [desde, hasta] en vez del periodo. */
+export function numerosDe(ids, period, refDate, fechas){
+  const maquinas=(ids||(state.selectedMachine?[state.selectedMachine]:[...enAlcance()])).map(id=>({id, area:filaDe(id)?.area||'', soloSuma:id===SIN_PRECISAR}));
+  const [desde,hasta]=fechas||fechasDe(period, refDate), cuenta=leerCuenta(state.db);
+  return {...indicadores({paros:parosActuales().paros, maquinas, desde, hasta, hoy:iso(new Date()), cuenta}), cuenta, maquinas, desde, hastaPeriodo:hasta};
+}
+
 /** Paros del periodo que no entran en ningún total: su máquina no está en la Base de máquinas, o no traen máquina. */
 export function fueraDeLista(period, refDate){
-  const {start,end}=periodRange(period, refDate||state.dashRefDate);
   const lista=new Set([...allMachineIds(),SIN_PRECISAR]);
-  const evs=(state.db.events||[]).filter(x=>{ if(lista.has(x.machine)) return false; const d=eventDate(x); return d>=start && d<=end; });
+  const evs=vistasEnFechas(parosActuales().paros.filter(p=>!lista.has(p.evento.machine)), ...fechasDe(period, refDate));
   return {minutes:downtimeMinutes(evs), paros:evs.length, maquinas:[...new Set(evs.map(x=>x.machine||'SIN ASIGNAR'))]};
 }
 
@@ -80,8 +122,7 @@ export function textoFueraDeLista(period, refDate){
 
 /** Paros de una FLEJADORA que no se sabe cuál era. Suman en el total de la planta, no en el de un área. */
 export function sinPrecisar(period, refDate){
-  const {start,end}=periodRange(period, refDate||state.dashRefDate);
-  const evs=(state.db.events||[]).filter(x=>{ if(x.machine!==SIN_PRECISAR) return false; const d=eventDate(x); return d>=start && d<=end; });
+  const evs=vistasEnFechas(parosActuales().porMaquina.get(SIN_PRECISAR)||[], ...fechasDe(period, refDate));
   return {minutes:downtimeMinutes(evs), paros:evs.length};
 }
 
@@ -125,27 +166,26 @@ export function productionFromEvents(evs){
 
 /** Método B: kg estimados a partir de capacidad diaria (base de máquinas) × fracción de paro.
  *  sinKg: máquinas con paro que no tienen kg capturados; no entran en la cuenta.
- *  Fórmula por evento: dailyKg * (minutes / 1440). Suma por máquina/día.
+ *  Fórmula por evento: dailyKg * (minutos / minutos que trabaja el área al día). Suma por máquina/día.
  *  Puede diferir del Método A (reporte diario) — es esperado. */
 
 function productionFromCapacityAndDowntime(evs){
-  const MINUTES_PER_DAY=24*60;
-  const map={};
+  // La capacidad es de un día de trabajo del área: perder todas sus horas es perder todos sus kg.
+  const cuenta=leerCuenta(state.db), map={};
   (evs||[]).forEach(x=>{
     const machine=x.machine;
     if(!machine || machine==='SIN ASIGNAR') return;
-    const day=iso(eventDate(x));
-    const key=machine+'|'+day;
-    if(!map[key]){
-      map[key]={machine,day,dailyKg:kgDe(MACHINE_TARGETS[machine]),minutes:0};
-    }
-    map[key].minutes+=Number(x.minutes)||0;
+    diasDe(x).forEach(({dia:day,min})=>{
+      const key=machine+'|'+day;
+      if(!map[key]) map[key]={machine,day,dailyKg:kgDe(MACHINE_TARGETS[machine]),minutes:0};
+      map[key].minutes+=min;
+    });
   });
   let estWaste=0, estTarget=0, estActual=0;
   // Una máquina sin dato de kg no se cuenta como si produjera 0: se aparta y se dice cuáles son.
   const sinKg=[...new Set(Object.values(map).filter(v=>v.dailyKg===null && v.minutes>0).map(v=>v.machine))];
   const rows=Object.values(map).filter(v=>v.dailyKg!==null).map(v=>{
-    const frac=Math.min(1, Math.max(0, v.minutes/MINUTES_PER_DAY));
+    const frac=Math.min(1, Math.max(0, v.minutes/(horasDeArea(cuenta,filaDe(v.machine)?.area)*60)));
     const waste=v.dailyKg*frac;
     const target=v.dailyKg; // capacidad del día
     const actual=Math.max(0, target-waste);
