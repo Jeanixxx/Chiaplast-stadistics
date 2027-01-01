@@ -24,16 +24,21 @@ const NUEVA = { title: 'Cambiar banda', machine: 'BM-2', machineLabel: 'DIM · B
 const AVISO = { title: 'Engrasar', machine: '', machineLabel: 'General', date: '2027-01-12', time: '09:30', owner: '', details: '', done: false, createdAt: iso(0) };
 
 // ---------- La regla ----------
-for (const c of JSON.parse(await readFile('tests/datos/envios-casos.json', 'utf8')).casos) test('regla: ' + c.que, () => {
+const COMPARTIDOS = JSON.parse(await readFile('tests/datos/envios-casos.json', 'utf8'));
+for (const c of COMPARTIDOS.casos) test('regla: ' + c.que, () => {
   const envio = { nuevo: false, baja: false, ...c.envio }, antes = JSON.stringify(c.antes);
   assert.deepEqual(M.aplicar(c.antes, envio, !!c.borrado), c.queda); assert.equal(JSON.stringify(c.antes), antes, 'no cambia lo que recibe');
   if (c.queda) assert.equal(M.aplicar(c.queda, envio), c.queda, 'repetirlo no cambia nada');
+});
+for (const c of COMPARTIDOS.renglones) test('renglón: ' + c.que, () => {
+  const e = M.leerEnvio({ orden: 7, recibido_en: '2027-01-09T12:00:00.000Z', registro: c.registro });
+  assert.deepEqual(e && Object.fromEntries(Object.keys(c.sale).map(k => [k, e[k]])), c.sale);
 });
 test('una tarea que movió la 1.7.0, que no pone estadoEn, se compara con su hora de siempre', () => {
   const e = { orden: 6, recibido: iso(10), tipo: 'tarea', id: 'a', cambios: { status: 'done' } };
   assert.deepEqual([iso(11), iso(9)].map(updatedAt => M.aplicar({ id: 'a', status: 'doing', updatedAt }, e).status), ['doing', 'done']);
 });
-const leer = (tipo, cambios, mas = {}) => M.leerEnvio({ orden: 1, recibido_en: iso(0), ...P(tipo, 'z', cambios, mas) });
+const leer = (tipo, cambios, mas = {}) => M.leerEnvio({ orden: 1, recibido_en: iso(0), ...P(tipo, 'z', cambios, { nube: M.idDeTablet(tipo, 'z'), ...mas }) });
 test('FLEJADORA se llama igual en dos áreas: la etiqueta dice cuál es', () => {
   const ver = (machine, machineLabel) => { const { cambios: c } = leer('tarea', { machine, machineLabel }); return [c.machine, c.machineLabel]; };
   assert.deepEqual([ver('FLEJADORA', 'CAM · FLEJADORA'), ver('FLEJADORA', 'BSL · FLEJADORA'), ver('FLEJADORA BSL', 'BSL · FLEJADORA BSL')], [['FLEJADORA CAM', 'CAM · FLEJADORA CAM'], ['FLEJADORA BSL', 'BSL · FLEJADORA BSL'], ['FLEJADORA BSL', 'BSL · FLEJADORA BSL']]);

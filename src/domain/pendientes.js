@@ -19,7 +19,14 @@ const ms = t => Date.parse(t || '') || 0;
 
 const DIA = /^(\d{4})-(\d{2})-(\d{2})$/;
 const esDia = v => { const p = DIA.exec(v), d = p && new Date(Date.UTC(+p[1], +p[2] - 1, +p[3])); return !!d && d.toISOString().slice(0, 10) === v; };
-const texto = tope => v => (typeof v === 'string' ? v.trim().slice(0, tope) : undefined);
+/** Sin medios emojis ni el carácter nulo: la nube no los acepta. Los deja un corte a la mitad. */
+export const sinSueltos = t => t.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF\0]/g, x => (x.length === 2 ? x : ''));
+/** El registro con sus textos limpios; el mismo si no había nada que quitar. */
+export function limpiar(r) {
+  const sucios = Object.entries(r || {}).filter(([, v]) => typeof v === 'string' && sinSueltos(v) !== v);
+  return sucios.length ? { ...r, ...Object.fromEntries(sucios.map(([k, v]) => [k, sinSueltos(v)])) } : r;
+}
+const texto = tope => v => (typeof v === 'string' ? sinSueltos(v.trim().slice(0, tope)) : undefined);
 const uno = bien => v => (bien(v) ? v : undefined);
 const dia = uno(v => v === '' || (typeof v === 'string' && esDia(v)));
 /** Cómo se lee cada campo; undefined = no se entiende y ese campo no se toma. */
@@ -45,28 +52,35 @@ function maquinaDe({ machine, machineLabel }) {
 /** Identificador en la nube de uno que nació en una tablet: el mismo en todas partes. */
 export const idDeTablet = (tipo, id) => idFijo('pendiente', tipo + ':' + id);
 
-/** Un renglón del buzón -> { orden, recibido, tipo, id, nube, nuevo, baja, cambios }, o null si no se entiende. Es texto de otra app: quien lo pinte lo escapa. */
+/** De lo que no nació en una tablet, una tablet solo cambia el estado. */
+export function soloEstado(envio) {
+  const k = ESTADO[envio.tipo];
+  return { ...envio, baja: false, cambios: k in envio.cambios ? { [k]: envio.cambios[k] } : {} };
+}
+
+/** Un renglón del buzón -> { orden, recibido, tipo, id, nube, nuevo, baja, cambios, visto }, o null si no se entiende. Es texto de otra app: quien lo pinte lo escapa. */
 export function leerEnvio(fila) {
   const r = fila?.registro, orden = Number(fila?.orden);
   if (!r || typeof r !== 'object' || r.v !== 1 || !Object.hasOwn(COLECCION, r.tipo) || typeof r.id !== 'string' || !r.id || r.id.length > 200 || !Number.isSafeInteger(orden) || !r.cambios || typeof r.cambios !== 'object') return null;
   const fijo = idDeTablet(r.tipo, r.id), nuevo = r.nuevo === true, cambios = maquinaDe(r.cambios);
   Object.entries(CAMPOS[r.tipo]).forEach(([campo, leer]) => { const v = leer(r.cambios[campo]); if (v !== undefined) cambios[campo] = v; });
-  // Solo se elimina desde una tablet lo que nació en una.
-  return { orden, recibido: fila.recibido_en, tipo: r.tipo, id: r.id, nube: nuevo ? fijo : String(r.nube || ''), nuevo, baja: r.baja === true && (nuevo || r.nube === fijo), cambios };
+  const hora = v => (typeof v === 'string' && ms(v) > 0 ? v : ''), envio = { orden, recibido: fila.recibido_en, tipo: r.tipo, id: r.id, nube: nuevo ? fijo : String(r.nube || ''), nuevo, baja: r.baja === true, cambios, visto: { estado: hora(r.visto?.estado), resto: hora(r.visto?.resto) } };
+  return envio.nube === fijo ? envio : soloEstado(envio);
 }
 
 /**
  * Un envío sobre el registro que hay (null = no existe). Devuelve el mismo registro si no cambia nada, uno nuevo, o null si no queda ninguno.
- * borrado: alguien lo eliminó en Statistics.
+ * borrado: alguien lo eliminó en Statistics. Solo el alta trae createdAt: sin él no nace, porque estaría incompleto.
  */
 export function aplicar(actual, envio, borrado = false) {
   if (actual && (Number(actual.envio) || 0) >= envio.orden) return actual;
-  if (borrado || (!actual && (!envio.nuevo || envio.baja || !envio.cambios.title))) return actual;
+  if (borrado || (!actual && (!envio.nuevo || envio.baja || !envio.cambios.title || !envio.cambios.createdAt))) return actual;
   if (envio.baja) return null;
   if (!actual) return { id: envio.id, ...VACIO[envio.tipo], ...envio.cambios, envio: envio.orden };
-  // Lo que se cambió en la computadora después de que llegó el envío se queda. updatedAt: así lo dejan la 1.7.0 y las anteriores al mover una tarea.
+  // Lo que se cambió en la computadora después de que llegó el envío se queda, salvo que la tablet ya lo tuviera a la vista (visto): así el reloj
+  // adelantado de una computadora no borra lo que se hizo después. updatedAt: así lo dejan la 1.7.0 y las anteriores al mover una tarea.
   const aqui = { estado: Math.max(ms(actual.estadoEn), ms(actual.updatedAt)), resto: ms(actual.editadoEn) }, llego = ms(envio.recibido), sale = { ...actual };
-  Object.entries(envio.cambios).forEach(([campo, v]) => { if ((campo === ESTADO[envio.tipo] ? aqui.estado : aqui.resto) <= llego) sale[campo] = v; });
+  Object.entries(envio.cambios).forEach(([campo, v]) => { const k = campo === ESTADO[envio.tipo] ? 'estado' : 'resto'; if (aqui[k] <= Math.max(llego, ms(envio.visto?.[k]))) sale[campo] = v; });
   sale.envio = envio.orden;
   return sale;
 }

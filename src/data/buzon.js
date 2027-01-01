@@ -11,7 +11,7 @@
  *    regresa, y una corrección o una marca posterior entra normal.
  */
 import { compactarEnvio, esMarca, prever } from '../domain/preventivos.js';
-import { COLECCION, aplicar, idDeTablet, leerEnvio } from '../domain/pendientes.js';
+import { COLECCION, aplicar, idDeTablet, leerEnvio, soloEstado } from '../domain/pendientes.js';
 import { idFijo } from '../domain/uuid.js';
 import { conMarcas, horaDe, idDe, sinMarcas } from './registros.js';
 
@@ -110,7 +110,7 @@ export function juntarPendientes({ kanban = [], reminders = [], filas, borrados 
     if (!envio) { console.warn('[Tablets] Pendiente dañado:', fila.llave); danados.push(fila); return; }
     const ruta = COLECCION[envio.tipo], suyos = listas[ruta], fijo = idDeTablet(envio.tipo, envio.id);
     const id = [envio.nube, fijo, porId[ruta].get(envio.id)].find(x => suyos.has(x)) || fijo, actual = suyos.get(id) || null;
-    const queda = aplicar(actual, envio, !actual && (borrados.has(envio.nube) || borrados.has(fijo)));
+    const queda = aplicar(actual, id === fijo ? envio : soloEstado(envio), !actual && (borrados.has(envio.nube) || borrados.has(fijo)));
     ids.set(ruta + '\n' + id, { ruta, id });
     if (queda === actual) return;
     recibido.set(id, Math.max(recibido.get(id) || 0, ms(fila.recibido_en)));
