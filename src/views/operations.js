@@ -101,13 +101,13 @@ export function renderWO(){
    lbl.textContent=`Filtro: ${areaTxt} · ${machTxt} · ${iso(start)}${period==='day'?'':' → '+iso(end)} · ${rows.length} OT`;
  }
  const deOrden=new Map();
- parosActuales().paros.forEach(p=>[p,...p.repetidos].forEach(x=>x.ordenes.forEach(o=>deOrden.set(o,{min:x.minutos,repetido:x!==p}))));
+ parosActuales().paros.forEach(p=>[p,...p.repetidos].forEach(x=>x.ordenes.forEach(o=>deOrden.set(o,{min:x.minutos,repetido:x!==p,clave:p.clave}))));
  const horas=x=>{
    const p=deOrden.get(x);
    if(p?.repetido) return '<span class="muted">Repetida, no suma</span>';
    return esc(Math.round((p?p.min/60:numero(x.downtime))*100)/100);
  };
- document.getElementById('woTable').innerHTML=rows.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.date)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${badge(x.priority)}</td><td>${badge(x.status)}</td><td>${horas(x)}</td><td><button class="btn" onclick="closeWO(${argJs(idDe(x))})">${x.status==='Cerrada'?'Ver':'Cerrar'}</button></td></tr>`).join('')||`<tr><td colspan="8">${emptyState('No hay OT en este filtro','Cambia área/periodo o crea una nueva orden.','<button class="btn primary" onclick="openModal(\'workOrder\')">+ Nueva OT</button>')}</td></tr>`;
+ document.getElementById('woTable').innerHTML=rows.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.date)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${badge(x.priority)}</td><td>${badge(x.status)}</td><td>${horas(x)}</td><td><button class="btn" onclick="closeWO(${argJs(idDe(x))})">${x.status==='Cerrada'?'Ver':'Cerrar'}</button>${x.status!=='Cerrada' && deOrden.has(x)?` <button class="btn" onclick="abrirParo(${argJs(deOrden.get(x).clave)})">Ver</button>`:''}</td></tr>`).join('')||`<tr><td colspan="8">${emptyState('No hay OT en este filtro','Cambia área/periodo o crea una nueva orden.','<button class="btn primary" onclick="openModal(\'workOrder\')">+ Nueva OT</button>')}</td></tr>`;
 }
 
 /** Cierra una orden o, si ya está cerrada, abre su paro. id: el identificador de esa fila, porque hay folios de antes que se repiten. */

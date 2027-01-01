@@ -346,8 +346,6 @@ export function durationToMinutes(v){
   return p.minutes;
 }
 
-export function durationToHours(v){return durationToMinutes(v)/60}
-
 export function clearWeeklyImport(){
   document.getElementById('weeklyPaste').value='';
   document.getElementById('weeklyPreview').innerHTML='';

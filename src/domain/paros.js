@@ -79,7 +79,7 @@ export function armarParos(db) {
 
   const libres = [];
   lista('history').forEach(r => {
-    const clave = paroDeRenglon(r), p = clave ? porClave.get(clave) : (porLlave.get(llave(r[0], r[2], r[3])) || []).find(x => !x.renglones.length || (r[1] === 'Correctivo' && x.ordenes.length && x.renglones.every(y => y[1] !== r[1])));
+    const clave = paroDeRenglon(r), p = clave ? porClave.get(clave) : (porLlave.get(llave(r[0], r[2], r[3])) || []).find(x => !x.renglones.length || (x.ordenes.length && x.renglones.every(y => (y[1] === 'Correctivo') !== (r[1] === 'Correctivo')))); // el de la orden y el del evento, en cualquier orden
     if (p) p.renglones.push(r); else libres.push(r);
   });
   // «Cerrado» de una orden de antes: cerrar agregaba otro renglón, con la fecha del cierre.
@@ -232,15 +232,17 @@ const comoSePego = p => [{ p, como: comoParo(p) }, ...(p.evento.capturado ? [{ p
  */
 export function compararPegado(filas, paros) {
   const grupos = porDiaYMaquina(paros.flatMap(p => [p, ...p.repetidos]).flatMap(comoSePego), x => x.como), usados = new Set(), out = filas.map(() => null);
-  const clave = f => fechaDe(f.date) + '\n' + f.machine;
-  const buscar = (f, como) => (grupos.get(clave(f)) || []).find(x => !usados.has(x.p) && compararParos(f, x.como) === como)?.p;
-  filas.forEach((f, i) => { const p = buscar(f, 'igual'); if (p) { usados.add(p); out[i] = { estado: 'ya', con: p }; } });
+  const claves = filas.map(f => fechaDe(f.date) + '\n' + f.machine), vistas = new Map(); // vistas: las filas anteriores de esa fecha y máquina
+  const buscar = (i, como) => (grupos.get(claves[i]) || []).find(x => !usados.has(x.p) && compararParos(filas[i], x.como) === como)?.p;
+  filas.forEach((_, i) => { const p = buscar(i, 'igual'); if (p) { usados.add(p); out[i] = { estado: 'ya', con: p }; } });
   filas.forEach((f, i) => {
+    const previas = vistas.get(claves[i]) || [];
+    vistas.set(claves[i], [...previas, i]);
     if (out[i]) return;
-    const p = buscar(f, 'parecido');
+    const p = buscar(i, 'parecido');
     if (p) { usados.add(p); out[i] = { estado: 'parecido', con: p }; return; }
-    const j = filas.findIndex((g, k) => k < i && clave(g) === clave(f) && compararParos(f, g) === 'igual');
-    out[i] = j < 0 ? { estado: 'nuevo', con: null } : { estado: 'doble', con: j };
+    const j = previas.find(k => compararParos(f, filas[k]) === 'igual');
+    out[i] = j === undefined ? { estado: 'nuevo', con: null } : { estado: 'doble', con: j };
   });
   return out;
 }
