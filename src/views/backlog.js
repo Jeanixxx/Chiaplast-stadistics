@@ -109,8 +109,8 @@ export function renderSemanaPlanta(){
 
   document.getElementById('spCritOt').innerHTML=bk.criticas.length?bk.criticas.slice(0,10).map(x=>`
     <div class="item"><div class="flex"><strong>${esc(x.id)} · ${esc(x.machine)}</strong>${badge(x.priority)}</div>
-      <div style="font-size:12px;margin-top:4px">${esc(x.fault)}</div>
-      <div class="muted" style="font-size:10px">${esc(x.date)} · ${Number(x.downtime)||0} h · ${x.ready?'Listo':'No listo'}</div>
+      <div style="font-size:13px;margin-top:4px">${esc(x.fault)}</div>
+      <div class="muted" style="font-size:13px">${esc(x.date)} · ${Number(x.downtime)||0} h · ${x.ready?'Listo':'No listo'}</div>
     </div>`).join(''):'<div class="success">No hay OT de prioridad alta/crítica abiertas</div>';
 
   const ratioBadge=bk.ratio>=2&&bk.ratio<=4?'b-ok':bk.ratio<2?'b-warn':'b-bad';
@@ -118,7 +118,7 @@ export function renderSemanaPlanta(){
     <div class="item"><div class="flex"><span>Ready Work</span><strong>${bk.readyWork.toFixed(1)} h</strong></div></div>
     <div class="item"><div class="flex"><span>Net Crew Capacity</span><strong>${bk.netCapacity.toFixed(1)} h/sem</strong></div></div>
     <div class="item"><div class="flex"><span>Ready Backlog Ratio</span><span class="badge ${ratioBadge}">${bk.ratio.toFixed(2)} semanas</span></div>
-      <div class="muted" style="font-size:11px;margin-top:4px">Referencia SMRP sana: 2 a 4 semanas. ${bk.netCapacity<=0?'Configura la cuadrilla en Backlog.':''}</div>
+      <div class="muted" style="font-size:13px;margin-top:4px">Referencia SMRP sana: 2 a 4 semanas. ${bk.netCapacity<=0?'Configura la cuadrilla en Backlog.':''}</div>
     </div>`;
 
   // Comparativo A vs B
@@ -138,8 +138,8 @@ export function renderSemanaPlanta(){
       type:'bar',
       data:{labels:['Desperdicio kg','Objetivo / capacidad kg','Producción útil kg'],
         datasets:[
-          {label:'A · Reporte diario',data:[rep.waste,rep.target,rep.actual],backgroundColor:'#3b82f6'},
-          {label:'B · Capacidad × paro',data:[est.waste,est.target,est.actual],backgroundColor:'#f59e0b'}
+          {label:'A · Reporte diario',data:[rep.waste,rep.target,rep.actual],backgroundColor:'#2b7cb8'},
+          {label:'B · Capacidad × paro',data:[est.waste,est.target,est.actual],backgroundColor:'#c98a12'}
         ]},
       options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:true}}}
     });
@@ -228,7 +228,7 @@ export function renderFichaMaquina(){
       <div class="section-title">Kg en el periodo</div>
       <div class="item"><div class="flex"><span>Método A (reportado)</span><strong>${hybrid.reported.waste.toLocaleString('es-MX',{maximumFractionDigits:0})} kg desp.</strong></div></div>
       <div class="item"><div class="flex"><span>Método B (estimado)</span><strong>${kgEstimados(hybrid.estimated)==='sin dato'?'sin dato de kg por día':kgEstimados(hybrid.estimated)+' kg desp.'}</strong></div></div>
-      <div class="muted" style="font-size:11px;margin-top:6px">Útil / obj A: ${hybrid.reported.actual.toLocaleString('es-MX',{maximumFractionDigits:0})} / ${hybrid.reported.target.toLocaleString('es-MX',{maximumFractionDigits:0})}</div>
+      <div class="muted" style="font-size:13px;margin-top:6px">Útil / obj A: ${hybrid.reported.actual.toLocaleString('es-MX',{maximumFractionDigits:0})} / ${hybrid.reported.target.toLocaleString('es-MX',{maximumFractionDigits:0})}</div>
       ${pred?`<div class="notice mt">Próxima falla estimada ~ ${esc(pred.proxima)} (intervalo medio ${pred.promedio} d, n=${pred.n})</div>`:''}
     </div>
     <div class="card">
@@ -239,7 +239,7 @@ export function renderFichaMaquina(){
   <div class="grid layout2 mt">
     <div class="card">
       <div class="section-title">OT abiertas</div>
-      ${ots.length?ots.map(x=>`<div class="item"><div class="flex"><strong>${esc(x.id)}</strong>${badge(x.priority)}</div><div style="font-size:12px">${esc(x.fault)}</div></div>`).join(''):'<div class="success">Sin OT abiertas</div>'}
+      ${ots.length?ots.map(x=>`<div class="item"><div class="flex"><strong>${esc(x.id)}</strong>${badge(x.priority)}</div><div style="font-size:13px">${esc(x.fault)}</div></div>`).join(''):'<div class="success">Sin OT abiertas</div>'}
     </div>
     <div class="card">
       <div class="section-title">Planes preventivos</div>
@@ -302,8 +302,8 @@ export function renderTableroCompra(){
     state.charts.tc=new Chart(ctx,{
       type:'bar',
       data:{labels:top.map(r=>r.comp),datasets:[
-        {label:'Eventos',data:top.map(r=>r.n),backgroundColor:'#a855f7'},
-        {label:'Horas paro',data:top.map(r=>+(r.minutes/60).toFixed(2)),backgroundColor:'#ef4444'}
+        {label:'Eventos',data:top.map(r=>r.n),backgroundColor:'#7a8a93'},
+        {label:'Horas paro',data:top.map(r=>+(r.minutes/60).toFixed(2)),backgroundColor:'#c9303f'}
       ]},
       options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:true}}}
     });
@@ -332,6 +332,6 @@ export function renderBacklog(){
   document.getElementById('bkRatio').textContent=st.ratio.toFixed(2)+' sem.';
 
   if(state.charts.backlog){try{state.charts.backlog.destroy()}catch{}}
-  state.charts.backlog=new Chart(document.getElementById('backlogChart'),{type:'bar',data:{labels:['Ready Work (h)','Net Crew Capacity (h/sem)'],datasets:[{data:[st.readyWork,st.netCapacity],backgroundColor:[st.ratio>=2&&st.ratio<=4?'#22c55e':st.ratio<2?'#f59e0b':'#ef4444','#3b82f6']}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},title:{display:true,text:'Referencia sana SMRP: 2 a 4 semanas de Ready Backlog'}}}});
+  state.charts.backlog=new Chart(document.getElementById('backlogChart'),{type:'bar',data:{labels:['Ready Work (h)','Net Crew Capacity (h/sem)'],datasets:[{data:[st.readyWork,st.netCapacity],backgroundColor:[st.ratio>=2&&st.ratio<=4?'#4d8f26':st.ratio<2?'#c98a12':'#c9303f','#2b7cb8']}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},title:{display:true,text:'Referencia sana SMRP: 2 a 4 semanas de Ready Backlog'}}}});
 }
 

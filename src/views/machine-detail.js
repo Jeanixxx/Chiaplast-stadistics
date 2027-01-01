@@ -69,8 +69,8 @@ export function renderMachineDetail(){
     return {p, label:labels[p], stops:e.length, pct:(mi/periodMinutes(p,state.dashRefDate)*100).toFixed(1), hours:(mi/60).toFixed(1), waste:pr.waste, range:iso(rg.start)+(p==='day'?'':' → '+iso(rg.end))};
   });
 
-  const listHtml=evs.length?evs.slice(0,30).map(x=>`<div class="item"><div class="flex"><strong>${esc(x.type)}</strong>${badge(x.severity)}</div><div style="font-size:12px;margin:4px 0">${esc(x.desc)}</div><div class="muted" style="font-size:10px">${esc(x.date)} • ${Number(x.minutes)||0} min${textoKg(x)?' • '+textoKg(x):''}</div></div>`).join(''):'<div class="empty">Sin eventos de <strong>'+esc(mid)+'</strong> en '+esc(rangeTxt)+'</div>';
-  const compHtml='<div class="muted mt" style="font-size:11px">Comparativa (fecha ref. '+esc(state.dashRefDate)+'):<br>'+comp.map(c=>`<strong>${c.label}</strong> [${esc(c.range)}]: ${c.stops} eventos, ${c.pct}% parado, ${c.hours}h, desperdicio ${c.waste.toLocaleString('es-MX')} kg`).join('<br>')+'</div>';
+  const listHtml=evs.length?evs.slice(0,30).map(x=>`<div class="item"><div class="flex"><strong>${esc(x.type)}</strong>${badge(x.severity)}</div><div style="font-size:13px;margin:4px 0">${esc(x.desc)}</div><div class="muted" style="font-size:13px">${esc(x.date)} • ${Number(x.minutes)||0} min${textoKg(x)?' • '+textoKg(x):''}</div></div>`).join(''):'<div class="empty">Sin eventos de <strong>'+esc(mid)+'</strong> en '+esc(rangeTxt)+'</div>';
+  const compHtml='<div class="muted mt" style="font-size:13px">Comparativa (fecha ref. '+esc(state.dashRefDate)+'):<br>'+comp.map(c=>`<strong>${c.label}</strong> [${esc(c.range)}]: ${c.stops} eventos, ${c.pct}% parado, ${c.hours}h, desperdicio ${c.waste.toLocaleString('es-MX')} kg`).join('<br>')+'</div>';
   document.getElementById('machinePeriodEvents').innerHTML=listHtml+compHtml;
 
   if(state.charts.machinePie){try{state.charts.machinePie.destroy()}catch{}}
@@ -78,12 +78,12 @@ export function renderMachineDetail(){
   if(state.charts.machineDay){try{state.charts.machineDay.destroy()}catch{}}
   const pieCtx=document.getElementById('machineDowntimePie');
   if(pieCtx){
-    state.charts.machinePie=new Chart(pieCtx,{type:'doughnut',data:{labels:['Parado %','Operativo %'],datasets:[{data:[+pctOff.toFixed(2),+pctOn.toFixed(2)],backgroundColor:['#ef4444','#22c55e']}]},options:{responsive:true,maintainAspectRatio:false}});
+    state.charts.machinePie=new Chart(pieCtx,{type:'doughnut',data:{labels:['Parado %','Operativo %'],datasets:[{data:[+pctOff.toFixed(2),+pctOn.toFixed(2)],backgroundColor:['#c9303f','#4d8f26']}]},options:{responsive:true,maintainAspectRatio:false}});
   }
   const types={};evs.forEach(x=>types[x.type]=(types[x.type]||0)+(Number(x.minutes)||0)/60);
   const causeCtx=document.getElementById('machineCauseChart');
   if(causeCtx){
-    state.charts.machineCause=new Chart(causeCtx,{type:'bar',data:{labels:Object.keys(types).length?Object.keys(types):['Sin datos'],datasets:[{label:'Horas',data:Object.keys(types).length?Object.values(types):[0],backgroundColor:'#f59e0b'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}});
+    state.charts.machineCause=new Chart(causeCtx,{type:'bar',data:{labels:Object.keys(types).length?Object.keys(types):['Sin datos'],datasets:[{label:'Horas',data:Object.keys(types).length?Object.values(types):[0],backgroundColor:'#c98a12'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}});
   }
   const byDay={};
   evs.forEach(x=>{const d=iso(eventDate(x));byDay[d]=(byDay[d]||0)+(Number(x.minutes)||0)/60;});
@@ -94,7 +94,7 @@ export function renderMachineDetail(){
   const days=fillDays.length?fillDays:Object.keys(byDay).sort();
   const dayCtx=document.getElementById('machineDayChart');
   if(dayCtx){
-    state.charts.machineDay=new Chart(dayCtx,{type:'bar',data:{labels:days.length?days:['—'],datasets:[{label:'Horas paradas',data:days.length?days.map(d=>+(byDay[d]||0).toFixed(2)):[0],backgroundColor:'#ef4444'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}});
+    state.charts.machineDay=new Chart(dayCtx,{type:'bar',data:{labels:days.length?days:['—'],datasets:[{label:'Horas paradas',data:days.length?days.map(d=>+(byDay[d]||0).toFixed(2)):[0],backgroundColor:'#c9303f'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}});
   }
 }
 
@@ -121,8 +121,8 @@ export function renderCharts(){
   const prodCtx=document.getElementById('productionCompareChart');
   if(prodCtx){
     state.charts.productionCompareChart=new Chart(prodCtx,{type:'bar',data:{labels:['Kg'],datasets:[
-      {label:'Objetivo',data:[prod.target],backgroundColor:'#64748b',borderRadius:4},
-      {label:'Real útil',data:[prod.actual],backgroundColor:'#22c55e',borderRadius:4}
+      {label:'Objetivo',data:[prod.target],backgroundColor:'#7a8a93',borderRadius:4},
+      {label:'Real útil',data:[prod.actual],backgroundColor:'#4d8f26',borderRadius:4}
     ]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:10,font:{size:10}}}},scales:{x:{beginAtZero:true,ticks:{font:{size:10}}},y:{grid:{display:false}}}}});
   }
   const kpi=document.getElementById('productionKpis');
@@ -135,7 +135,7 @@ export function renderCharts(){
   const freq={};areaEvents.forEach(x=>{const k=x.desc||x.type;freq[k]=(freq[k]||0)+1;});
   const top=Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,8);
   const incidentEl=document.getElementById('topIncidents');
-  if(incidentEl)incidentEl.innerHTML=top.length?top.map(([k,n])=>`<div class="item"><div class="flex"><span style="font-size:12px">${esc(k)}</span><span class="badge b-warn">${n}×</span></div></div>`).join(''):'<div class="empty">Sin incidencias en este periodo</div>';
+  if(incidentEl)incidentEl.innerHTML=top.length?top.map(([k,n])=>`<div class="item"><div class="flex"><span style="font-size:13px">${esc(k)}</span><span class="badge b-warn">${n}×</span></div></div>`).join(''):'<div class="empty">Sin incidencias en este periodo</div>';
 
   const alertEl=document.getElementById('activeAlerts');
   if(alertEl)alertEl.innerHTML=state.db.predictive.filter(x=>scopeIds.has(x[1])&&(!state.selectedMachine||x[1]===state.selectedMachine)&&x[6]!=='Normal').map(x=>`<div class="alert"><strong>${esc(x[1])} • ${esc(x[2])}</strong><br>${esc(x[3])} ${esc(x[4])} • ${esc(x[6])}</div>`).join('')||'<div class="success">No hay alertas predictivas fuera de normal.</div>';

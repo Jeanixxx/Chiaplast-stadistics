@@ -276,7 +276,7 @@ export function toggleDarkMode(){
   document.documentElement.classList.toggle('dark');
   const on=document.documentElement.classList.contains('dark');
   const btn=document.getElementById('darkModeBtn');
-  if(btn) btn.textContent=on?'☀️ Modo claro':'🌙 Modo oscuro';
+  if(btn) btn.textContent=on?'Modo claro':'Modo oscuro';
   saveUiState();
   services.render();
 }

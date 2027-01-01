@@ -121,7 +121,7 @@ export function renderHistory(){
  const pager=document.getElementById('historyPager');
  if(pager){
    pager.innerHTML=`<button class="btn" onclick="historyGoTo(${state.historyPage-1})" ${state.historyPage<=0?'disabled':''}>← Anterior</button>
-     <span class="muted" style="font-size:12px">Página ${state.historyPage+1} de ${pages} · mostrando ${slice.length} de ${total}</span>
+     <span class="muted" style="font-size:13px">Página ${state.historyPage+1} de ${pages} · mostrando ${slice.length} de ${total}</span>
      <button class="btn" onclick="historyGoTo(${state.historyPage+1})" ${state.historyPage>=pages-1?'disabled':''}>Siguiente →</button>`;
  }
  updateHistorySelCount();
@@ -161,7 +161,7 @@ export function renderParts(){
  if(reco){
    const top=recomendarRefacciones();
    reco.innerHTML=top.length?top.map((x,i)=>`<div class="item"><div class="flex"><span><strong>${i+1}.</strong> ${esc(x.comp)}</span><span class="badge ${x.prioridad==='Alta'?'b-bad':x.prioridad==='Media'?'b-warn':'b-info'}">${x.freq}× · ${x.prioridad}</span></div>
-     <div class="muted" style="font-size:11px;margin-top:4px">Sugerencia: mantener stock mínimo de refacción asociada a «${esc(x.comp)}».</div></div>`).join(''):'<div class="empty">Sin componentes clasificados en el periodo para recomendar stock</div>';
+     <div class="muted" style="font-size:13px;margin-top:4px">Sugerencia: mantener stock mínimo de refacción asociada a «${esc(x.comp)}».</div></div>`).join(''):'<div class="empty">Sin componentes clasificados en el periodo para recomendar stock</div>';
  }
 }
 

@@ -4,10 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Gestión y análisis de mantenimiento industrial de Chiaplast.">
-<meta name="theme-color" content="#155e75">
+<meta name="theme-color" content="#0e3b1c">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/chiaplast.svg" type="image/svg+xml">
 <title>Chiaplast · Gestión integral</title>
+<link rel="stylesheet" href="uniforme.css">
 <link rel="stylesheet" href="styles.css">
 
 </head>
@@ -17,34 +18,30 @@
   <div class="cp-auth-shell">
     <section class="cp-auth-brand">
       <div class="cp-brand-mark">
-        <div class="cp-brand-symbol" aria-hidden="true">
-          <svg viewBox="0 0 48 48" width="31" height="31" fill="none"><path d="M7 35V13h6l11 14 11-14h6v22h-7V24L24 35l-10-11v11H7Z" fill="currentColor"/><path d="M6 41h36" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </div>
-        <div><div class="cp-brand-word">CHIA<span>PLAST</span></div><div class="cp-brand-sub">Industrial operations platform</div></div>
+        <img src="icons/logo-chiaplast.png" alt="Chiaplast">
       </div>
       <div class="cp-auth-copy">
-        <div class="cp-kicker">CONTROL · MANTENIMIENTO · DATOS</div>
-        <h1 id="cpAuthTitle">La planta,<br>en control.</h1>
-        <p>Acceso al sistema integral de mantenimiento, operación y análisis industrial.</p>
+                <h1 id="cpAuthTitle">Chiaplast Statistics</h1>
+        <p>Control de mantenimiento de la planta.</p>
       </div>
-      <div class="cp-system-line"><span class="cp-live-dot"></span><span>CHIAPlAST STATISTICS <span style="opacity:.55">/</span> ACCESO SEGURO</span></div>
+      <div class="cp-system-line">Departamento de Mantenimiento</div>
     </section>
     <section class="cp-auth-form-side">
-      <div class="cp-form-head"><div class="cp-kicker">ÁREA DE PERSONAL</div><h2>Iniciar sesión</h2><p>Introduzca las credenciales autorizadas para continuar.</p></div>
+      <div class="cp-form-head"><h2>Iniciar sesión</h2><p>Escribe tu correo y tu contraseña.</p></div>
       <form id="cpLoginForm">
         <label class="cp-field" for="supabaseEmail">Correo electrónico</label>
         <input class="cp-input" id="supabaseEmail" name="email" type="email" autocomplete="username" placeholder="usuario@chiaplast.com" required>
         <label class="cp-field" for="supabasePassword">Contraseña</label>
-        <input class="cp-input" id="supabasePassword" name="password" type="password" autocomplete="current-password" placeholder="Ingrese su contraseña" required>
-        <button class="cp-auth-submit" id="supabaseSignIn" type="submit">ACCEDER AL SISTEMA <span aria-hidden="true">↗</span></button>
+        <input class="cp-input" id="supabasePassword" name="password" type="password" autocomplete="current-password" placeholder="Tu contraseña" required>
+        <button class="cp-auth-submit" id="supabaseSignIn" type="submit">Entrar</button>
         <div class="cp-auth-message" id="cpAuthMessage" role="status" aria-live="polite">Verificando conexión segura…</div>
       </form>
-      <div class="cp-auth-foot">CHIAPlAST STATISTICS · Sistema de uso interno.<br>Los datos operativos se sincronizan al recuperar la conexión.</div>
+      <div class="cp-auth-foot">Uso interno. Lo que capturas sin internet se envía al volver la conexión.</div>
     </section>
   </div>
 </div>
 <div id="chiaplastSyncDock" data-open="false">
-  <div id="cpSyncLabel"><strong id="cpSyncTitle">CONECTANDO</strong><span id="cpSyncSummary">Preparando sincronización</span></div>
+  <div id="cpSyncLabel"><strong id="cpSyncTitle">Conectando</strong><span id="cpSyncSummary">Preparando sincronización</span></div>
   <button id="cpSyncOrb" type="button" data-state="idle" aria-label="Estado de sincronización" aria-expanded="false" title="Estado de sincronización">
     <svg viewBox="0 0 54 54" aria-hidden="true"><circle id="cpOrbRing" cx="27" cy="27" r="22"/></svg><span id="cpOrbCore"></span>
   </button>
@@ -67,69 +64,69 @@
 <div id="bootLoader"><div class="spinner"></div><div class="muted">Cargando Chiaplast…</div></div>
 <div class="app">
 <aside class="sidebar" id="sidebar">
-  <div class="brand">Chiaplast <small>v5.2 · Control de mantenimiento industrial</small></div>
+  <div class="brand"><img src="icons/logo-chiaplast.png" alt="Chiaplast"><small>Statistics, control de mantenimiento</small></div>
   <nav class="nav" id="mainNav">
-    <button class="active" data-view="dashboard">▦ Dashboard</button>
+    <button class="active" data-view="dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Dashboard</button>
 
     <div class="nav-group open" data-group="maquinas">
-      <button type="button" class="nav-group-toggle" onclick="toggleNavGroup(this)">⚙️ Máquinas <span>▾</span></button>
+      <button type="button" class="nav-group-toggle" onclick="toggleNavGroup(this)">Máquinas <span>▾</span></button>
       <div class="nav-group-body">
-        <button data-view="semanaPlanta">📅 Semana de la planta</button>
-        <button data-view="fichaMaquina">📋 Ficha de máquina</button>
-        <button data-view="preventivo">▣ Preventivos</button>
-        <button data-view="predictivo">◉ Predictivo</button>
-        <button data-view="correctivo">⚠ Correctivos / OT</button>
-        <button data-view="eventos">↯ Fallas y eventos</button>
-        <button data-view="tarjetas">🏭 Base de máquinas</button>
-        <button data-view="refacciones">▱ Refacciones</button>
+        <button data-view="semanaPlanta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM4 10h16M8 3v4M16 3v4"/></svg>Semana de la planta</button>
+        <button data-view="fichaMaquina"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></svg>Ficha de máquina</button>
+        <button data-view="preventivo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>Preventivos</button>
+        <button data-view="predictivo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-9M15 6h6v6"/></svg>Predictivo</button>
+        <button data-view="correctivo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2zM12 10v5M12 18v.5"/></svg>Correctivos / OT</button>
+        <button data-view="eventos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Fallas y eventos</button>
+        <button data-view="tarjetas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V9l6 4V9l6 4V5h6v16z"/></svg>Base de máquinas</button>
+        <button data-view="refacciones"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v4M12 18v4M2 12h4M18 12h4"/></svg>Refacciones</button>
       </div>
     </div>
 
     <div class="nav-group open" data-group="operacion">
       <button type="button" class="nav-group-toggle" onclick="toggleNavGroup(this)">Mantenimiento operativo <span>▾</span></button>
       <div class="nav-group-body">
-        <button data-view="mtKanban">Tablero Kanban</button>
-        <button data-view="mtReminders">Recordatorios</button>
-        <button data-view="mtNotes">Notas técnicas y evidencias</button>
-        <button data-view="mtDaily">Chequeo diario</button>
-        <button data-view="mtPreventive">Chequeo preventivo</button>
-        <button data-view="mtCalendar">Calendario preventivo</button>
+        <button data-view="mtKanban"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z"/></svg>Kanban</button>
+        <button data-view="mtReminders"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4"/></svg>Recordatorios</button>
+        <button data-view="mtNotes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h4"/></svg>Bitácora</button>
+        <button data-view="mtDaily"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l2 2 3-3M4 13l2 2 3-3M12 7h8M12 14h8M4 20h16"/></svg>Chequeo diario</button>
+        <button data-view="mtPreventive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6a4 4 0 005 5l-9 9-4-4 9-9a4 4 0 01-1-1z"/></svg>Preventivo</button>
+        <button data-view="mtCalendar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM4 10h16M9 10v10M14 10v10M4 15h16"/></svg>Tablero mensual</button>
       </div>
     </div>
 
     <div class="nav-group open" data-group="rrhh">
-      <button type="button" class="nav-group-toggle" onclick="toggleNavGroup(this)">👥 Recurso humano <span>▾</span></button>
+      <button type="button" class="nav-group-toggle" onclick="toggleNavGroup(this)">Recurso humano <span>▾</span></button>
       <div class="nav-group-body">
-        <button data-view="equipo">♙ Equipo de mantenimiento</button>
-        <button data-view="comidas">🍽 Rol de comidas</button>
-        <button data-view="backlog">📦 Backlog (SMRP 5.4.9)</button>
+        <button data-view="equipo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 010 7M18 14c3 1 4 4 4 7"/></svg>Equipo de mantenimiento</button>
+        <button data-view="comidas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v7a2 2 0 004 0V3M9 12v9M17 3c-2 2-3 5-3 9h3v9"/></svg>Rol de comidas</button>
+        <button data-view="backlog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></svg>Backlog (SMRP 5.4.9)</button>
       </div>
     </div>
 
     <div class="nav-group open" data-group="reportes">
-      <button type="button" class="nav-group-toggle" onclick="toggleNavGroup(this)">📁 Reportes e historial <span>▾</span></button>
+      <button type="button" class="nav-group-toggle" onclick="toggleNavGroup(this)">Reportes e historial <span>▾</span></button>
       <div class="nav-group-body">
-        <button data-view="historial">◷ Historial</button>
-        <button data-view="importar">⇩ Reporte diario</button>
-        <button data-view="mensual">📅 Reporte mensual</button>
-        <button data-view="informes">📄 Informes PDF</button>
+        <button data-view="historial"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M21 12a9 9 0 11-3-6.7M21 3v5h-5"/></svg>Historial</button>
+        <button data-view="importar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Reporte diario</button>
+        <button data-view="mensual"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM4 10h16M12 12v6M9 15l3 3 3-3"/></svg>Reporte mensual</button>
+        <button data-view="informes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 14h6M9 17h6"/></svg>Informes PDF</button>
       </div>
     </div>
 
     <div class="nav-group open" data-group="finanzas">
-      <button type="button" class="nav-group-toggle" onclick="toggleNavGroup(this)">💰 Finanzas <span>▾</span></button>
+      <button type="button" class="nav-group-toggle" onclick="toggleNavGroup(this)">Finanzas <span>▾</span></button>
       <div class="nav-group-body">
-        <button data-view="tableroCompra">🛒 Tablero de compra</button>
-        <button data-view="financiero">💰 Justificación de compras</button>
-        <button data-view="negligencia">🧯 Gestión financiera</button>
+        <button data-view="tableroCompra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h3l2 11h10l3-8H7M9 20h.5M17 20h.5"/></svg>Tablero de compra</button>
+        <button data-view="financiero"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4M4 20h16M8 16l4-5 3 3 5-7"/></svg>Justificación de compras</button>
+        <button data-view="negligencia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M17 6H9.5a3 3 0 000 6h5a3 3 0 010 6H6"/></svg>Gestión financiera</button>
       </div>
     </div>
   </nav>
   <div class="sidebar-footer">
-    <button class="btn" style="width:100%;padding:7px;font-size:11px" onclick="toggleDarkMode()" id="darkModeBtn">🌙 Modo oscuro</button>
-    <span>Supabase en tiempo real: datos operativos compartidos</span>
+    <button class="btn" style="width:100%;padding:7px;font-size:13px" onclick="toggleDarkMode()" id="darkModeBtn">Modo oscuro</button>
+    <span>Datos compartidos entre equipos</span>
   </div>
-  <div style="position:fixed;bottom:6px;right:10px;font-size:9px;color:#c7cfdb;pointer-events:none;z-index:1;user-select:none">Hecho por Hugo Jean Rosas Gómez</div>
+  <div style="position:fixed;bottom:6px;right:10px;font-size:13px;color:#c7cfdb;pointer-events:none;z-index:1;user-select:none">Hecho por Hugo Jean Rosas Gómez</div>
 </aside>
 <div id="sidebarBackdrop" onclick="closeMobileMenu()" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:25"></div>
 
@@ -199,7 +196,7 @@
     <details class="card mt machine-disclosure" id="machineDisclosure">
       <summary><span class="disclosure-title">Máquinas</span><span class="disclosure-subtitle">Abrir listado y estado de equipos</span><span class="disclosure-chevron">＋</span></summary>
       <div class="machine-disclosure-content">
-        <div class="muted" style="font-size:12px;margin-bottom:10px">Seleccione una máquina para consultar su detalle.</div>
+        <div class="muted" style="font-size:13px;margin-bottom:10px">Seleccione una máquina para consultar su detalle.</div>
         <div class="grid machine-grid" id="machineTiles"></div>
       </div>
     </details>
@@ -259,7 +256,7 @@
     <div class="flex" style="flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
       <div>
         <div class="section-title" style="margin:0">Semana de la planta</div>
-        <p class="muted" style="font-size:11px;margin:4px 0 0">Resumen ejecutivo del periodo seleccionado en la barra superior (área / máquina / periodo).</p>
+        <p class="muted" style="font-size:13px;margin:4px 0 0">Resumen ejecutivo del periodo seleccionado en la barra superior (área / máquina / periodo).</p>
       </div>
       <button class="btn" onclick="renderSemanaPlanta()">Actualizar</button>
     </div>
@@ -288,7 +285,7 @@
   </div>
   <div class="card mt">
     <div class="section-title">Comparativo kg desperdiciados — Método A vs B</div>
-    <p class="muted" style="font-size:11px;margin:0 0 10px">
+    <p class="muted" style="font-size:13px;margin:0 0 10px">
       <strong>A (reporte diario):</strong> el Dato 2 (desperdicio) más alto de cada máquina y día.
       <strong>B (estimado):</strong> capacidad diaria del catálogo × (minutos de paro ÷ 1440).
       La diferencia es esperada: no miden lo mismo.
@@ -322,7 +319,7 @@
     <div class="flex"><div class="section-title">Recomendaciones automáticas (según horas paradas / eventos)</div>
       <select id="pmRecoPeriod" onchange="renderPmRecommendations()"><option value="month">Último mes</option><option value="week">Última semana</option></select>
     </div>
-    <p class="muted" style="font-size:11px">Se generan a partir del ranking de máquinas con más tiempo parado / más eventos y de las palabras clave de fallas.</p>
+    <p class="muted" style="font-size:13px">Se generan a partir del ranking de máquinas con más tiempo parado / más eventos y de las palabras clave de fallas.</p>
     <div id="pmRecoList"></div>
   </div>
 </section>
@@ -339,7 +336,7 @@
 
   <div class="card mt">
     <div class="section-title">Predicciones avanzadas (recurrencia por máquina + componente)</div>
-    <p class="muted" style="font-size:11px;margin:0 0 10px">Estima riesgo cuando el tiempo desde el último evento se acerca o supera el intervalo histórico medio del mismo componente. Respeta el área del panel izquierdo.</p>
+    <p class="muted" style="font-size:13px;margin:0 0 10px">Estima riesgo cuando el tiempo desde el último evento se acerca o supera el intervalo histórico medio del mismo componente. Respeta el área del panel izquierdo.</p>
     <div class="formgrid">
       <div class="field"><label>Días de historial (entrenamiento)</label>
         <select id="predHistDays" onchange="renderPrediccionesAvanzadas()">
@@ -383,19 +380,19 @@
   <div class="grid layout2 mt">
     <div class="card">
       <div class="section-title">Patrón semanal de fallas</div>
-      <p class="muted" style="font-size:11px">Distribución de eventos por día de la semana (filtro de área/máquina).</p>
+      <p class="muted" style="font-size:13px">Distribución de eventos por día de la semana (filtro de área/máquina).</p>
       <div class="chartbox"><canvas id="predWeekdayChart"></canvas></div>
     </div>
     <div class="card">
       <div class="section-title">Predicción simple por máquina</div>
-      <p class="muted" style="font-size:11px">Intervalo medio entre cualquier evento de la máquina (≥3).</p>
+      <p class="muted" style="font-size:13px">Intervalo medio entre cualquier evento de la máquina (≥3).</p>
       <div id="predNextFailList"></div>
     </div>
   </div>
 
   <div class="card mt">
     <div class="section-title">Señales tempranas en texto (NLP básico)</div>
-    <p class="muted" style="font-size:11px">Busca palabras como ruido, vibración, calentando, falseaba… en eventos recientes del filtro.</p>
+    <p class="muted" style="font-size:13px">Busca palabras como ruido, vibración, calentando, falseaba… en eventos recientes del filtro.</p>
     <div id="predEarlySignals"></div>
   </div>
 
@@ -409,10 +406,10 @@
   <div class="card">
     <div class="flex" style="flex-wrap:wrap;gap:10px;align-items:center">
       <div class="section-title" style="margin:0">Órdenes de trabajo correctivas</div>
-      <span class="muted" id="woFilterLabel" style="font-size:12px"></span>
+      <span class="muted" id="woFilterLabel" style="font-size:13px"></span>
       <button class="btn primary" onclick="openModal('workOrder')">+ Nueva OT</button>
     </div>
-    <p class="muted" style="font-size:11px;margin:8px 0 0">Se filtra según el área, máquina y periodo del panel izquierdo. Elige «Toda la planta» para ver todas las OT.</p>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">Se filtra según el área, máquina y periodo del panel izquierdo. Elige «Toda la planta» para ver todas las OT.</p>
     <table class="mt"><thead><tr><th>OT</th><th>Fecha</th><th>Máquina</th><th>Falla</th><th>Prioridad</th><th>Estado</th><th>Horas paro</th><th></th></tr></thead><tbody id="woTable"></tbody></table>
   </div>
 </section>
@@ -425,7 +422,7 @@
       <button class="btn" onclick="reclasificarEventosExistentes(false);renderEvents()">Clasificar pendientes</button>
       <button class="btn" onclick="reclasificarEventosExistentes(true);renderEvents()">Reclasificar todos (4 niveles)</button>
     </div>
-    <p class="muted" style="font-size:11px" id="keywordListLabel"></p>
+    <p class="muted" style="font-size:13px" id="keywordListLabel"></p>
     <div class="chartbox"><canvas id="keywordChart"></canvas></div>
     <div id="keywordDetail" class="mt"></div>
   </div>
@@ -437,7 +434,7 @@
   <div class="grid layout2 mt">
     <div class="card">
       <div class="section-title">Top categorías / componentes (auto)</div>
-      <p class="muted" style="font-size:11px;margin:0 0 8px">Clasificación semántica 4 niveles sobre el filtro actual.</p>
+      <p class="muted" style="font-size:13px;margin:0 0 8px">Clasificación semántica 4 niveles sobre el filtro actual.</p>
       <div class="chartbox"><canvas id="categoriasFallasChart"></canvas></div>
       <div id="topFallasCats" class="mt"></div>
     </div>
@@ -445,7 +442,7 @@
   </div>
   <div class="card mt">
     <div class="flex"><div class="section-title">Fallas y eventos de operación</div><button class="btn primary" onclick="openModal('event')">+ Registrar evento</button></div>
-    <p class="muted" style="font-size:11px;margin:0 0 8px">Filtrado por área / máquina / periodo. Muestra síntoma · componente · modo · acción.</p>
+    <p class="muted" style="font-size:13px;margin:0 0 8px">Filtrado por área / máquina / periodo. Muestra síntoma · componente · modo · acción.</p>
     <div id="eventList"></div>
   </div>
 </section>
@@ -455,7 +452,7 @@
     <div class="flex" style="flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
       <div>
         <div class="section-title" style="margin:0">Base de datos de máquinas</div>
-        <p class="muted" style="font-size:11px;margin:4px 0 0">Edita área, código y capacidad diaria (kg). Los cambios llegan a los demás equipos al sincronizar.</p>
+        <p class="muted" style="font-size:13px;margin:4px 0 0">Edita área, código y capacidad diaria (kg). Los cambios llegan a los demás equipos al sincronizar.</p>
       </div>
       <div class="actions" style="margin:0">
         <button class="btn primary" onclick="agregarMaquinaDB()">+ Añadir máquina</button>
@@ -482,7 +479,7 @@
   <div class="card">
     <div class="flex" style="flex-wrap:wrap;gap:10px;align-items:center">
       <div class="section-title" style="margin:0">Historial técnico consolidado</div>
-      <span class="muted" id="historyFilterLabel" style="font-size:12px"></span>
+      <span class="muted" id="historyFilterLabel" style="font-size:13px"></span>
       <input id="historyFilter" placeholder="Buscar máquina, falla, técnico..." oninput="historyGoTo(0)" style="max-width:260px;background:#ffffff;border:1px solid var(--line);color:var(--text);padding:8px;border-radius:8px">
       <select id="historyPageSize" onchange="historyGoTo(0)" style="background:var(--panel);border:1px solid var(--line);color:var(--text);padding:8px;border-radius:8px">
         <option value="30">30 / página</option>
@@ -497,9 +494,9 @@
       <button class="btn" onclick="historySelectFiltered(false)">Limpiar selección</button>
       <button class="btn red" onclick="historyDeleteSelected()">Eliminar seleccionados</button>
       <button class="btn" onclick="historyExportSelected()">Exportar selección CSV</button>
-      <span class="muted" id="historySelCount" style="font-size:12px">0 seleccionados</span>
+      <span class="muted" id="historySelCount" style="font-size:13px">0 seleccionados</span>
     </div>
-    <p class="muted" style="font-size:11px;margin:8px 0 0">Respeta el filtro de área, máquina y periodo. Puedes seleccionar muchos registros para borrar o exportar.</p>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">Respeta el filtro de área, máquina y periodo. Puedes seleccionar muchos registros para borrar o exportar.</p>
     <table class="mt"><thead><tr><th><input type="checkbox" id="historyCheckAll" onchange="historySelectPage(this.checked)" title="Página actual"></th><th>Fecha</th><th>Tipo</th><th>Máquina</th><th>Descripción</th><th>Técnico</th><th>Resultado</th><th></th></tr></thead><tbody id="historyTable"></tbody></table>
     <div class="flex mt" id="historyPager" style="flex-wrap:wrap;gap:8px;align-items:center"></div>
   </div>
@@ -510,7 +507,7 @@
   <div class="grid layout2">
     <div class="card">
       <div class="section-title">Importar reporte diario desde Excel</div>
-      <p class="muted" style="font-size:12px">
+      <p class="muted" style="font-size:13px">
         Copia directamente las filas de Excel y pégalas en el cuadro. Se aceptan columnas separadas por tabulaciones.
         No se realiza detección de duplicados: cada importación se agrega al historial.
       </p>
@@ -550,7 +547,7 @@ Ejemplo:
         <button class="btn" onclick="clearWeeklyImport()">Limpiar</button>
       </div>
       <div id="importProgressWrap">
-        <div class="muted" style="font-size:11px;margin-bottom:4px" id="importProgressLabel">Importando…</div>
+        <div class="muted" style="font-size:13px;margin-bottom:4px" id="importProgressLabel">Importando…</div>
         <div class="import-bar"><span id="importProgressBar"></span></div>
       </div>
     </div>
@@ -584,9 +581,9 @@ Ejemplo:
   <div class="grid layout2">
     <div class="card">
       <div class="section-title">Importar reporte mensual</div>
-      <p class="muted" style="font-size:12px">
+      <p class="muted" style="font-size:13px">
         Pega filas con esta estructura (separadas por tabulaciones o varios espacios):<br>
-        <code style="font-size:11px">Fecha en español · Tipo · Máquina · Descripción · Hora inicio · Hora fin · Duración</code><br>
+        <code style="font-size:13px">Fecha en español · Tipo · Máquina · Descripción · Hora inicio · Hora fin · Duración</code><br>
         Ejemplo: <em>1 de agosto de 2026 &nbsp; CORRECTIVO &nbsp; BK-5 &nbsp; … &nbsp; 06:30 p. m. &nbsp; 07:40 p. m. &nbsp; 01:10</em>
       </p>
 
@@ -623,7 +620,7 @@ Ejemplo:
         <button class="btn" onclick="clearMonthlyImport()">Limpiar</button>
       </div>
       <div id="monthlyProgressWrap" style="display:none;margin-top:10px">
-        <div class="muted" style="font-size:11px;margin-bottom:4px" id="monthlyProgressLabel">Importando…</div>
+        <div class="muted" style="font-size:13px;margin-bottom:4px" id="monthlyProgressLabel">Importando…</div>
         <div class="import-bar"><span id="monthlyProgressBar"></span></div>
       </div>
     </div>
@@ -656,7 +653,7 @@ Ejemplo:
   </div>
   <div class="card mt">
     <div class="section-title">Recomendación de stock según fallas (componentes)</div>
-    <p class="muted" style="font-size:11px">Basado en frecuencia de componentes detectados en eventos del filtro actual.</p>
+    <p class="muted" style="font-size:13px">Basado en frecuencia de componentes detectados en eventos del filtro actual.</p>
     <div id="partsRecoList"></div>
   </div>
 </section>
@@ -679,7 +676,7 @@ Ejemplo:
       </div>
       <button class="btn primary" onclick="openModal('person')">+ Agregar persona</button>
     </div>
-    <div class="muted mt" id="teamPeriodLabel" style="font-size:12px"></div>
+    <div class="muted mt" id="teamPeriodLabel" style="font-size:13px"></div>
   </div>
 
   <div class="grid layout2 mt">
@@ -692,14 +689,14 @@ Ejemplo:
     </div>
     <div class="card">
       <div class="section-title">Ranking del periodo</div>
-      <div class="muted" style="font-size:11px;margin-bottom:8px">Orden: trabajos · dificultad acumulada · tiempo</div>
+      <div class="muted" style="font-size:13px;margin-bottom:8px">Orden: trabajos · dificultad acumulada · tiempo</div>
       <div id="teamRanking"></div>
     </div>
   </div>
 
   <div class="card mt">
     <div class="section-title">Horas trabajadas por persona (periodo)</div>
-    <div class="muted" style="font-size:11px;margin-bottom:6px">Compara la carga real entre el personal — barras cortas o en cero señalan tiempo muerto o falta de asignación.</div>
+    <div class="muted" style="font-size:13px;margin-bottom:6px">Compara la carga real entre el personal — barras cortas o en cero señalan tiempo muerto o falta de asignación.</div>
     <div class="chartbox" style="height:320px"><canvas id="teamHoursChart"></canvas></div>
   </div>
 
@@ -731,13 +728,13 @@ Ejemplo:
   <div class="card mt">
     <div class="section-title">Rutina diaria del técnico</div>
     <div class="item-list">
-      <div class="item">☐ Revisar alarmas y paros de las líneas del área</div>
-      <div class="item">☐ Confirmar temperaturas de sellado y estabilidad de termopares</div>
-      <div class="item">☐ Revisar sensores/fotoceldas y encoder de tracción</div>
-      <div class="item">☐ Inspeccionar rodillos, bandas, cuchillas y puntos de lubricación</div>
-      <div class="item">☐ Verificar presión neumática, fugas y actuadores</div>
-      <div class="item">☐ Revisar gabinete: ventilación, fuentes, borneras y alarmas de variadores</div>
-      <div class="item">☐ Registrar apagones, E-stop y eventos anormales</div>
+      <div class="item">Revisar alarmas y paros de las líneas del área</div>
+      <div class="item">Confirmar temperaturas de sellado y estabilidad de termopares</div>
+      <div class="item">Revisar sensores/fotoceldas y encoder de tracción</div>
+      <div class="item">Inspeccionar rodillos, bandas, cuchillas y puntos de lubricación</div>
+      <div class="item">Verificar presión neumática, fugas y actuadores</div>
+      <div class="item">Revisar gabinete: ventilación, fuentes, borneras y alarmas de variadores</div>
+      <div class="item">Registrar apagones, E-stop y eventos anormales</div>
     </div>
   </div>
 </section>
@@ -758,7 +755,7 @@ Ejemplo:
         <div class="field"><label>Semana de descanso</label><select id="m_semana"><option value="1">1 — A descansa sábado / B descansa domingo</option><option value="2">2 — A descansa domingo / B descansa sábado</option></select></div>
       </div>
       <div class="actions mt"><button class="btn primary" onclick="generarSemanaComidas()">Generar semana</button></div>
-      <p class="muted" style="font-size:11px;margin-top:8px">No aplica a quien está en capacitación (siempre trabaja sábado, solo descansa domingo), ni a quien tiene turno de noche o ausencia marcada esta semana.</p>
+      <p class="muted" style="font-size:13px;margin-top:8px">No aplica a quien está en capacitación (siempre trabaja sábado, solo descansa domingo), ni a quien tiene turno de noche o ausencia marcada esta semana.</p>
     </div>
     <div class="card mt" id="mealBoardCard" style="display:none">
       <div class="section-title">Semana generada</div>
@@ -781,7 +778,7 @@ Ejemplo:
     </div>
     <div class="card mt">
       <div class="section-title">Lista de empleados</div>
-      <p class="muted" style="font-size:11px">Todo editable: grupo, turno noche, capacitación, ausencias de la semana, última fecha y veces asignado. "Activo" en No lo saca de la rotación sin borrar su historial.</p>
+      <p class="muted" style="font-size:13px">Todo editable: grupo, turno noche, capacitación, ausencias de la semana, última fecha y veces asignado. "Activo" en No lo saca de la rotación sin borrar su historial.</p>
       <div style="overflow:auto"><table><thead><tr><th>Nombre</th><th>Grupo</th><th>Noche</th><th>Capacit.</th><th>Ausencias sem.</th><th>Última fecha</th><th>Veces</th><th>Activo</th><th></th></tr></thead><tbody id="mealEmpTable"></tbody></table></div>
     </div>
   </div>
@@ -815,7 +812,7 @@ Ejemplo:
 <section id="informes" class="view">
   <div class="card">
     <div class="section-title">Generar informe descargable (PDF)</div>
-    <p class="muted" style="font-size:12px">Elige qué bloques incluir. El alcance usa el área/máquina/periodo de la barra de filtros superior.</p>
+    <p class="muted" style="font-size:13px">Elige qué bloques incluir. El alcance usa el área/máquina/periodo de la barra de filtros superior.</p>
     <div class="formgrid">
       <div class="field">
         <label>Máquina (opcional)</label>
@@ -832,14 +829,14 @@ Ejemplo:
       <label class="item" style="cursor:pointer;display:flex;gap:8px;align-items:center"><input type="checkbox" id="reportIncParts"> Ranking refacciones / componentes + gráfica</label>
     </div>
     <div class="actions mt"><button class="btn primary" onclick="descargarInforme()">⬇ Descargar informe PDF</button></div>
-    <div id="reportStatus" class="muted mt" style="font-size:12px"></div>
+    <div id="reportStatus" class="muted mt" style="font-size:13px"></div>
   </div>
 </section>
 
 <section id="negligencia" class="view">
   <div class="card">
     <div class="section-title">Registrar tiempo muerto por falta de compra de refacción</div>
-    <p class="muted" style="font-size:11px">Justifica y documenta cuando una máquina estuvo parada porque no se compró/repuso a tiempo una pieza necesaria — sirve como evidencia de decisión gerencial, no de falla técnica.</p>
+    <p class="muted" style="font-size:13px">Justifica y documenta cuando una máquina estuvo parada porque no se compró/repuso a tiempo una pieza necesaria — sirve como evidencia de decisión gerencial, no de falla técnica.</p>
     <div class="formgrid">
       <div class="field"><label>Fecha</label><input type="date" id="ng_fecha"></div>
       <div class="field"><label>Máquina</label><select id="ng_m"></select></div>
@@ -863,7 +860,7 @@ Ejemplo:
 <section id="backlog" class="view">
   <div class="card">
     <div class="section-title">Backlog de mantenimiento — SMRP 5.4.9 (Ready Backlog)</div>
-    <p class="muted" style="font-size:11px">Ready Work: horas de OTs listas para ejecutarse (repuesto en sitio, instructivo y permiso coordinados). Net Crew Capacity: horas/semana reales de la cuadrilla, descontando compromisos indirectos y reserva de emergencias. Ready Backlog Ratio = Ready Work ÷ Net Crew Capacity (semanas de trabajo listo acumulado; referencia sana: 2 a 4 semanas).</p>
+    <p class="muted" style="font-size:13px">Ready Work: horas de OTs listas para ejecutarse (repuesto en sitio, instructivo y permiso coordinados). Net Crew Capacity: horas/semana reales de la cuadrilla, descontando compromisos indirectos y reserva de emergencias. Ready Backlog Ratio = Ready Work ÷ Net Crew Capacity (semanas de trabajo listo acumulado; referencia sana: 2 a 4 semanas).</p>
     <div class="formgrid">
       <div class="field"><label>Personas en la cuadrilla</label><input type="number" id="cr_personas" min="0"></div>
       <div class="field"><label>Horas/semana por persona</label><input type="number" id="cr_horas" min="0"></div>
@@ -874,7 +871,7 @@ Ejemplo:
   </div>
   <div class="card mt">
     <div class="section-title">Marcar OTs abiertas como "listas" (Ready Work)</div>
-    <p class="muted" style="font-size:11px">Márcalas cuando ya tengan repuesto en sitio, instructivo y permiso coordinados.</p>
+    <p class="muted" style="font-size:13px">Márcalas cuando ya tengan repuesto en sitio, instructivo y permiso coordinados.</p>
     <div style="overflow:auto"><table><thead><tr><th>OT</th><th>Máquina</th><th>Falla</th><th>Horas est.</th><th>¿Lista?</th></tr></thead><tbody id="backlogOtTable"></tbody></table></div>
   </div>
   <div class="grid layout3 mt">
@@ -890,7 +887,7 @@ Ejemplo:
     <div class="flex" style="flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
       <div>
         <div class="section-title" style="margin:0">Tablero de compra (componentes × stock × paro)</div>
-        <p class="muted" style="font-size:11px;margin:4px 0 0">Prioriza compras según frecuencia de falla, horas de paro asociadas y stock en refacciones. Respeta el filtro de área/periodo.</p>
+        <p class="muted" style="font-size:13px;margin:4px 0 0">Prioriza compras según frecuencia de falla, horas de paro asociadas y stock en refacciones. Respeta el filtro de área/periodo.</p>
       </div>
       <button class="btn" onclick="renderTableroCompra()">Actualizar</button>
     </div>
@@ -937,14 +934,14 @@ Ejemplo:
       </div>
       <button class="btn" onclick="usarHorasRealesFin()">Usar horas reales del periodo</button>
     </div>
-    <p class="muted" style="font-size:11px;margin:10px 0 0">Compara el costo de comprar la refacción vs. el costo real de una falla (mano de obra de una persona + producción perdida + multas). Usa el periodo de la barra de arriba para estimar horas reales.</p>
-    <p id="finNota" class="muted" style="font-size:12px;margin:6px 0 0"></p>
+    <p class="muted" style="font-size:13px;margin:10px 0 0">Compara el costo de comprar la refacción vs. el costo real de una falla (mano de obra de una persona + producción perdida + multas). Usa el periodo de la barra de arriba para estimar horas reales.</p>
+    <p id="finNota" class="muted" style="font-size:13px;margin:6px 0 0"></p>
   </div>
 
   <div class="grid layout2 mt">
     <div class="card">
       <div class="section-title">El costo real de no tener la refacción <small class="tag">Cascada</small></div>
-      <div style="font-size:11px;color:var(--muted);margin-bottom:8px">
+      <div style="font-size:13px;color:var(--muted);margin-bottom:8px">
         <span class="badge b-save">Costo refacción</span> →
         <span class="badge b-warn">+ Horas hombre</span> →
         <span class="badge b-loss">+ Producción perdida</span> →
@@ -958,7 +955,7 @@ Ejemplo:
     </div>
     <div class="card">
       <div class="section-title">Preventivo vs. Correctivo <small class="tag">Barras apiladas</small></div>
-      <div style="font-size:11px;color:var(--muted);margin-bottom:8px">
+      <div style="font-size:13px;color:var(--muted);margin-bottom:8px">
         <span class="badge b-ok">Tener refacción en stock</span> vs
         <span class="badge b-bad">Máquina parada / falla</span>
       </div>
@@ -972,7 +969,7 @@ Ejemplo:
   <div class="grid layout2 mt">
     <div class="card">
       <div class="section-title">Dinero perdido en el tiempo <small class="tag">Área acumulada</small></div>
-      <div style="font-size:11px;color:var(--muted);margin-bottom:8px">
+      <div style="font-size:13px;color:var(--muted);margin-bottom:8px">
         El área roja representa dinero que se pierde mientras la máquina está parada.
       </div>
       <div class="chartbox-lg"><canvas id="areaChart"></canvas></div>
@@ -988,7 +985,7 @@ Ejemplo:
       </table>
       <div class="mt" style="background:var(--panel2);padding:10px;border-radius:8px">
         <div class="flex"><strong>COSTO TOTAL REAL</strong><strong style="color:var(--red);font-size:18px" id="finTotalDisplay">—</strong></div>
-        <div class="flex muted" style="font-size:11px"><span>vs. costo de refacción</span><span id="finComparacionDisplay">—</span></div>
+        <div class="flex muted" style="font-size:13px"><span>vs. costo de refacción</span><span id="finComparacionDisplay">—</span></div>
       </div>
       <div class="actions mt">
         <button class="btn green" onclick="exportarFinancieroPDF()">Exportar análisis a PDF</button>
@@ -1000,7 +997,7 @@ Ejemplo:
   <div class="card mt" style="border-left:6px solid var(--yellow)">
     <div class="flex">
       <div class="section-title" style="margin:0">Recomendación para la dirección</div>
-      <span class="badge b-warn" style="font-size:12px" id="finRecomendacionBadge">ANÁLISIS</span>
+      <span class="badge b-warn" style="font-size:13px" id="finRecomendacionBadge">ANÁLISIS</span>
     </div>
     <p id="finRecomendacionTexto" style="font-size:14px;line-height:1.6;margin:10px 0 0">
       El costo de la refacción es <strong style="color:var(--green)" id="finRecomendacionPct">—</strong> del costo total de una falla.

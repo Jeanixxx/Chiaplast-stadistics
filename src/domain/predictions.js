@@ -138,7 +138,7 @@ export function renderPrediccionesAvanzadas(){
           <strong>Alerta: ${esc(p.machine)} — ${esc(p.componente)}</strong>
           <span class="badge ${p.badgeCls}">${p.nivel.toUpperCase()} · ~${p.prob}%</span>
         </div>
-        <div class="muted" style="font-size:12px;margin-top:4px">
+        <div class="muted" style="font-size:13px;margin-top:4px">
           Último evento hace <strong>${p.diasDesde}</strong> días · intervalo medio <strong>${p.promedio}</strong> días
           (${p.n} eventos, confianza ${p.confianza})
           ${p.nivel==='alta'?' · Revisar / programar preventivo o stock de refacción.':p.diasRestantes>0?' · Ventana estimada ~'+p.diasRestantes+' días.':''}
@@ -172,7 +172,7 @@ export function renderPrediccionesAvanzadas(){
   if(wctx){
     state.charts.predWeek=new Chart(wctx,{
       type:'bar',
-      data:{labels:days,datasets:[{label:'Eventos',data:counts,backgroundColor:'#3b82f6'}]},
+      data:{labels:days,datasets:[{label:'Eventos',data:counts,backgroundColor:'#2b7cb8'}]},
       options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{stepSize:1}}}}
     });
   }
@@ -189,8 +189,8 @@ export function renderPrediccionesAvanzadas(){
     earlyEl.innerHTML=hits.length?hits.slice(0,15).map(h=>`
       <div class="item">
         <div class="flex"><strong>${esc(h.e.machine)}</strong><span class="badge b-warn">${esc(h.found.join(', '))}</span></div>
-        <div style="font-size:12px;margin:4px 0">${esc(h.e.desc)}</div>
-        <div class="muted" style="font-size:10px">${esc(h.e.date)} · ${esc(h.e.componente||'sin componente')}</div>
+        <div style="font-size:13px;margin:4px 0">${esc(h.e.desc)}</div>
+        <div class="muted" style="font-size:13px">${esc(h.e.date)} · ${esc(h.e.componente||'sin componente')}</div>
       </div>`).join(''):'<div class="empty">No se detectaron señales tempranas en el historial filtrado</div>';
   }
 }
@@ -198,7 +198,7 @@ export function renderPrediccionesAvanzadas(){
 export function renderPredictive(){
  document.getElementById('predictiveTable').innerHTML=state.db.predictive.filter(x=>!state.selectedMachine||x[1]===state.selectedMachine).map(x=>`<tr>${x.map((v,i)=>`<td>${i===6?badge(v):esc(v)}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="7" class="empty">Sin mediciones</td></tr>';
  const p=state.db.predictive.filter(x=>x[1]===(state.selectedMachine||MACHINES()[0]));
- document.getElementById('conditionCards').innerHTML=p.slice(0,3).map(x=>`<div class="card"><div class="muted" style="font-size:10px">${esc(x[2])}</div><div style="font-size:23px;font-weight:800;margin:5px 0">${esc(x[3])} ${esc(x[4])}</div>${badge(x[6])}<div class="muted mt" style="font-size:10px">Umbral: ${esc(x[5])}</div></div>`).join('')||'<div class="empty">Sin datos de condición</div>';
+ document.getElementById('conditionCards').innerHTML=p.slice(0,3).map(x=>`<div class="card"><div class="muted" style="font-size:13px">${esc(x[2])}</div><div style="font-size:23px;font-weight:800;margin:5px 0">${esc(x[3])} ${esc(x[4])}</div>${badge(x[6])}<div class="muted mt" style="font-size:13px">Umbral: ${esc(x[5])}</div></div>`).join('')||'<div class="empty">Sin datos de condición</div>';
  const listEl=document.getElementById('predNextFailList');
  if(listEl){
    const ids=state.selectedMachine?[state.selectedMachine]:MACHINES().slice(0,12);
@@ -208,7 +208,7 @@ export function renderPredictive(){
      const daysLeft=(parseLocalDate(pred.proxima)-new Date())/(1000*60*60*24);
      const urg=daysLeft<7?'b-bad':daysLeft<21?'b-warn':'b-ok';
      return `<div class="item"><div class="flex"><strong>${esc(id)}</strong><span class="badge ${urg}">próxima ~ ${esc(pred.proxima)}</span></div>
-       <div class="muted" style="font-size:11px;margin-top:4px">${pred.n} eventos · intervalo medio ${pred.promedio} días · última ${esc(pred.ultima)}</div></div>`;
+       <div class="muted" style="font-size:13px;margin-top:4px">${pred.n} eventos · intervalo medio ${pred.promedio} días · última ${esc(pred.ultima)}</div></div>`;
    }).filter(Boolean);
    listEl.innerHTML=rows.length?rows.join(''):'<div class="empty">Insuficientes eventos (≥3) para estimar próxima falla</div>';
  }

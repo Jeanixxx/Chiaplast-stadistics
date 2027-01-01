@@ -116,7 +116,7 @@ function status(message, kind = 'info') {
     else state = 'idle';
     orb.dataset.state = state; orb.title = message || 'Estado de sincronización';
     orb.setAttribute('aria-label', 'Estado de sincronización: ' + message);
-    const labels = {upload:['ENVIANDO DATOS','Subiendo cambios a la nube'],download:['RECIBIENDO DATOS','Actualizando desde la nube'],sync:['SINCRONIZANDO','Conectando con Supabase'],offline:['SIN CONEXIÓN','Cambios locales conservados'],error:['ATENCIÓN REQUERIDA','Revisa el detalle del estado'],ok:['SINCRONIZADO','Datos actualizados'],idle:['SISTEMA EN ESPERA','Listo para sincronizar']};
+    const labels = {upload:['Enviando','Subiendo cambios a la nube'],download:['Recibiendo','Actualizando desde la nube'],sync:['Sincronizando','Conectando con la nube'],offline:['Sin conexión','Se guarda en este equipo'],error:['Por atender','Toca para ver el detalle'],ok:['Sincronizado','Datos actualizados'],idle:['En espera','Listo para sincronizar']};
     const label = labels[state] || labels.idle;
     const title=document.getElementById('cpSyncTitle'), summary=document.getElementById('cpSyncSummary'), detail=document.getElementById('cpSyncDetailTitle');
     if(title) title.textContent=label[0]; if(summary) summary.textContent=label[1]; if(detail) detail.textContent=label[0];
@@ -140,10 +140,10 @@ async function signIn(event) {
     const email=document.getElementById('supabaseEmail').value.trim(), password=document.getElementById('supabasePassword').value;
     const button=document.getElementById('supabaseSignIn');
     if(!email || !password) return status('Escribe tu correo y contraseña.','error');
-    if(button){button.disabled=true;button.textContent='VALIDANDO CREDENCIALES…';}
+    if(button){button.disabled=true;button.textContent='Revisando…';}
     status('Validando credenciales…','sync');
     const {data,error}=await supabase.auth.signInWithPassword({email,password});
-    if(button){button.disabled=false;button.innerHTML='ACCEDER AL SISTEMA <span aria-hidden="true">↗</span>';}
+    if(button){button.disabled=false;button.textContent='Entrar';}
     if(error){status('No se pudo iniciar sesión. Verifica tus credenciales e inténtalo de nuevo.','error');console.warn('[Chiaplast Auth]',error.message);return;}
     showAuth(data.session); status('Sesión iniciada. Preparando sincronización…','sync');
     await startRealtime(); await syncAll();

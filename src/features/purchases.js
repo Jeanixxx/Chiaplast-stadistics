@@ -48,7 +48,7 @@ export function renderNegligencia(){
   if(state.charts.ngMaquina){try{state.charts.ngMaquina.destroy()}catch{}}
   const j=Object.entries(porJefe).sort((a,b)=>b[1]-a[1]);
   const m=Object.entries(porMaquina).sort((a,b)=>b[1]-a[1]);
-  state.charts.ngJefe=new Chart(document.getElementById('negligenciaJefeChart'),{type:'bar',data:{labels:j.length?j.map(x=>x[0]):['Sin datos'],datasets:[{label:'Horas perdidas',data:j.length?j.map(x=>x[1]):[0],backgroundColor:'#a855f7'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}});
-  state.charts.ngMaquina=new Chart(document.getElementById('negligenciaMaquinaChart'),{type:'bar',data:{labels:m.length?m.map(x=>x[0]):['Sin datos'],datasets:[{label:'Horas perdidas',data:m.length?m.map(x=>x[1]):[0],backgroundColor:'#ef4444'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}});
+  state.charts.ngJefe=new Chart(document.getElementById('negligenciaJefeChart'),{type:'bar',data:{labels:j.length?j.map(x=>x[0]):['Sin datos'],datasets:[{label:'Horas perdidas',data:j.length?j.map(x=>x[1]):[0],backgroundColor:'#7a8a93'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}});
+  state.charts.ngMaquina=new Chart(document.getElementById('negligenciaMaquinaChart'),{type:'bar',data:{labels:m.length?m.map(x=>x[0]):['Sin datos'],datasets:[{label:'Horas perdidas',data:m.length?m.map(x=>x[1]):[0],backgroundColor:'#c9303f'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}});
 }
 

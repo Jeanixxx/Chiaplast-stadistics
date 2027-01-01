@@ -143,7 +143,7 @@ export function previewMonthlyImport(){
         </tbody>
       </table>
     </div>
-    <div class="muted" style="font-size:11px;margin-top:10px">
+    <div class="muted" style="font-size:13px;margin-top:10px">
       <strong>Cómo se interpreta:</strong> OK = fecha, máquina, descripción y duración legibles.
       Incompleto = falta campo o duración no legible (puedes importar igual; las filas sin fecha no se agregan y se quedan en el cuadro).
       Los kg desperdiciados del periodo se estiman con <em>capacidad diaria de la máquina × (minutos de paro / 1440)</em> cuando no hay Dato1/Dato2 del reporte diario.

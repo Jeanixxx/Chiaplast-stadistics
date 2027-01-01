@@ -17,6 +17,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Fotos de antes y después con datos inventados. Solo sirven para revisar el aspecto.
+  fotos:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build && node tests/fotos.mjs despues
+      - name: Antes
+        run: |
+          git worktree add "$RUNNER_TEMP/antes" 48e6d69 && cp tests/fotos.mjs "$RUNNER_TEMP/antes/tests/" && ln -s "$PWD/node_modules" "$RUNNER_TEMP/antes/node_modules"
+          cd "$RUNNER_TEMP/antes" && npm run build && node tests/fotos.mjs antes
+
   web:
     runs-on: ubuntu-24.04 # Playwright 1.56 todavía no conoce ubuntu 26.04, que ahora es "latest"
     steps:

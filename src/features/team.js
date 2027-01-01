@@ -115,7 +115,7 @@ export function renderTeam(){
 
   const teamRankEl=document.getElementById('teamRanking');
   if(teamRankEl) teamRankEl.innerHTML=ranking.length?ranking.map((p,i)=>{
-    return `<div class="item" style="cursor:pointer" data-name="${encodeURIComponent(p.name)}" onclick="selectTeamPerson(decodeURIComponent(this.dataset.name))"><div class="flex"><span style="font-size:13px"><strong>${i+1}.</strong> ${esc(p.name)}</span><span class="badge ${p.count>0?'b-ok':'b-info'}">${p.count} trabajo${p.count===1?'':'s'}</span></div><div class="muted" style="font-size:11px;margin-top:4px">${p.hours.toFixed(1)} h · dificultad acum. ${p.diffSum} · media ${p.avgDiff?p.avgDiff.toFixed(1):'—'}</div><div class="progress mt"><span style="width:${Math.min(100,p.count*12)}%;background:var(--blue)"></span></div></div>`;
+    return `<div class="item" style="cursor:pointer" data-name="${encodeURIComponent(p.name)}" onclick="selectTeamPerson(decodeURIComponent(this.dataset.name))"><div class="flex"><span style="font-size:13px"><strong>${i+1}.</strong> ${esc(p.name)}</span><span class="badge ${p.count>0?'b-ok':'b-info'}">${p.count} trabajo${p.count===1?'':'s'}</span></div><div class="muted" style="font-size:13px;margin-top:4px">${p.hours.toFixed(1)} h · dificultad acum. ${p.diffSum} · media ${p.avgDiff?p.avgDiff.toFixed(1):'—'}</div><div class="progress mt"><span style="width:${Math.min(100,p.count*12)}%;background:var(--blue)"></span></div></div>`;
   }).join(''):'<div class="empty">Sin datos de personal</div>';
 
   const seen=new Set();
@@ -138,7 +138,7 @@ export function renderTeam(){
   const hctx=document.getElementById('teamHoursChart');
   if(hctx){
     const rk=ranking.slice().sort((a,b)=>a.hours-b.hours);
-    state.charts.teamHours=new Chart(hctx,{type:'bar',data:{labels:rk.length?rk.map(p=>p.name):['Sin personal'],datasets:[{label:'Horas',data:rk.length?rk.map(p=>+p.hours.toFixed(2)):[0],backgroundColor:rk.map(p=>p.hours<=0?'#ef4444':p.hours<3?'#f59e0b':'#22c55e')}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{beginAtZero:true,title:{display:true,text:'Horas en el periodo'}}}}});
+    state.charts.teamHours=new Chart(hctx,{type:'bar',data:{labels:rk.length?rk.map(p=>p.name):['Sin personal'],datasets:[{label:'Horas',data:rk.length?rk.map(p=>+p.hours.toFixed(2)):[0],backgroundColor:rk.map(p=>p.hours<=0?'#c9303f':p.hours<3?'#c98a12':'#4d8f26')}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{beginAtZero:true,title:{display:true,text:'Horas en el periodo'}}}}});
   }
 
   const sel=document.getElementById('teamPersonSelect');
@@ -183,15 +183,15 @@ export function renderPersonAnalysis(){
   ].map(x=>'<div class="card kpi"><div class="label">'+x[0]+'</div><div class="value" style="font-size:22px">'+x[1]+'</div><div class="sub">'+x[2]+'</div></div>').join('');
 
   if(list) list.innerHTML=jobs.length?jobs.map(j=>
-    '<div class="item"><div class="flex"><strong style="font-size:12px">'+esc(j.type)+' · '+esc(j.machine)+'</strong>'+badge(difficultyLabel(j.difficulty))+'</div><div style="font-size:12px;margin:4px 0">'+esc(j.desc)+'</div><div class="muted" style="font-size:10px">'+esc(j.date)+' · '+(j.minutes/60).toFixed(2)+' h · '+esc(j.result)+' · '+esc(j.source)+'</div></div>'
+    '<div class="item"><div class="flex"><strong style="font-size:13px">'+esc(j.type)+' · '+esc(j.machine)+'</strong>'+badge(difficultyLabel(j.difficulty))+'</div><div style="font-size:13px;margin:4px 0">'+esc(j.desc)+'</div><div class="muted" style="font-size:13px">'+esc(j.date)+' · '+(j.minutes/60).toFixed(2)+' h · '+esc(j.result)+' · '+esc(j.source)+'</div></div>'
   ).join(''):'<div class="empty">Sin trabajos de esta persona en el periodo</div>';
 
   if(diffBox){
     const max=Math.max(1,...Object.values(st.byDiff));
-    const colors=['','#22c55e','#3b82f6','#f59e0b','#ef4444'];
+    const colors=['','#4d8f26','#2b7cb8','#c98a12','#c9303f'];
     diffBox.innerHTML=[1,2,3,4].map(n=>{
       const c=st.byDiff[n]||0;
-      return '<div class="mt" style="font-size:11px"><div class="flex"><span>'+difficultyLabel(n)+'</span><strong>'+c+'</strong></div><div class="progress"><span style="width:'+(c/max*100)+'%;background:'+colors[n]+'"></span></div></div>';
+      return '<div class="mt" style="font-size:13px"><div class="flex"><span>'+difficultyLabel(n)+'</span><strong>'+c+'</strong></div><div class="progress"><span style="width:'+(c/max*100)+'%;background:'+colors[n]+'"></span></div></div>';
     }).join('');
   }
 
@@ -201,7 +201,7 @@ export function renderPersonAnalysis(){
     const labels=Object.keys(st.byType);
     state.charts.personType=new Chart(ctx,{
       type:'doughnut',
-      data:{labels:labels.length?labels:['Sin datos'],datasets:[{data:labels.length?Object.values(st.byType):[1],backgroundColor:['#3b82f6','#22c55e','#f59e0b','#a855f7','#ef4444','#06b6d4']}]},
+      data:{labels:labels.length?labels:['Sin datos'],datasets:[{data:labels.length?Object.values(st.byType):[1],backgroundColor:['#2b7cb8','#4d8f26','#c98a12','#7a8a93','#c9303f','#5aa6cf']}]},
       options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'}}}
     });
   }

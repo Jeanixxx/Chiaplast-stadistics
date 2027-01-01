@@ -49,7 +49,7 @@ function ventana(salir) {
   cuerpo.innerHTML = `<div class="success">La nube ya tiene todo lo de este equipo.</div>
     <div class="actions mt"><button class="btn primary" type="button" id="cierreSolo">Cerrar sesión</button><button class="btn" type="button" id="cierreCancelar">Cancelar</button></div>
     <div class="item mt"><button class="btn red" type="button" id="cierreBorrar">Cerrar sesión y borrar los datos de este equipo</button>
-      <div class="muted" style="font-size:11px;margin-top:6px">Para un equipo prestado o que va a usar otra persona. Solo se borra de este equipo: en la nube no cambia nada. Antes se descarga un respaldo, porque las fotos de las notas y las listas de preventivos del Dashboard no están en la nube.</div></div>`;
+      <div class="muted" style="font-size:13px;margin-top:6px">Para un equipo prestado o que va a usar otra persona. Solo se borra de este equipo: en la nube no cambia nada. Antes se descarga un respaldo, porque las fotos de las notas y las listas de preventivos del Dashboard no están en la nube.</div></div>`;
   document.querySelector('#modal .modal-box').onkeydown = null; // Enter no debe borrar ni cerrar sin querer
   modal.classList.add('open');
   const al = (id, hacer) => document.getElementById(id).addEventListener('click', () => { modal.classList.remove('open'); hacer(); });

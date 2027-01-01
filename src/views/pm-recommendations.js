@@ -22,7 +22,7 @@ export function renderPmRecommendations(){
     const kw=list.map(k=>({k,n:evsM.filter(x=>(x.desc||'').toLowerCase().includes(k.toLowerCase())).length})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n);
     const comp=kw.length?kw.slice(0,3).map(x=>x.k).join(', '):'sin componente identificado por palabra clave';
     return `<div class="item"><div class="flex"><strong>${esc(r.m)}</strong><span class="badge b-warn">${(r.minutes/60).toFixed(1)} h · ${r.events} eventos</span></div>
-      <div class="muted" style="font-size:11px;margin-top:4px">Componente(s) que más se repite(n): ${esc(comp)}. Sugerencia: agregar/adelantar un preventivo enfocado en ${esc(comp)} para esta máquina.</div>
+      <div class="muted" style="font-size:13px;margin-top:4px">Componente(s) que más se repite(n): ${esc(comp)}. Sugerencia: agregar/adelantar un preventivo enfocado en ${esc(comp)} para esta máquina.</div>
       <div class="actions mt"><button class="btn" onclick="crearPmRecomendado(${argJs(r.m)},${argJs(comp)})">+ Crear como recomendación</button></div>
     </div>`;
   }).join(''):'<div class="empty">Sin suficientes eventos en el periodo para generar recomendaciones</div>';

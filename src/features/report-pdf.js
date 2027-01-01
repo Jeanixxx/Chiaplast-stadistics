@@ -87,7 +87,7 @@ export async function descargarInforme(){
     const freq={};evs.forEach(x=>{const k=x.desc||x.type;freq[k]=(freq[k]||0)+1;});
     const top=Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,6);
     const cv=tempCanvas(900,420);
-    const ch=new Chart(cv,{type:'bar',data:{labels:days.length?days:['Sin datos'],datasets:[{label:'Horas paradas',data:days.length?days.map(d=>+byDay[d].toFixed(2)):[0],backgroundColor:'#ef4444'}]},options:{responsive:false,animation:false,scales:{y:{beginAtZero:true}}}});
+    const ch=new Chart(cv,{type:'bar',data:{labels:days.length?days:['Sin datos'],datasets:[{label:'Horas paradas',data:days.length?days.map(d=>+byDay[d].toFixed(2)):[0],backgroundColor:'#c9303f'}]},options:{responsive:false,animation:false,scales:{y:{beginAtZero:true}}}});
     await new Promise(r=>setTimeout(r,80));
     ensureSpace(280);
     doc.setFontSize(13);doc.text('Desempeño de máquinas',40,y);y+=8;
@@ -105,7 +105,7 @@ export async function descargarInforme(){
     ensureSpace(120);
     const ranking=TEAM().map(r=>{const jobs=collectPersonJobs(r[0],period,ref);const st=personStats(jobs);return Object.assign({name:r[0]},st);}).sort((a,b)=>b.hours-a.hours);
     const cv=tempCanvas(900,Math.max(300,ranking.length*32||300));
-    const ch=new Chart(cv,{type:'bar',data:{labels:ranking.length?ranking.map(p=>p.name):['Sin personal'],datasets:[{label:'Horas',data:ranking.length?ranking.map(p=>+p.hours.toFixed(2)):[0],backgroundColor:'#3b82f6'}]},options:{indexAxis:'y',responsive:false,animation:false,scales:{x:{beginAtZero:true}}}});
+    const ch=new Chart(cv,{type:'bar',data:{labels:ranking.length?ranking.map(p=>p.name):['Sin personal'],datasets:[{label:'Horas',data:ranking.length?ranking.map(p=>+p.hours.toFixed(2)):[0],backgroundColor:'#2b7cb8'}]},options:{indexAxis:'y',responsive:false,animation:false,scales:{x:{beginAtZero:true}}}});
     await new Promise(r=>setTimeout(r,80));
     ensureSpace(260);
     doc.setFontSize(13);doc.text('Desempeño de personal',40,y);y+=8;
@@ -153,7 +153,7 @@ export async function descargarInforme(){
     });
     const labels=Object.keys(byComp).sort((a,b)=>byComp[b]-byComp[a]).slice(0,10);
     const cv=tempCanvas(900,360);
-    const ch=new Chart(cv,{type:'bar',data:{labels:labels.length?labels:['Sin datos'],datasets:[{data:labels.length?labels.map(l=>byComp[l]):[0],backgroundColor:'#a855f7'}]},options:{responsive:false,animation:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}});
+    const ch=new Chart(cv,{type:'bar',data:{labels:labels.length?labels:['Sin datos'],datasets:[{data:labels.length?labels.map(l=>byComp[l]):[0],backgroundColor:'#7a8a93'}]},options:{responsive:false,animation:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}});
     await new Promise(r=>setTimeout(r,80));
     ensureSpace(260);
     doc.setFontSize(13);doc.text('Fallas y eventos (componentes)',40,y);y+=8;
@@ -167,7 +167,7 @@ export async function descargarInforme(){
     ensureSpace(120);
     const top=recomendarRefacciones();
     const cv=tempCanvas(900,320);
-    const ch=new Chart(cv,{type:'bar',data:{labels:top.length?top.map(t=>t.comp):['Sin datos'],datasets:[{label:'Frecuencia',data:top.length?top.map(t=>t.freq):[0],backgroundColor:'#f59e0b'}]},options:{responsive:false,animation:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}});
+    const ch=new Chart(cv,{type:'bar',data:{labels:top.length?top.map(t=>t.comp):['Sin datos'],datasets:[{label:'Frecuencia',data:top.length?top.map(t=>t.freq):[0],backgroundColor:'#c98a12'}]},options:{responsive:false,animation:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}});
     await new Promise(r=>setTimeout(r,80));
     ensureSpace(240);
     doc.setFontSize(13);doc.text('Ranking componentes / refacciones',40,y);y+=8;

@@ -39,19 +39,19 @@ function pintar() {
   const sugeridas = r ? r.dudas.filter(d => d.respuesta === null && d.sugerida) : [];
   const ocupado = trabajando ? ' disabled' : '';
   caja.innerHTML = `<div class="section-title">Limpiar duplicados</div>
-    <p class="muted" style="font-size:12px;margin:4px 0 8px">Junta en la nube las máquinas, personas y paros que quedaron repetidos. La tabla de hoy no se toca: lo limpio va a una tabla nueva.</p>
+    <p class="muted" style="font-size:13px;margin:4px 0 8px">Junta en la nube las máquinas, personas y paros que quedaron repetidos. La tabla de hoy no se toca: lo limpio va a una tabla nueva.</p>
     ${mensaje ? `<div class="${mensaje.mal ? 'notice' : 'success'}" role="status">${mensaje.texto.map(esc).join('<br>')}</div>` : ''}
     ${trabajando ? `<div class="notice" role="status">${esc(trabajando)}</div>` : ''}
     ${lista ? '<div class="success">Este equipo ya usa la tabla nueva. No hay nada que limpiar.</div>' : `
-    <div class="item"><strong>1. Ensayar</strong><div class="muted" style="font-size:12px;margin:4px 0">Lee toda la nube y dice cuántos registros hay y cuántos quedarían. No cambia nada.</div>
+    <div class="item"><strong>1. Ensayar</strong><div class="muted" style="font-size:13px;margin:4px 0">Lee toda la nube y dice cuántos registros hay y cuántos quedarían. No cambia nada.</div>
       <div class="actions"><button class="btn primary" type="button" onclick="ensayarLimpieza()"${ocupado}>${r ? 'Ensayar otra vez' : 'Ensayar'}</button>${r ? '<button class="btn" type="button" onclick="bajarEnsayo()">Bajar el reporte</button>' : ''}</div>
       ${r ? tabla(['Registros', 'Hay', 'Quedan'], [...r.conteo.map(c => [nombreDe(c.coleccion), miles(c.antes), miles(c.despues)])]) + tabla(['Horas de paro', 'Hay', 'Quedan', 'De paros repetidos'], r.horas.map(m => [m.mes, horas(m.antes), horas(m.despues), horas(m.juntadas)]))
-        + (r.avisos.length ? `<div class="muted" style="font-size:12px;margin-top:8px">${r.avisos.slice(0, 15).map(esc).join('<br>')}${r.avisos.length > 15 ? '<br>… y ' + (r.avisos.length - 15) + ' más en el reporte' : ''}</div>` : '') : ''}</div>
-    ${r ? `<div class="item mt"><strong>2. Revisar dudosos</strong><div class="muted" style="font-size:12px;margin:4px 0">${r.dudas.length ? 'Faltan ' + r.faltan + ' de ' + r.dudas.length + '. Lo que no se decide no se junta ni se pasa.' : 'No hay dudosos.'}</div>
+        + (r.avisos.length ? `<div class="muted" style="font-size:13px;margin-top:8px">${r.avisos.slice(0, 15).map(esc).join('<br>')}${r.avisos.length > 15 ? '<br>… y ' + (r.avisos.length - 15) + ' más en el reporte' : ''}</div>` : '') : ''}</div>
+    ${r ? `<div class="item mt"><strong>2. Revisar dudosos</strong><div class="muted" style="font-size:13px;margin:4px 0">${r.dudas.length ? 'Faltan ' + r.faltan + ' de ' + r.dudas.length + '. Lo que no se decide no se junta ni se pasa.' : 'No hay dudosos.'}</div>
       ${r.dudas.length ? `<div class="actions">${sugeridas.length ? `<button class="btn" type="button" onclick="aceptarSugeridas()">Juntar los ${sugeridas.length} que son iguales en todo, con hora</button>` : ''}<button class="btn" type="button" onclick="verTodosDudosos()">${todos ? 'Ver solo los que faltan' : 'Ver todos'}</button></div>` : ''}
-      ${ver.map(d => { const i = r.dudas.indexOf(d); return `<div class="item mt"><div><strong>${esc(d.titulo)}</strong></div>${d.detalle.map(t => `<div style="font-size:12px">${esc(t)}</div>`).join('')}<div class="actions mt">${d.opciones.map(([v, t], j) => `<button class="btn${d.respuesta === v ? ' primary' : ''}" type="button" aria-pressed="${d.respuesta === v}" onclick="responderDudoso(${i},${j})">${esc(t)}</button>`).join('')}</div></div>`; }).join('')}
-      ${r.faltan > ver.length && !todos ? `<div class="muted mt" style="font-size:12px">Se enseñan ${ver.length} a la vez.</div>` : ''}</div>
-    <div class="item mt"><strong>3. Pasar a la tabla nueva</strong><div class="muted" style="font-size:12px;margin:4px 0">Solo si la tabla nueva ya existe y está vacía. Antes de darla por lista se comprueba que llegaron todos los registros y las mismas horas por mes. Hazlo cuando ningún equipo tenga cambios por subir.</div>
+      ${ver.map(d => { const i = r.dudas.indexOf(d); return `<div class="item mt"><div><strong>${esc(d.titulo)}</strong></div>${d.detalle.map(t => `<div style="font-size:13px">${esc(t)}</div>`).join('')}<div class="actions mt">${d.opciones.map(([v, t], j) => `<button class="btn${d.respuesta === v ? ' primary' : ''}" type="button" aria-pressed="${d.respuesta === v}" onclick="responderDudoso(${i},${j})">${esc(t)}</button>`).join('')}</div></div>`; }).join('')}
+      ${r.faltan > ver.length && !todos ? `<div class="muted mt" style="font-size:13px">Se enseñan ${ver.length} a la vez.</div>` : ''}</div>
+    <div class="item mt"><strong>3. Pasar a la tabla nueva</strong><div class="muted" style="font-size:13px;margin:4px 0">Solo si la tabla nueva ya existe y está vacía. Antes de darla por lista se comprueba que llegaron todos los registros y las mismas horas por mes. Hazlo cuando ningún equipo tenga cambios por subir.</div>
       <div class="actions"><button class="btn" type="button" onclick="pasarLimpieza()"${ocupado || (r.faltan ? ' disabled' : '')}>Pasar a la tabla nueva</button></div></div>` : ''}`}`;
 }
 

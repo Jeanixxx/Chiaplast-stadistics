@@ -35,7 +35,7 @@ export function renderMachineTiles(){
       <span class="machine-metric">${events.length} eventos · ${(minutes/60).toFixed(1)} h de paro</span>
       <span class="machine-metric">Real ${Math.round(production.actual).toLocaleString('es-MX')} / ${Math.round(production.target).toLocaleString('es-MX')} kg</span>
       <span class="machine-metric">Desperdicio ${Math.round(production.waste).toLocaleString('es-MX')} kg · Objetivo diario ${target===null?'sin dato':target.toLocaleString('es-MX')+' kg'}</span>
-      <span class="machine-progress"><span class="flex" style="font-size:10px"><span>Tiempo de paro</span><strong>${stopPct.toFixed(1)}%</strong></span>
+      <span class="machine-progress"><span class="flex" style="font-size:13px"><span>Tiempo de paro</span><strong>${stopPct.toFixed(1)}%</strong></span>
         <span class="progress"><span style="width:${stopPct}%;background:${stopPct>15?'var(--red)':stopPct>5?'var(--yellow)':'var(--green)'}"></span></span>
       </span>
     </button>`;
@@ -114,10 +114,10 @@ export function renderEvents(){
  document.getElementById('eventList').innerHTML=list.map(x=>{
    const conf=Number(x.confianza)||0;
    const niveles=[
-     x.sintoma && x.sintoma!=='No especificado'?'🔴 '+x.sintoma:'',
-     x.componente && x.componente!=='No especificado'?'🔧 '+x.componente:'',
-     x.modo_falla && x.modo_falla!=='No especificado'?'⚠️ '+x.modo_falla:'',
-     x.accion && x.accion!=='No especificado'?'✅ '+x.accion:''
+     x.sintoma && x.sintoma!=='No especificado'?'Síntoma: '+x.sintoma:'',
+     x.componente && x.componente!=='No especificado'?'Componente: '+x.componente:'',
+     x.modo_falla && x.modo_falla!=='No especificado'?'Modo de falla: '+x.modo_falla:'',
+     x.accion && x.accion!=='No especificado'?'Acción: '+x.accion:''
    ].filter(Boolean).join(' · ');
    const catBadge=x.clasificacion && x.clasificacion!=='No clasificada'
      ? `<span class="badge ${conf>80?'b-ok':conf>50?'b-warn':'b-info'}" title="Principal ${conf}%">${esc(x.clasificacion)} · ${conf}%</span>`
@@ -125,9 +125,9 @@ export function renderEvents(){
    const keys=(x.palabras_clave||[]).slice(0,6).join(', ');
    return `<div class="item">
      <div class="flex"><strong>${esc(x.machine)} • ${esc(x.type)}</strong><span style="display:flex;gap:6px;flex-wrap:wrap">${catBadge}${badge(x.severity)}</span></div>
-     <div style="font-size:11px;margin:4px 0;color:var(--muted)">${esc(niveles||'Sin desglose semántico')}</div>
-     <div style="font-size:12px;margin:4px 0">${esc(x.desc)}</div>
-     <div class="muted" style="font-size:10px">${esc(x.date)} • Paro: ${Number(x.minutes)||0} min${textoKg(x)?' • '+textoKg(x):''}${keys?' · 🔑 '+esc(keys):''}</div>
+     <div style="font-size:13px;margin:4px 0;color:var(--muted)">${esc(niveles||'Sin desglose semántico')}</div>
+     <div style="font-size:13px;margin:4px 0">${esc(x.desc)}</div>
+     <div class="muted" style="font-size:13px">${esc(x.date)} • Paro: ${Number(x.minutes)||0} min${textoKg(x)?' • '+textoKg(x):''}${keys?' · 🔑 '+esc(keys):''}</div>
    </div>`;
  }).join('')||'<div class="empty">Sin eventos en el filtro actual (área / máquina / periodo)</div>';
 
@@ -145,7 +145,7 @@ export function renderEvents(){
    const el=document.getElementById(elId);
    if(!el) return;
    el.innerHTML=arr.length?arr.slice(0,6).map(([k,v],i)=>
-     `<div class="item"><div class="flex"><span style="font-size:12px"><strong>${i+1}.</strong> ${esc(k)}</span><span class="badge b-warn">${v}×</span></div></div>`
+     `<div class="item"><div class="flex"><span style="font-size:13px"><strong>${i+1}.</strong> ${esc(k)}</span><span class="badge b-warn">${v}×</span></div></div>`
    ).join(''):'<div class="empty">Sin datos</div>';
  };
  renderTopList(countField('sintoma'),'topSintomas');
@@ -174,14 +174,14 @@ export function renderEvents(){
  if(catCtx){
    state.charts.categorias=new Chart(catCtx,{
      type:'bar',
-     data:{labels:labels.slice(0,12),datasets:[{label:'Frecuencia',data:data.slice(0,12),backgroundColor:['#3b82f6','#22c55e','#f59e0b','#ef4444','#a855f7','#06b6d4','#f97316','#8b5cf6','#64748b']}]},
+     data:{labels:labels.slice(0,12),datasets:[{label:'Frecuencia',data:data.slice(0,12),backgroundColor:['#2b7cb8','#4d8f26','#c98a12','#c9303f','#7a8a93','#5aa6cf','#b8651b','#8b5cf6','#7a8a93']}]},
      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{stepSize:1}}}}
    });
  }
  const topEl=document.getElementById('topFallasCats');
  if(topEl){
    topEl.innerHTML=labels.length?labels.slice(0,8).map((cat,i)=>
-     `<div class="item"><div class="flex"><span style="font-size:12px"><strong>${i+1}.</strong> ${esc(cat)}</span><span class="badge b-warn">${conteo[cat]}×</span></div></div>`
+     `<div class="item"><div class="flex"><span style="font-size:13px"><strong>${i+1}.</strong> ${esc(cat)}</span><span class="badge b-warn">${conteo[cat]}×</span></div></div>`
    ).join(''):'<div class="empty">Sin categorías detectadas en el filtro</div>';
  }
  renderKeywordChart(list);
@@ -205,13 +205,13 @@ function renderKeywordChart(scopedEvents){
  if(state.charts.keyword){try{state.charts.keyword.destroy()}catch{}}
  const cv=document.getElementById('keywordChart');
  if(cv){
-   state.charts.keyword=new Chart(cv,{type:'bar',data:{labels:counts.map(c=>c.k),datasets:[{label:'Menciones en fallas',data:counts.map(c=>c.matches.length),backgroundColor:'#f59e0b'}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{beginAtZero:true}}}});
+   state.charts.keyword=new Chart(cv,{type:'bar',data:{labels:counts.map(c=>c.k),datasets:[{label:'Menciones en fallas',data:counts.map(c=>c.matches.length),backgroundColor:'#c98a12'}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{beginAtZero:true}}}});
  }
  document.getElementById('keywordDetail').innerHTML=counts.filter(c=>c.matches.length>0).map(c=>{
    const porMaquina={};
    c.matches.forEach(x=>{porMaquina[x.machine]=(porMaquina[x.machine]||0)+1;});
    const top=Object.entries(porMaquina).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([m,n])=>`${m} (${n})`).join(', ');
-   return `<div class="item"><div class="flex"><strong>${esc(c.k)}</strong><span class="badge b-warn">${c.matches.length}×</span></div><div class="muted" style="font-size:11px">Máquinas: ${esc(top)}</div></div>`;
+   return `<div class="item"><div class="flex"><strong>${esc(c.k)}</strong><span class="badge b-warn">${c.matches.length}×</span></div><div class="muted" style="font-size:13px">Máquinas: ${esc(top)}</div></div>`;
  }).join('')||'<div class="empty">Sin coincidencias en el filtro actual. Cambia área/periodo o registra más fallas.</div>';
 }
 
@@ -232,7 +232,7 @@ export function renderMachineDB(){
   if(!tb) return;
   tb.innerHTML=rows.map(({r,i})=>`<tr>
     <td><input value="${esc(nombreArea(r.area))}" style="width:120px" onchange="updateMaquinaDB(${i},'area',this.value)"></td>
-    <td><input value="${esc(r.code)}" style="width:140px" onchange="updateMaquinaDB(${i},'code',this.value)">${r.porConfirmar?` <span class="badge b-warn" title="${esc(r.porConfirmar)}">Por confirmar</span><div class="muted" style="font-size:11px">${esc(r.porConfirmar)}${r.fuera?'. No cuenta en el total de máquinas':''}</div>`:''}</td>
+    <td><input value="${esc(r.code)}" style="width:140px" onchange="updateMaquinaDB(${i},'code',this.value)">${r.porConfirmar?` <span class="badge b-warn" title="${esc(r.porConfirmar)}">Por confirmar</span><div class="muted" style="font-size:13px">${esc(r.porConfirmar)}${r.fuera?'. No cuenta en el total de máquinas':''}</div>`:''}</td>
     <td><input type="number" value="${kgDe(r.dailyKg)??''}" placeholder="sin dato" style="width:110px" onchange="updateMaquinaDB(${i},'dailyKg',this.value)"></td>
     <td><button class="btn red" onclick="eliminarMaquinaDB(${i})">✕</button></td>
   </tr>`).join('')||'<tr><td colspan="4" class="empty">Sin máquinas en el catálogo</td></tr>';

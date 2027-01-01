@@ -85,8 +85,8 @@ export function renderMealBoard(){
  if(!state.db.meal.semanaActual||!state.db.meal.semanaActual.length){card.style.display='none';return}
  card.style.display='block';
  board.innerHTML=state.db.meal.semanaActual.map(d=>`<div class="machine-tile"><strong>${esc(d.dia)}</strong><small>${esc(mToDisplay(d.fecha))}</small>
-  <div class="mt" style="font-size:12px"><span class="muted">AM:</span> ${esc(d.manana)}</div>
-  <div style="font-size:12px"><span class="muted">PM:</span> ${esc(d.tarde)}</div></div>`).join('');
+  <div class="mt" style="font-size:13px"><span class="muted">AM:</span> ${esc(d.manana)}</div>
+  <div style="font-size:13px"><span class="muted">PM:</span> ${esc(d.tarde)}</div></div>`).join('');
 }
 
 export function archivarSemanaComidas(){

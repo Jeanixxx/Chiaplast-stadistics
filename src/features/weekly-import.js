@@ -172,7 +172,7 @@ export function previewWeeklyImport(){
         </tbody>
       </table>
     </div>
-    <div class="muted" style="font-size:11px;margin-top:10px">
+    <div class="muted" style="font-size:13px;margin-top:10px">
       <strong>Cómo se interpreta:</strong> OK = máquina, descripción y duración legible presentes.
       Incompleto = falta algún campo o la duración no se pudo leer (aún así puedes importar).
       Sin alta = ${SIN_ALTA}: el paro se guarda, pero se cuenta aparte como «Fuera de lista».

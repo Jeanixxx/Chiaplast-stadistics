@@ -20,7 +20,7 @@ export function fillAreaSelectUI(){
   const sel=document.getElementById('areaSelect');
   if(!sel) return;
   const cur=isAllAreas()?'__ALL__':state.currentArea;
-  sel.innerHTML='<option value="__ALL__">★ Toda la planta</option>'+
+  sel.innerHTML='<option value="__ALL__">Toda la planta</option>'+
     state.AREA_ORDER.map(a=>`<option value="${esc(a)}">${esc(nombreArea(a))}</option>`).join('');
   sel.value=cur;
 }

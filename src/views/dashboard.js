@@ -197,7 +197,7 @@ export function updateDashPeriodLabel(){
   const areaTxt=isAllAreas()?'Toda la planta':nombreArea(state.currentArea);
   const machTxt=state.selectedMachine||'Todas las máquinas';
   const ctx=document.getElementById('dashContextLabel');
-  if(ctx) ctx.innerHTML=`<span class="ctx-pill ${pillClass}">📅 ${pillLabel}</span> <strong>${esc(areaTxt)}</strong> · ${esc(machTxt)} · ${esc(txt)}`+(state.dashRefDate===iso(new Date())?'':` <span class="ctx-pill ctx-month">No es hoy · hoy es ${iso(new Date())}</span>`);
+  if(ctx) ctx.innerHTML=`<span class="ctx-pill ${pillClass}">${pillLabel}</span> <strong>${esc(areaTxt)}</strong> · ${esc(machTxt)} · ${esc(txt)}`+(state.dashRefDate===iso(new Date())?'':` <span class="ctx-pill ctx-month">No es hoy · hoy es ${iso(new Date())}</span>`);
   const btn=document.getElementById('btnClearMachine');
   if(btn) btn.style.display=state.selectedMachine?'inline-block':'none';
   saveUiState();

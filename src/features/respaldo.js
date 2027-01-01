@@ -195,7 +195,7 @@ function ventanaJuntar(respaldo, j, avisos) {
     <div style="overflow:auto"><table><thead><tr><th>En este equipo</th><th>Nuevos</th><th>Cambian</th><th>Se quedan igual</th></tr></thead><tbody id="importarTabla">${filas.map(k => `<tr data-clave="${esc(k)}"><td>${esc(ETIQUETAS[k])}</td><td>${num(j.resumen[k].nuevos)}</td><td>${num(j.resumen[k].cambian)}</td><td>${j.resumen[k].quedan}</td></tr>`).join('')}</tbody></table></div>
     <div class="actions mt"><button class="btn primary" type="button" id="importarJuntar"${nada ? ' disabled' : ''}>Juntar</button><button class="btn" type="button" id="importarCancelar">Cancelar</button></div>
     <div class="item mt"><button class="btn" type="button" id="importarIgual">Dejar este equipo igual que el archivo</button>
-      <div class="muted" style="font-size:11px;margin-top:6px">Para un equipo nuevo o recién instalado. Aquí solo queda lo del archivo: lo que este equipo tenga de más se quita de él.</div></div>`;
+      <div class="muted" style="font-size:13px;margin-top:6px">Para un equipo nuevo o recién instalado. Aquí solo queda lo del archivo: lo que este equipo tenga de más se quita de él.</div></div>`;
   document.querySelector('#modal .modal-box').onkeydown = null; // Enter sobre «Cancelar» no debe juntar
   modal.classList.add('open');
   return new Promise(resolve => {

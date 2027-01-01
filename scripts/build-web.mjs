@@ -35,7 +35,10 @@ for (const file of ['index.html', 'manifest.webmanifest']) {
   await copyFile(join(root, file), join(dist, file));
 }
 await copyFile(join(root, 'src/styles/styles.css'), join(dist, 'styles.css'));
-await copyFile(join(root, 'icons/chiaplast.svg'), join(dist, 'icons/chiaplast.svg'));
+await copyFile(join(root, 'src/styles/uniforme.css'), join(dist, 'uniforme.css'));
+await mkdir(join(dist, 'fuentes'), { recursive: true });
+for (const fuente of await readdir(join(root, 'src/styles/fuentes'))) await copyFile(join(root, 'src/styles/fuentes', fuente), join(dist, 'fuentes', fuente));
+for (const icono of ['chiaplast.svg', 'logo-chiaplast.png']) await copyFile(join(root, 'icons', icono), join(dist, 'icons', icono));
 
 // 3) Service worker: lista de precarga = archivos reales de dist; versión = hash del contenido.
 async function listFiles(dir) {

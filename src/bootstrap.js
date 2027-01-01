@@ -87,7 +87,7 @@ fillFinMachineSelect();
 
 const darkBtn=document.getElementById('darkModeBtn');
 
-if(darkBtn) darkBtn.textContent=document.documentElement.classList.contains('dark')?'☀️ Modo claro':'🌙 Modo oscuro';
+if(darkBtn) darkBtn.textContent=document.documentElement.classList.contains('dark')?'Modo claro':'Modo oscuro';
 
 const versionEl=document.getElementById('appVersion');
 

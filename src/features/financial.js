@@ -61,7 +61,7 @@ export function usarHorasRealesFin(showToast){
   if(el){
     el.value=hours>0?hours:'';
     el.style.transition='background-color .5s';
-    el.style.backgroundColor='#dcfce7';
+    el.style.backgroundColor='#e6f1dc';
     setTimeout(()=>{ el.style.backgroundColor=''; },1500);
   }
   state.finHoras.nota=hours>0?`Horas de paro: ${hours} h de ${evs.length} evento(s) de ${machine} en el periodo.`
@@ -161,14 +161,14 @@ function renderWaterfall(costoRef, costoHH, costoProd, multas, total){
   if(total<=0 && costoRef<=0 && costoHH<=0 && costoProd<=0 && multas<=0){
     state.finCharts.waterfall=new Chart(ctx,{
       type:'bar',
-      data:{labels:['Sin datos'],datasets:[{data:[0],backgroundColor:'#94a3b8'}]},
+      data:{labels:['Sin datos'],datasets:[{data:[0],backgroundColor:'#a5b1b7'}]},
       options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},title:{display:true,text:'Configura los costos para ver el análisis'}}}
     });
     return;
   }
   const labels=['Refacción','Horas hombre','Prod. perdida','Multas','TOTAL'];
   const increments=[costoRef,costoHH,costoProd,multas,total];
-  const colors=['#22c55e','#f59e0b','#f97316','#ef4444','#dc2626'];
+  const colors=['#4d8f26','#c98a12','#b8651b','#c9303f','#c9303f'];
   let run=0;
   const base=[], rise=[];
   for(let i=0;i<4;i++){
@@ -213,10 +213,10 @@ function renderStackedBar(costoRef, costoHH, costoProd, multas, total){
     data:{
       labels:['Escenario falla\n(sin stock)','Escenario óptimo\n(refacción en stock)'],
       datasets:[
-        {label:'Refacción',data:[costoRef,costoRef],backgroundColor:'#22c55e',borderRadius:4},
-        {label:'Horas hombre',data:[costoHH,0],backgroundColor:'#f59e0b',borderRadius:4},
-        {label:'Prod. perdida',data:[costoProd,0],backgroundColor:'#f97316',borderRadius:4},
-        {label:'Multas',data:[multas,0],backgroundColor:'#ef4444',borderRadius:4}
+        {label:'Refacción',data:[costoRef,costoRef],backgroundColor:'#4d8f26',borderRadius:4},
+        {label:'Horas hombre',data:[costoHH,0],backgroundColor:'#c98a12',borderRadius:4},
+        {label:'Prod. perdida',data:[costoProd,0],backgroundColor:'#b8651b',borderRadius:4},
+        {label:'Multas',data:[multas,0],backgroundColor:'#c9303f',borderRadius:4}
       ]
     },
     options:{
@@ -251,8 +251,8 @@ function renderAreaChart(perdidaHora, horas){
         label:'Pérdida acumulada (MXN)',
         data,
         fill:true,
-        backgroundColor:'rgba(239,68,68,0.28)',
-        borderColor:'#dc2626',
+        backgroundColor:'rgba(201,48,63,0.28)',
+        borderColor:'#c9303f',
         borderWidth:3,
         tension:0.25,
         pointRadius:2
