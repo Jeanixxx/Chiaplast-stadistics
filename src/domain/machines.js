@@ -70,6 +70,7 @@ export function syncMachines(opts){
   try{ services.fillFinMachineSelect(); }catch{}
   try{ services.fillFichaMachineSelect(); }catch{}
   try{ services.fillNegligenciaMachineSelect(); }catch{}
+  try{ services.fillToolMachineSelects(); }catch{}
   const af=document.getElementById('mdbAreaFilter');
   if(af){
     const cur=af.value;

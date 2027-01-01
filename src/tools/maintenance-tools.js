@@ -49,7 +49,7 @@ var uid=function(){return window.crypto&&crypto.randomUUID?crypto.randomUUID():'
 
 var machines=function(){return typeof state.LIVE_MACHINE_DB!=='undefined'?state.LIVE_MACHINE_DB:[];};
 
-var machineOptions=function(){return machines().map(function(m){return '<option value="'+escT(m.code)+'">'+escT(nombreArea(m.area))+' · '+escT(m.code)+'</option>';}).join('');};
+var machineOptions=function(){return machines().map(function(m){return '<option value="'+escT(m.code)+'" data-id="'+escT(m.id)+'">'+escT(nombreArea(m.area))+' · '+escT(m.code)+'</option>';}).join('');};
 
 var areas=function(){return Array.from(new Set(machines().map(function(m){return m.area;})));};
 
@@ -82,12 +82,30 @@ function installUI(){
  main.appendChild(w);
  }
  Object.assign(VIEW_CONFIG,{mtKanban:{title:'Kanban',render:renderKanban},mtReminders:{title:'Recordatorios',render:renderReminders},mtNotes:{title:'Bitácora',render:renderNotes},mtDaily:{title:'Chequeo diario',render:renderDaily},mtPreventive:{title:'Preventivo',render:renderPreventive},mtCalendar:{title:'Tablero mensual',render:renderCalendar}});
- mtUpdatePmChecklist();
+ opcionesPuestas=machineOptions();mtUpdatePmChecklist();
 }
+
+/** Valor de la lista cuando la máquina elegida se quitó: dice cuál era y no deja guardar hasta elegir otra. */
+var FUERA='__fuera__',opcionesPuestas='';
+
+var fueraDeLista=function(id){var s=$(id);if(s.value!==FUERA)return false;toastT(s.selectedOptions[0].textContent);return true;};
+
+/** La lista de máquinas cambió (aquí o en otro equipo). Se conserva lo elegido, también si cambió de nombre, y lo marcado en Preventivo. */
+services.fillToolMachineSelects=function(){
+ var nuevas=machineOptions();if(nuevas===opcionesPuestas||!$('mtKanban'))return;opcionesPuestas=nuevas;
+ ['mtTaskMachine','mtReminderMachine','mtNoteMachine','mtDailyMachine','mtPmMachine'].forEach(function(id){
+  var s=$(id),o=s.selectedOptions[0],suya=o&&o.dataset.id,m=suya&&machines().find(function(x){return x.id===suya;}),general=s.querySelector('option[value=""]');
+  if(suya&&!m&&o.value!==FUERA){o=document.createElement('option');o.textContent=s.value+' ya no está en la lista: elige otra';o.value=FUERA;o.dataset.id=suya;}
+  s.innerHTML=(general?general.outerHTML:'')+nuevas;if(suya&&!m)s.prepend(o);
+  if(suya)s.value=m?m.code:FUERA;
+ });
+ var a=$('mtNoteArea'),area=a.value;a.innerHTML=areaOptions();if(area&&areas().indexOf(area)<0)a.add(new Option(nombreArea(area),area));if(area)a.value=area;
+ if($('mtPmMachine').value!==FUERA)mtUpdatePmChecklist(true);
+};
 
 function renderKanban(){var h=$('mtKanbanBoard');if(!h)return;var states=[['todo','Por hacer'],['doing','En proceso'],['done','Terminado']];h.innerHTML=states.map(function(s){var rows=state.db.kanban.filter(function(t){return (t.status||'todo')===s[0];});return '<div class="card"><div class="section-title">'+s[1]+' <span class="badge">'+rows.length+'</span></div>'+(rows.length?rows.map(function(t){return '<div class="item mt"><strong>'+escT(t.title)+'</strong>'+origenDe('kanban',t)+'<p class="muted">'+escT(verEtiqueta(t.machineLabel)||'General')+(t.due?' · '+escT(t.due):'')+(t.owner?' · '+escT(t.owner):'')+'</p><p>'+escT(t.details||'')+'</p>'+llegadaDe('kanban',t)+'<div class="actions">'+(s[0]!=='todo'?'<button class="btn" onclick="mtMoveTask('+argJs(t.id)+',\'todo\')">Por hacer</button>':'')+(s[0]!=='doing'?'<button class="btn" onclick="mtMoveTask('+argJs(t.id)+',\'doing\')">En proceso</button>':'')+(s[0]!=='done'?'<button class="btn" onclick="mtMoveTask('+argJs(t.id)+',\'done\')">Terminar</button>':'')+'<button class="btn" onclick="mtDeleteTask('+argJs(t.id)+')">Eliminar</button></div></div>';}).join(''):'<div class="empty">Sin tareas</div>')+'</div>';}).join('');pintarLlegadas();}
 
-export function mtAddTask(){var title=$('mtTaskTitle').value.trim();if(!title)return toastT('Escribe la tarea.');var code=$('mtTaskMachine').value,m=machines().find(function(x){return x.code===code;});state.db.kanban.unshift({id:uid(),title:title,machine:code,machineLabel:m?nombreArea(m.area)+' · '+m.code:'General',due:$('mtTaskDue').value,owner:$('mtTaskOwner').value.trim(),details:$('mtTaskDetails').value.trim(),status:'todo',createdAt:new Date().toISOString()});if(!persist())return;['mtTaskTitle','mtTaskDue','mtTaskOwner','mtTaskDetails'].forEach(function(i){$(i).value='';});renderKanban();toastT('Tarea agregada');}
+export function mtAddTask(){var title=$('mtTaskTitle').value.trim();if(!title)return toastT('Escribe la tarea.');if(fueraDeLista('mtTaskMachine'))return;var code=$('mtTaskMachine').value,m=machines().find(function(x){return x.code===code;});state.db.kanban.unshift({id:uid(),title:title,machine:code,machineLabel:m?nombreArea(m.area)+' · '+m.code:'General',due:$('mtTaskDue').value,owner:$('mtTaskOwner').value.trim(),details:$('mtTaskDetails').value.trim(),status:'todo',createdAt:new Date().toISOString()});if(!persist())return;['mtTaskTitle','mtTaskDue','mtTaskOwner','mtTaskDetails'].forEach(function(i){$(i).value='';});renderKanban();toastT('Tarea agregada');}
 
 export function mtMoveTask(id,status){if(mover(state.db,id,status)){persist();renderKanban();}}
 
@@ -95,7 +113,7 @@ export function mtDeleteTask(id){if(confirm('¿Eliminar esta tarea?')){state.db.
 
 function renderReminders(){var h=$('mtReminderRows');if(!h)return;var rows=state.db.reminders.slice().sort(function(a,b){return String(a.date||'').localeCompare(String(b.date||''));});h.innerHTML=rows.length?rows.map(function(r){return '<tr><td>'+escT(r.date)+' '+escT(r.time||'')+'</td><td><strong>'+escT(r.title)+'</strong>'+origenDe('reminders',r)+'<div class="muted">'+escT(r.details||'')+'</div></td><td>'+escT(verEtiqueta(r.machineLabel)||'General')+'</td><td>'+escT(r.owner||'—')+'</td><td>'+(r.done?'Atendido':r.date&&r.date<today()?'Vencido':'Pendiente')+llegadaDe('reminders',r)+'</td><td>'+(r.done?'':'<button class="btn" onclick="mtCompleteReminder('+argJs(r.id)+')">Atender</button>')+' <button class="btn" onclick="mtDeleteReminder('+argJs(r.id)+')">Eliminar</button></td></tr>';}).join(''):'<tr><td colspan="6">No hay recordatorios.</td></tr>';pintarLlegadas();}
 
-export function mtAddReminder(){var title=$('mtReminderTitle').value.trim(),date=$('mtReminderDate').value;if(!title||!date)return toastT('Indica recordatorio y fecha.');var code=$('mtReminderMachine').value,m=machines().find(function(x){return x.code===code;});state.db.reminders.unshift({id:uid(),title:title,date:date,time:$('mtReminderTime').value,owner:$('mtReminderOwner').value.trim(),details:$('mtReminderDetails').value.trim(),machine:code,machineLabel:m?nombreArea(m.area)+' · '+m.code:'General',done:false,createdAt:new Date().toISOString()});if(!persist())return;['mtReminderTitle','mtReminderTime','mtReminderOwner','mtReminderDetails'].forEach(function(i){$(i).value='';});services.revisarDia();renderReminders();toastT('Recordatorio guardado');}
+export function mtAddReminder(){var title=$('mtReminderTitle').value.trim(),date=$('mtReminderDate').value;if(!title||!date)return toastT('Indica recordatorio y fecha.');if(fueraDeLista('mtReminderMachine'))return;var code=$('mtReminderMachine').value,m=machines().find(function(x){return x.code===code;});state.db.reminders.unshift({id:uid(),title:title,date:date,time:$('mtReminderTime').value,owner:$('mtReminderOwner').value.trim(),details:$('mtReminderDetails').value.trim(),machine:code,machineLabel:m?nombreArea(m.area)+' · '+m.code:'General',done:false,createdAt:new Date().toISOString()});if(!persist())return;['mtReminderTitle','mtReminderTime','mtReminderOwner','mtReminderDetails'].forEach(function(i){$(i).value='';});services.revisarDia();renderReminders();toastT('Recordatorio guardado');}
 
 export function mtCompleteReminder(id){if(atender(state.db,id)){persist();renderReminders();}}
 
@@ -105,14 +123,14 @@ function compressPhoto(file){return new Promise(function(resolve,reject){var rea
 
 function renderNotes(){var h=$('mtNoteRows');if(!h)return;var ev=evidenceRead();h.innerHTML=state.db.technicalNotes.length?state.db.technicalNotes.map(function(n){return '<div class="card"><div class="flex"><div class="section-title">'+escT(n.title)+'</div><button class="btn" onclick="mtDeleteNote('+argJs(n.id)+')">Eliminar</button></div><div class="muted">'+escT(n.date)+' · '+escT(nombreArea(n.area))+' · '+escT(verEtiqueta(n.machineLabel)||'General')+'</div><p style="white-space:pre-wrap">'+escT(n.body)+'</p>'+fotosDe(ev,n.id).map(function(src){return '<img src="'+escT(src)+'" alt="Evidencia" style="max-width:100%;max-height:220px;object-fit:contain">';}).join('')+'<small class="muted">Texto compartido; fotografías locales</small></div>';}).join(''):'<div class="card muted">No hay notas guardadas.</div>';}
 
-export async function mtAddNote(){var title=$('mtNoteTitle').value.trim(),body=$('mtNoteBody').value.trim();if(!title||!body)return toastT('Completa título y nota.');var id=uid(),code=$('mtNoteMachine').value,m=machines().find(function(x){return x.code===code;}),photos=[],malas=0;for(var f of Array.from($('mtNotePhotos').files||[]).slice(0,4)){if(f.type.indexOf('image/')===0){try{photos.push(await compressPhoto(f));}catch{malas++;}}}state.db.technicalNotes.unshift({id:id,title:title,body:body,date:today(),area:$('mtNoteArea').value,machine:code,machineLabel:m?nombreArea(m.area)+' · '+m.code:'General',createdAt:new Date().toISOString()});
+export async function mtAddNote(){var title=$('mtNoteTitle').value.trim(),body=$('mtNoteBody').value.trim();if(!title||!body)return toastT('Completa título y nota.');if(fueraDeLista('mtNoteMachine'))return;var id=uid(),code=$('mtNoteMachine').value,m=machines().find(function(x){return x.code===code;}),photos=[],malas=0;for(var f of Array.from($('mtNotePhotos').files||[]).slice(0,4)){if(f.type.indexOf('image/')===0){try{photos.push(await compressPhoto(f));}catch{malas++;}}}state.db.technicalNotes.unshift({id:id,title:title,body:body,date:today(),area:$('mtNoteArea').value,machine:code,machineLabel:m?nombreArea(m.area)+' · '+m.code:'General',createdAt:new Date().toISOString()});
  var ev=evidenceRead();if(photos.length){ev[id]=photos;if(!evidenceWrite(ev)){state.db.technicalNotes=state.db.technicalNotes.filter(function(n){return n.id!==id;});return;}}
  if(!persist()){if(photos.length){delete ev[id];evidenceWrite(ev);}return;}
  ['mtNoteTitle','mtNoteBody','mtNotePhotos'].forEach(function(i){$(i).value='';});renderNotes();toastT('Nota guardada'+(malas?', pero '+malas+' foto(s) no se pudieron leer':''));}
 
 export function mtDeleteNote(id){if(confirm('¿Eliminar esta nota?')){state.db.technicalNotes=state.db.technicalNotes.filter(function(n){return n.id!==id;});if(persist()){var ev=evidenceRead();delete ev[id];evidenceWrite(ev);}renderNotes();}}
 
-export function mtSaveDaily(){var code=$('mtDailyMachine').value,m=machines().find(function(x){return x.code===code;});var r={id:uid(),date:$('mtDailyDate').value||today(),machine:code,area:m?m.area:'',machineLabel:m?nombreArea(m.area)+' · '+m.code:code,technician:$('mtDailyTech').value.trim(),status:$('mtDailyStatus').value,checks:[$('mtD1').checked,$('mtD2').checked,$('mtD3').checked,$('mtD4').checked,$('mtD5').checked,$('mtD6').checked],notes:$('mtDailyNotes').value.trim(),createdAt:new Date().toISOString()};state.db.dailyChecks.unshift(r);if(!persist())return;renderDaily();$('mtDailyNotes').value='';$('mtDaily').dataset.guardado='1';services.revisarDia();toastT('Chequeo diario guardado.');}
+export function mtSaveDaily(){if(fueraDeLista('mtDailyMachine'))return;var code=$('mtDailyMachine').value,m=machines().find(function(x){return x.code===code;});var r={id:uid(),date:$('mtDailyDate').value||today(),machine:code,area:m?m.area:'',machineLabel:m?nombreArea(m.area)+' · '+m.code:code,technician:$('mtDailyTech').value.trim(),status:$('mtDailyStatus').value,checks:[$('mtD1').checked,$('mtD2').checked,$('mtD3').checked,$('mtD4').checked,$('mtD5').checked,$('mtD6').checked],notes:$('mtDailyNotes').value.trim(),createdAt:new Date().toISOString()};state.db.dailyChecks.unshift(r);if(!persist())return;renderDaily();$('mtDailyNotes').value='';$('mtDaily').dataset.guardado='1';services.revisarDia();toastT('Chequeo diario guardado.');}
 
 function renderDaily(){var h=$('mtDailyRows');if(!h)return;pintarTablets();h.innerHTML=state.db.dailyChecks.slice(0,100).map(function(r){return '<tr><td>'+escT(r.date)+'</td><td>'+escT(verEtiqueta(r.machineLabel)||r.machine)+'</td><td>'+escT(r.technician||'—')+'</td><td>'+escT(r.status)+'</td><td>'+escT(r.notes||'—')+'</td></tr>';}).join('')||'<tr><td colspan="5">Sin registros.</td></tr>';}
 
@@ -138,15 +156,21 @@ var seg=function(name,opts){return '<span class="pm-seg">'+opts.map(function(o){
 /** Equipos de los que la planta no ha dicho qué puntos llevan: se puede guardar con puntos sin revisar. */
 var porConfirmar=function(m){return !!m&&LISTA_POR_CONFIRMAR.has(m.tipo);};
 
-export function mtUpdatePmChecklist(){var h=$('mtPmChecklist');if(!h)return;var code=$('mtPmMachine').value,m=machines().find(function(x){return x.code===code;}),area=m?m.area:'',z=pmZoneOf(area),s=porConfirmar(m)?'<div class="notice">Lista de este equipo por confirmar. Puedes dejar sin marcar los puntos que no lleve.</div>':'';
+var pmZona='',pmPuesta='',claveDe=function(i){return i.id||i.name+'='+i.value;};
+
+/** conservar: true si solo cambió la lista de máquinas; lo ya marcado o escrito se queda mientras los puntos sean los mismos. */
+export function mtUpdatePmChecklist(conservar){var h=$('mtPmChecklist');if(!h)return;var code=$('mtPmMachine').value,m=machines().find(function(x){return x.code===code;}),area=m?m.area:'',z=pmZoneOf(area),s=porConfirmar(m)?'<div class="notice">Lista de este equipo por confirmar. Puedes dejar sin marcar los puntos que no lleve.</div>':'';
  if(z.indexOf('EXT')===0){s+='<div class="card"><div class="section-title">Temperatura y consumo</div>'+ZONAS.map(function(n,i){return '<div class="pm-zr"><b>'+escT(n)+'</b><span><input id="mtPmT'+i+'" inputmode="decimal" placeholder="°C"><input id="mtPmA'+i+'" inputmode="decimal" placeholder="A"></span></div>';}).join('')+'</div><div class="card"><div class="section-title">Prueba operativa</div>'+SOPL.map(function(n,i){return '<div class="pm-zr"><b>'+escT(n)+'</b>'+seg('mtPmS'+i,['OK','NO'])+'</div>';}).join('')+'</div>';}
  var k=0;pmPoints(area).forEach(function(g,n){s+='<div class="card"><div class="section-title">'+escT(g[0])+'</div><button class="btn" onclick="mtPmAllOk('+n+')">Marcar zona en OK</button>'+g[1].map(function(t){var id='mtPmP'+n+'_'+(k++);return '<div class="pm-zr"><b>'+escT(t)+'</b>'+seg(id,['OK','Falla','N/A'])+'</div>';}).join('')+'</div>';});
  if(z==='DIM'&&/^(BM|BD)-/i.test(code)){s+='<div class="card"><div class="section-title">Uso de la grasera</div><div class="pm-grease">';for(var p=1;p<=GREASE_N;p++)s+='<label><input type="checkbox" class="mtPmG" value="'+p+'"><span>'+p+'</span></label>';s+='</div></div>';}
- h.className='mt';h.innerHTML=s;}
+ var igual=conservar===true&&z===pmZona,antes=new Map();pmZona=z;if(conservar===true&&s===pmPuesta)return;
+ if(igual)h.querySelectorAll('input').forEach(function(i){if(i.type==='text'||i.checked)antes.set(claveDe(i),i.value);});
+ h.className='mt';h.innerHTML=pmPuesta=s;
+ h.querySelectorAll('input').forEach(function(i){var k=claveDe(i);if(!antes.has(k))return;if(i.type==='text')i.value=antes.get(k);else i.checked=true;});}
 
 export function mtPmAllOk(n){document.querySelectorAll('#mtPmChecklist input[type=radio][value=OK]').forEach(function(i){if(n==null||i.name.indexOf('mtPmP'+n+'_')===0)i.checked=true;});}
 
-export function mtSavePreventive(){var code=$('mtPmMachine').value,m=machines().find(function(x){return x.code===code;}),area=m?m.area:'',date=$('mtPmDate').value||today(),checks=[],miss=null,k=0;
+export function mtSavePreventive(){if(fueraDeLista('mtPmMachine'))return;var code=$('mtPmMachine').value,m=machines().find(function(x){return x.code===code;}),area=m?m.area:'',date=$('mtPmDate').value||today(),checks=[],miss=null,k=0;
  pmPoints(area).forEach(function(g,n){g[1].forEach(function(t){var c=document.querySelector('input[name="mtPmP'+n+'_'+(k++)+'"]:checked');if(!c&&!miss)miss=t;checks.push({zona:g[0],punto:t,resultado:c?c.value:''});});});
  if(miss&&!porConfirmar(m)){toastT('Falta marcar: '+miss);return;}
  var medida=function(id){var v=$(id).value.trim();return v===''?null:soloNumero(v);},mediciones=[],pruebas=[];

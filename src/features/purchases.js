@@ -13,7 +13,9 @@ import { iso } from '../domain/machines.js';
 export function fillNegligenciaMachineSelect(){
   const sel=document.getElementById('ng_m');
   if(!sel)return;
+  const cur=sel.value;
   sel.innerHTML=state.db.machines.map(m=>`<option value="${esc(m.id)}">${esc(m.id)}</option>`).join('');
+  if(state.db.machines.some(m=>m.id===cur)) sel.value=cur;
 }
 
 export function agregarNegligencia(){

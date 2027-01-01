@@ -55,6 +55,8 @@ export const services = {
   fillFinMachineSelect: () => {},
   fillFichaMachineSelect: () => {},
   fillNegligenciaMachineSelect: () => {},
+  /** Las listas de máquinas de Kanban, Recordatorios, Bitácora, Chequeo diario y Preventivo (tools/maintenance-tools.js). */
+  fillToolMachineSelects: () => {},
 };
 
 /** Configuración de vistas; navigation.js la completa. Vive aquí para evitar un ciclo core -> ui. */

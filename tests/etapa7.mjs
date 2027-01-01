@@ -94,4 +94,40 @@ await caso('8) Reporte diario: la segunda hoja del mismo día anterior entra con
   await e.ir('importar'); await e.boton('Agregar al historial', '#importar'); check((await e.db()).events.find(x => x.desc === 'a medias').date === '2027-01-10' && await e.valor('weeklyDate') === '2027-01-18', 'al agregarla va a su día y la siguiente empieza en hoy'); await acabar(e);
 });
 
+const LISTAS = ['mtTaskMachine', 'mtReminderMachine', 'mtNoteMachine', 'mtDailyMachine', 'mtPmMachine'];
+const indice = (e, code) => e.page.evaluate(c => [...document.querySelectorAll('#machineDbTable tr')].findIndex(x => x.querySelectorAll('input')[1]?.value === c), code);
+const agregarMaquina = async (e, code, area = 'DIM') => { await e.ir('tarjetas'); await e.page.evaluate(r => { window.prompt = () => r.shift() ?? null; window.agregarMaquinaDB(); }, [area, code, '']); };
+const cambiar = async (e, code, campo, v) => { await e.ir('tarjetas'); await e.page.evaluate(([i, c, x]) => window.updateMaquinaDB(i, c, x), [await indice(e, code), campo, v]); };
+const quitarla = async (e, code) => { await e.ir('tarjetas'); await e.page.evaluate(i => window.eliminarMaquinaDB(i), await indice(e, code)); };
+const enListas = (e, code) => e.page.evaluate(([l, c]) => l.filter(id => [...document.getElementById(id).options].some(o => o.value === c)).length, [LISTAS, code]);
+const elegidas = (e, lista = LISTAS) => e.page.evaluate(l => l.map(id => { const s = document.getElementById(id); return s.value.startsWith('__') || !s.value ? s.selectedOptions[0].textContent : s.value; }).join(), lista);
+const llenar = e => e.page.evaluate(() => { window.mtPmAllOk(); const f = document.querySelectorAll('#mtPmChecklist input[value=Falla]')[3]; f.checked = true; document.querySelectorAll('#mtPmChecklist .mtPmG')[6].checked = true; });
+const marcado = e => e.page.evaluate(() => ['input[type=radio]:checked', 'input[value=Falla]:checked', '.mtPmG:checked'].map(q => document.querySelectorAll('#mtPmChecklist ' + q).length).join());
+
+await caso('9) Una máquina agregada sale al momento en las cinco pantallas, sin perder lo que se llevaba', async () => {
+  const e = await equipo(undefined, { fecha: FECHA }), TODAS = 'BM-2,BM-3,BK-1,BM-2,BM-3'; check(await enListas(e, 'BM-99') === 0, 'antes no está');
+  await e.poner({ mtTaskMachine: 'BM-2', mtTaskTitle: 'A medias', mtReminderMachine: 'BM-3', mtNoteMachine: 'BK-1', mtNoteArea: 'Bsl', mtNoteBody: 'Nota', mtDailyMachine: 'BM-2', mtDailyNotes: 'Ruido', mtPmMachine: 'BM-3' }); await llenar(e); const puntos = await marcado(e);
+  await agregarMaquina(e, 'BM-99'); check(await enListas(e, 'BM-99') === 5, 'sale en las cinco: ' + await enListas(e, 'BM-99'));
+  const igual = async () => await elegidas(e) === TODAS && await marcado(e) === puntos && [await e.valor('mtTaskTitle'), await e.valor('mtNoteArea'), await e.valor('mtNoteBody'), await e.valor('mtDailyNotes')].join() === 'A medias,Bsl,Nota,Ruido';
+  check(/^\d+,1,1$/.test(puntos) && await igual(), 'lo elegido, escrito y marcado sigue: ' + await elegidas(e) + ' ' + await marcado(e));
+  await e.poner({ mtDailyMachine: 'BM-99' }); await e.page.evaluate(() => window.mtSaveDaily()); check((await e.db()).dailyChecks[0].machineLabel === 'DIM · BM-99', 'y se puede usar, con su área');
+  await cambiar(e, 'BM-3', 'code', 'BM-3X'); check(await elegidas(e, ['mtReminderMachine', 'mtPmMachine']) === 'BM-3X,BM-3X' && await marcado(e) === puntos && await enListas(e, 'BM-3') === 0, 'si cambia de nombre, lo elegido la sigue y lo marcado se queda');
+  await e.ir('mtPreventive'); await e.boton('Guardar preventivo', '#mtPreventive'); check((await e.db()).pmChecks[0].maquinaId === 'DIM:BM-3', 'el preventivo queda en esa misma máquina'); await acabar(e);
+});
+
+await caso('10) Si la máquina elegida se quita, se dice y no se guarda en otra', async () => {
+  const e = await equipo(undefined, { fecha: FECHA }); await e.poner({ mtTaskMachine: 'BM-3', mtTaskTitle: 'Cambiar banda', mtDailyMachine: 'BM-3', mtPmMachine: 'BM-3' }); await llenar(e); const puntos = await marcado(e);
+  await quitarla(e, 'BM-3'); check(await elegidas(e) === 'BM-3 ya no está en la lista: elige otra,General,General,BM-3 ya no está en la lista: elige otra,BM-3 ya no está en la lista: elige otra', 'lo dice: ' + await elegidas(e));
+  await e.page.evaluate(() => { window.mtAddTask(); window.mtSaveDaily(); window.mtSavePreventive(); }); const d = await e.db(); check(!d.kanban.length && !d.dailyChecks.length && !d.pmChecks.length && /BM-3 ya no está en la lista/.test(await e.texto('toast')), 'no guarda nada');
+  await e.page.evaluate(() => window.regresarMaquinaDB('DIM:BM-3')); check(await elegidas(e) === 'BM-3,General,General,BM-3,BM-3' && await marcado(e) === puntos, 'si regresa a la lista, todo sigue como estaba');
+  await quitarla(e, 'BM-3'); await e.poner({ mtTaskMachine: 'BK-1' }); await e.page.evaluate(() => window.mtAddTask()); check((await e.db()).kanban[0].machine === 'BK-1', 'eligiendo otra sí guarda');
+  await cambiar(e, 'BK-1', 'area', 'dim'); check(/DIM · BK-1/.test(await e.page.evaluate(() => document.getElementById('mtTaskMachine').selectedOptions[0].textContent)), 'el cambio de área también se ve'); await acabar(e);
+});
+
+await caso('11) También si la máquina llega de otro equipo por la nube', async () => {
+  const nube = new Nube(), a = await abrir(nube), b = await abrir(nube); await b.ir('negligencia'); await b.poner({ mtPmMachine: 'BM-3', mtReminderMachine: 'BM-2', ng_m: 'BM-2' }); await llenar(b); const puntos = await marcado(b);
+  await agregarMaquina(a, 'BM-99'); await quieto(a); await quieto(b); check(await enListas(b, 'BM-99') === 5 && await elegidas(b, ['mtPmMachine', 'mtReminderMachine']) === 'BM-3,BM-2' && await marcado(b) === puntos, 'llega a las cinco sin mover nada');
+  check(await b.valor('ng_m') === 'BM-2', 'ni la de Gestión financiera'); await quitarla(a, 'BM-99'); await quieto(a); await quieto(b); check(await enListas(b, 'BM-99') === 0, 'y se va cuando allá se quita'); await acabar(a, b);
+});
+
 terminar();
