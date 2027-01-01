@@ -28,9 +28,31 @@ export class Nube {
   alLeer = null;       // se llama antes de cada lectura: (tabla, desde)
   lecturas = 0;
   envios = [];         // [{ tabla, n }]
+  buzon = null;        // [] al «correr» supabase/etapa-6/1-tablets.sql: lo que mandan las tablets
+  tablets = [];        // las dadas de alta: { nombre, activa, equipo, version, pendientes, visto_en, ultimo_envio }
+  cuentas = {};        // correo -> usuario, para entrar; un usuario que empieza con «tablet» es de una tablet
+  sinBuzon = '';       // 'red' o 'permiso': falla solo la lectura de lo de las tablets
+  lecturasBuzon = 0;
+  /** Una tablet deja renglones: { llave, clase, fecha, registro, orden?, recibido_en? }. La llave repetida no entra otra vez. */
+  dejar(...renglones) {
+    renglones.forEach(r => { if (!this.buzon.some(x => x.llave === r.llave)) this.buzon.push({ equipo: 'K7', recibido_en: new Date(Date.UTC(2027, 0, 9, 12, 0, this.buzon.length)).toISOString(), orden: Math.max(0, ...this.buzon.map(x => x.orden)) + 1, ...r }); });
+  }
+  leerDeTablets({ tabla, igual, mayor, por, limite }) {
+    this.lecturasBuzon++;
+    if (this.sinBuzon === 'red') return JSON.stringify({ error: 'Failed to fetch' });
+    if (this.sinBuzon === 'permiso') return JSON.stringify({ error: { code: '42501', message: 'permission denied for table ' + tabla } });
+    if (!this.buzon) return JSON.stringify({ error: { code: 'PGRST205', message: 'Could not find the table' } });
+    const filas = (tabla === 'chiaplast_tablets' ? this.tablets : this.buzon).filter(f => Object.entries(igual).every(([k, v]) => f[k] === v) && Object.entries(mayor).every(([k, v]) => f[k] > v));
+    return JSON.stringify({ total: filas.length, filas: filas.sort((a, b) => (a[por] < b[por] ? -1 : 1)).slice(0, Math.min(this.tope, limite ?? Infinity)) });
+  }
+  rpc(nombre, usuario) {
+    if (this.sinBuzon === 'red') return JSON.stringify({ data: null, error: { message: 'Failed to fetch' } });
+    return JSON.stringify(this.buzon && nombre === 'chiaplast_es_tablet' ? { data: usuario.startsWith('tablet'), error: null } : { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+  }
   tabla(nombre) { return nombre === 'chiaplast_registros' ? this.nuevas : this.filas; }
   async leer(texto) {
-    const { tabla, desde, orden, limite, id } = JSON.parse(texto), filasTabla = this.tabla(tabla);
+    const pide = JSON.parse(texto), { tabla, desde, orden, limite, id } = pide, filasTabla = this.tabla(tabla);
+    if (/^chiaplast_tablet/.test(tabla)) return this.leerDeTablets(pide);
     this.lecturas++;
     await this.alLeer?.(tabla, desde);
     if (this.cortarEn && --this.cortarEn === 0) return JSON.stringify({ error: 'Failed to fetch' });
@@ -88,16 +110,17 @@ export async function preparar(nombre) {
     process.exit(0);
   }
   const { version } = JSON.parse(await readFile('package.json', 'utf8'));
-  const paquete = join(await mkdtemp(join(tmpdir(), 'chiaplast-' + nombre + '-')), 'app.js');
-  await build({
-    entryPoints: [resolve('src/main.js')], bundle: true, format: 'iife', target: ['es2020'], outfile: paquete, logLevel: 'warning',
-    define: { __CHIAPLAST_VERSION__: JSON.stringify(version) },
+  const paquete = join(await mkdtemp(join(tmpdir(), 'chiaplast-' + nombre + '-')), 'app.js'), armar = (outfile, prueba) => build({
+    entryPoints: [resolve('src/main.js')], bundle: true, format: 'iife', target: ['es2020'], outfile, logLevel: 'warning',
+    define: { __CHIAPLAST_VERSION__: JSON.stringify(version), ...(prueba ? { __CHIAPLAST_PRUEBA__: 'true' } : {}) },
     alias: { '@supabase/supabase-js': resolve('tests/apoyo/supabase-falso.js') },
   });
+  await armar(paquete);
+  let paquetePrueba = null; // la compilación de prueba, en /prueba/
   const server = createServer(async (req, res) => {
-    const path = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0];
+    const dePrueba = req.url.startsWith('/prueba/'), pedido = req.url.split('?')[0].replace(/^\/prueba(?=\/)/, ''), path = pedido === '/' ? '/index.html' : pedido;
     try {
-      const body = await readFile(path === '/app.js' ? paquete : join(DIST, path));
+      const body = await readFile(path === '/app.js' ? (dePrueba ? paquetePrueba : paquete) : join(DIST, path));
       res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream' });
       res.end(body);
     } catch { res.writeHead(404).end(); }
@@ -107,7 +130,8 @@ export async function preparar(nombre) {
   const browser = await chromium.launch({ args: ['--no-sandbox'] });
 
   /** Un equipo: contexto propio (su propio localStorage), hora de México. fecha: «2026-12-14T21:00» de ese equipo. */
-  async function equipo(nube = new Nube(), { sesion = false, guardado = {}, fecha = '', ancho = 1280, alto = 900 } = {}) {
+  async function equipo(nube = new Nube(), { sesion = false, guardado = {}, fecha = '', ancho = 1280, alto = 900, prueba = false, conBuzon = true } = {}) {
+    if (prueba && !paquetePrueba) { await armar(paquete.replace(/app\.js$/, 'prueba.js'), true); paquetePrueba = paquete.replace(/app\.js$/, 'prueba.js'); }
     const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: true, viewport: { width: ancho, height: alto }, timezoneId: 'America/Mexico_City' });
     await context.addInitScript(trucos);
     const page = await context.newPage();
@@ -120,8 +144,13 @@ export async function preparar(nombre) {
     await page.exposeFunction('nubeCambiar', (t, id, tabla) => nube.cambiar(t, id, tabla));
     await page.exposeFunction('nubeNueva', () => true); // la falsa pregunta a la nube de la prueba si la tabla nueva existe
     await page.exposeFunction('nubeVersion', () => null);
+    if (conBuzon) { // false: una app de antes de la 1.7.0, que no conoce el buzón
+      await page.exposeFunction('nubeTablets', () => true);
+      await page.exposeFunction('nubeRpc', (nombre, usuario) => nube.rpc(nombre, usuario));
+    }
+    await page.exposeFunction('nubeEntrar', correo => nube.cuentas[correo] || (Object.keys(nube.cuentas).length ? '' : null));
     e.abrir = async () => {
-      await page.goto(base + '/index.html', { waitUntil: 'load' });
+      await page.goto(base + (prueba ? '/prueba/index.html' : '/index.html'), { waitUntil: 'load' });
       await page.waitForFunction(() => typeof window.saveEvent === 'function' && typeof window.mtAddTask === 'function');
     };
     /** Pone el reloj del equipo en esa fecha y hora locales. */

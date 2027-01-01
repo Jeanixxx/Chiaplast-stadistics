@@ -1,7 +1,7 @@
 // Fotos de las pantallas con datos inventados, para revisar el aspecto. Uso: node tests/fotos.mjs <prefijo>
 // En GitHub no se pueden descargar archivos desde todos lados: la foto sale en el registro como texto (base64).
 import { readFile } from 'node:fs/promises';
-import { preparar } from './apoyo/navegador.mjs';
+import { Nube, preparar } from './apoyo/navegador.mjs';
 const { equipo } = await preparar('fotos');
 const prefijo = process.argv[2] || 'ahora';
 const f = (n, maquina, falla, dur, kg = '', malos = '') => [n, 'CORRECTIVO', maquina, falla, '08:00', '09:00', dur, kg, malos].join('\t');
@@ -59,5 +59,21 @@ for (const [tam, ancho, alto] of [['tel', 412, 892], ['pc', 1280, 800]]) {
     await foto(p.page, tam + '-tablero-no-liberada', true);
   }
   await p.context.close();
+  // Etapa 6: tablets y recorridos. La versión de antes no los conoce.
+  const nube = Object.assign(new Nube(), { buzon: [] }), senal = (d, h, m) => new Date(2027, 0, d, h, m).toISOString(), T = new Date(2027, 0, 15, 9, 0).toISOString();
+  const t = await equipo(nube, { sesion: true, fecha: '2027-01-15T10:00', ancho, alto });
+  if (await t.page.evaluate(() => !!document.getElementById('recorridos'))) {
+    nube.tablets = [['Tablet CAM', 15, 9, 56, 0], ['Tablet DIM', 15, 9, 41, 3], ['Tablet EXT', 13, 18, 12, 0]].map(([nombre, d, h, m, pendientes]) => ({ nombre, activa: true, equipo: 'K7', version: '1.5.0', pendientes, visto_en: senal(d, h, m) })).concat({ nombre: 'Tablet de repuesto', activa: false, equipo: '', version: '', pendientes: 0, visto_en: null });
+    const { registros } = JSON.parse(await readFile('tests/datos/preventivos-ejemplo.json', 'utf8'));
+    nube.dejar(...registros.map(r => ({ llave: ['preventivo', r.id, r.revision, r.modificado].join('|'), clase: 'preventivo', fecha: r.fecha, registro: r })));
+    const maquinas = [['DIM:BM-1', 'DIM'], ['DIM:BM-2', 'DIM'], ['DIM:BM-3', 'DIM'], ['DIM:BM-4', 'DIM'], ['CAM:BK-1', 'CAM'], ['CAM:BK-2', 'CAM'], ['CAM:BK-3', 'CAM']];
+    nube.dejar(...maquinas.map(([maquinaId, area], i) => ({ llave: 'recorrido|LOTE|' + i, clase: 'recorrido', fecha: '2027-01-15', registro: { v: 1, folio: 'CD-2027-K7-00' + (area === 'DIM' ? 41 : 42), lugar: i + 1, de: maquinas.length, fecha: '2027-01-15', hora: '08:' + String(10 + i * 7), maquinaId, maquina: maquinaId.slice(4), area, estado: i === 2 ? 'En paro' : 'Operando', fallas: i === 2 ? 2 : i === 5 ? 1 : 0, observaciones: i === 2 ? 'Ruido en el motor principal' : '', reporto: 'Técnico ' + (1 + i % 2), creado: T,
+      filas: [['Seguridad', '', 1], ['Guardas en su lugar', 'SÍ'], ['Paro de emergencia', i === 2 ? 'NO' : 'SÍ'], ['Motor y transmisión', '', 1], ['Ruido o vibración', i === 2 ? 'FALLA' : 'OK'], ['Temperatura', '62 °C'], ['Neumática', '', 1], ['Fugas de aire', 'OK'], ['Presión', '']] } })));
+    await t.sincronizar();
+    await t.ir('mtPreventive'); await t.page.evaluate(() => { closeMobileMenu(); document.querySelector('#mtPreventive [data-tablets]').scrollIntoView(); }); await foto(t.page, tam + '-6-tablets');
+    await t.ir('mtDaily'); await t.page.waitForFunction(() => document.querySelector('.rec-fila')); await t.page.evaluate(() => { document.getElementById('toast').classList.remove('show'); document.getElementById('recorridos').scrollIntoView(); }); await foto(t.page, tam + '-6-recorridos');
+    await t.page.evaluate(() => document.querySelector('.rec-fila .b-bad').closest('.rec-fila').click()); await foto(t.page, tam + '-6-recorrido');
+  }
+  await t.context.close();
 }
 process.exit(0);
