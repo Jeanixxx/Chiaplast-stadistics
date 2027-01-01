@@ -289,7 +289,7 @@ export function corregirParo(db, paro, cambios, cuando) {
   fijar(db, paro);
   const e = paro.evento;
   if (!e.capturado) e.capturado = Object.fromEntries(DE_LA_CAPTURA.filter(k => e[k] !== undefined && e[k] !== '').map(k => [k, k === 'minutes' ? minutosDeAntes : e[k]]));
-  Object.assign(e, campos, { corregido: cuando });
+  Object.assign(e, campos, { corregido: cuando }, tecnico ? { tecnico } : {});
   paro.ordenes.forEach(o => { o.date = e.date; o.machine = e.machine; o.fault = e.desc; o.downtime = numero(e.minutes) / 60; if (tecnico) o.technician = tecnico; });
   paro.renglones = paro.renglones.map(r => { const otra = r.slice(); if (r[5] !== 'Cerrado') otra[0] = e.date; otra[2] = e.machine; otra[3] = e.desc; if (tecnico) otra[4] = tecnico; reemplazar(db.history, r, otra); return otra; });
   return paro;

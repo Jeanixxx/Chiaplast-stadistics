@@ -6,10 +6,16 @@ import { state } from '../core/state.js';
 
 import { argJs, badge, esc, save, toast } from '../core/ui.js';
 
-import { iso, parseLocalDate } from '../domain/machines.js';
+import { iso } from '../domain/machines.js';
+
+import { CLASES } from '../domain/paros.js';
+
+import { maquinaDe, preventivos } from '../domain/preventivos.js';
 import { numero } from '../domain/saneo.js';
 
-import { periodRange } from '../domain/production.js';
+import { parosActuales, periodRange } from '../domain/production.js';
+
+import { armarTrabajos, loHizo } from '../domain/trabajos.js';
 
 import { renderMealEmpleados } from './meals.js';
 
@@ -36,48 +42,32 @@ function getTeamRefDate(){
   return (el && el.value) ? el.value : state.dashRefDate;
 }
 
-export function collectPersonJobs(personName, period, refDate){
-  const {start,end}=periodRange(period, refDate);
-  const jobs=[];
-  (state.db.history||[]).forEach(h=>{
-    const tech=String(h[4]||'');
-    if(personName && tech!==personName) return;
-    if(!tech) return;
-    const d=parseLocalDate(h[0]);
-    if(d<start||d>end) return;
-    const wo=(state.db.workOrders||[]).find(w=>w.technician===tech && w.machine===h[2] && String(w.fault||'').slice(0,40)===String(h[3]||'').slice(0,40));
-    const mins=wo ? (Number(wo.downtime)||0)*60 : 0;
-    const pri=wo ? wo.priority : (String(h[1]||'').toUpperCase().includes('CORRECT')?'Media':'Baja');
-    jobs.push({
-      date:iso(d), type:h[1]||'Trabajo', machine:h[2]||'', desc:h[3]||'',
-      tech:tech, result:h[5]||'', minutes:mins, difficulty:difficultyScore(pri),
-      priority:pri, source:'historial'
-    });
+/** Todos los trabajos del periodo, cada uno una vez (ver armarTrabajos). */
+export function trabajosDelPeriodo(period, refDate){
+  const {start,end}=periodRange(period, refDate), {paros,renglones}=parosActuales();
+  return armarTrabajos({
+    paros, renglones, ordenes:state.db.workOrders||[], preventivos:preventivos(state.db.pmChecks),
+    nombreDe:r=>maquinaDe(r.maquinaId,state.LIVE_MACHINE_DB)?.code||r.maquina, desde:iso(start), hasta:iso(end)
   });
-  (state.db.workOrders||[]).forEach(w=>{
-    if(personName && w.technician!==personName) return;
-    if(!w.technician) return;
-    const d=parseLocalDate(w.date);
-    if(d<start||d>end) return;
-    const already=jobs.some(j=>j.tech===w.technician && j.machine===w.machine && j.desc===w.fault && j.date===iso(d));
-    if(already) return;
-    jobs.push({
-      date:iso(d), type:'Correctivo', machine:w.machine||'', desc:w.fault||'',
-      tech:w.technician, result:w.status||'', minutes:(Number(w.downtime)||0)*60,
-      difficulty:difficultyScore(w.priority), priority:w.priority||'Media', source:'OT'
-    });
-  });
-  return jobs.sort((a,b)=>b.date.localeCompare(a.date));
 }
 
+/** Los de una persona. todos: lo de trabajosDelPeriodo, si ya se tiene. */
+export const collectPersonJobs=(personName, period, refDate, todos=trabajosDelPeriodo(period, refDate))=>todos.filter(t=>loHizo(t,personName));
+
 export function personStats(jobs){
-  const n=jobs.length;
-  const mins=jobs.reduce((a,j)=>a+(Number(j.minutes)||0),0);
-  const diffSum=jobs.reduce((a,j)=>a+(Number(j.difficulty)||0),0);
+  const n=jobs.length, dificultad=jobs.map(j=>difficultyScore(j.prioridad));
+  const mins=jobs.reduce((a,j)=>a+(j.minutos||0),0);
+  const diffSum=dificultad.reduce((a,d)=>a+d,0);
   const byType={}, byDiff={1:0,2:0,3:0,4:0};
-  jobs.forEach(j=>{ byType[j.type]=(byType[j.type]||0)+1; byDiff[j.difficulty]=(byDiff[j.difficulty]||0)+1; });
-  return {count:n, minutes:mins, hours:mins/60, avgDiff:n?diffSum/n:0, diffSum, byType, byDiff};
+  jobs.forEach((j,i)=>{ const t=CLASES[j.clase]; byType[t]=(byType[t]||0)+1; byDiff[dificultad[i]]++; });
+  return {count:n, minutes:mins, hours:mins/60, sinDuracion:jobs.filter(j=>!j.minutos).length, avgDiff:n?diffSum/n:0, diffSum, byType, byDiff};
 }
+
+/** Horas de unos trabajos. Si ninguno trae duración se dice; no es lo mismo que 0 h. */
+const horasDe=(st, decimales=1)=>st.count && st.sinDuracion===st.count?'sin duración':st.hours.toFixed(decimales)+' h';
+/** Cuántos no traen duración, si además hay otros que sí. */
+const faltanHoras=st=>st.sinDuracion && st.sinDuracion<st.count?' · '+st.sinDuracion+' sin duración':'';
+export const textoHorasDe=st=>horasDe(st)+faltanHoras(st);
 
 export function renderTeam(){
   const period=getTeamPeriod();
@@ -107,31 +97,26 @@ export function renderTeam(){
       <td><button class="btn" data-name="${encodeURIComponent(name)}" onclick="selectTeamPerson(decodeURIComponent(this.dataset.name))">Analizar</button> <button class="btn" onclick="removePerson(${i})">✕</button></td></tr>`;
   }).join('')||'<tr><td colspan="6" class="empty">Sin personal registrado</td></tr>';
 
+  const todos=trabajosDelPeriodo(period, ref);
   const ranking=(TEAM()).map(r=>{
-    const jobs=collectPersonJobs(r[0], period, ref);
+    const jobs=collectPersonJobs(r[0], period, ref, todos);
     const st=personStats(jobs);
     return Object.assign({name:r[0], role:r[1]}, st);
   }).sort((a,b)=> b.count-a.count || b.diffSum-a.diffSum || b.minutes-a.minutes);
 
   const teamRankEl=document.getElementById('teamRanking');
   if(teamRankEl) teamRankEl.innerHTML=ranking.length?ranking.map((p,i)=>{
-    return `<div class="item" style="cursor:pointer" data-name="${encodeURIComponent(p.name)}" onclick="selectTeamPerson(decodeURIComponent(this.dataset.name))"><div class="flex"><span style="font-size:13px"><strong>${i+1}.</strong> ${esc(p.name)}</span><span class="badge ${p.count>0?'b-ok':'b-info'}">${p.count} trabajo${p.count===1?'':'s'}</span></div><div class="muted" style="font-size:13px;margin-top:4px">${p.hours.toFixed(1)} h · dificultad acum. ${p.diffSum} · media ${p.avgDiff?p.avgDiff.toFixed(1):'—'}</div><div class="progress mt"><span style="width:${Math.min(100,p.count*12)}%;background:var(--blue)"></span></div></div>`;
+    return `<div class="item" style="cursor:pointer" data-name="${encodeURIComponent(p.name)}" onclick="selectTeamPerson(decodeURIComponent(this.dataset.name))"><div class="flex"><span style="font-size:13px"><strong>${i+1}.</strong> ${esc(p.name)}</span><span class="badge ${p.count>0?'b-ok':'b-info'}">${p.count} trabajo${p.count===1?'':'s'}</span></div><div class="muted" style="font-size:13px;margin-top:4px">${textoHorasDe(p)} · dificultad acum. ${p.diffSum} · media ${p.avgDiff?p.avgDiff.toFixed(1):'—'}</div><div class="progress mt"><span style="width:${Math.min(100,p.count*12)}%;background:var(--blue)"></span></div></div>`;
   }).join(''):'<div class="empty">Sin datos de personal</div>';
 
-  const seen=new Set();
-  const allJobs2=[];
-  ranking.forEach(p=>{
-    collectPersonJobs(p.name, period, ref).forEach(j=>{
-      const k=j.date+'|'+j.tech+'|'+j.machine+'|'+j.desc;
-      if(seen.has(k)) return; seen.add(k); allJobs2.push(j);
-    });
-  });
-  const gst=personStats(allJobs2);
+  const gst=personStats(todos.filter(t=>ranking.some(p=>loHizo(t,p.name)))); // uno que hicieron dos personas cuenta una vez
   const k1=document.getElementById('teamKpiJobs');
   const k2=document.getElementById('teamKpiHours');
   const k3=document.getElementById('teamKpiDiff');
   if(k1) k1.textContent=gst.count;
-  if(k2) k2.textContent=gst.hours.toFixed(1)+' h';
+  if(k2) k2.textContent=horasDe(gst);
+  const k2sub=document.getElementById('teamKpiHoursSub');
+  if(k2sub) k2sub.textContent='Cada trabajo una vez'+faltanHoras(gst);
   if(k3) k3.textContent=gst.count?gst.avgDiff.toFixed(1):'—';
 
   if(state.charts.teamHours){try{state.charts.teamHours.destroy()}catch{}}
@@ -147,7 +132,7 @@ export function renderTeam(){
     sel.innerHTML=(TEAM()).map(r=>'<option value="'+esc(r[0])+'">'+esc(r[0])+'</option>').join('')||'<option value="">—</option>';
     if(cur && [...sel.options].some(o=>o.value===cur)) sel.value=cur;
   }
-  renderPersonAnalysis();
+  renderPersonAnalysis(todos);
 }
 
 export function selectTeamPerson(name){
@@ -158,7 +143,7 @@ export function selectTeamPerson(name){
   renderPersonAnalysis();
 }
 
-export function renderPersonAnalysis(){
+export function renderPersonAnalysis(todos){
   const name=document.getElementById('teamPersonSelect')?.value;
   const period=getTeamPeriod();
   const ref=getTeamRefDate();
@@ -170,20 +155,20 @@ export function renderPersonAnalysis(){
     if(list) list.innerHTML='<div class="empty">Selecciona una persona</div>';
     return;
   }
-  const jobs=collectPersonJobs(name, period, ref);
+  const jobs=collectPersonJobs(name, period, ref, todos);
   const st=personStats(jobs);
   const {start,end}=periodRange(period, ref);
   const rangeTxt=iso(start)+(period==='day'?'':' → '+iso(end));
 
   if(box) box.innerHTML=[
     ['Trabajos realizados', st.count, rangeTxt],
-    ['Tiempo total', st.hours.toFixed(2)+' h', st.minutes+' min'],
+    ['Tiempo total', horasDe(st,2), Math.round(st.minutes)+' min'+faltanHoras(st)],
     ['Dificultad media', st.avgDiff?st.avgDiff.toFixed(2):'—', 'Escala 1–4'],
     ['Dificultad acumulada', st.diffSum, 'Suma de scores']
   ].map(x=>'<div class="card kpi"><div class="label">'+x[0]+'</div><div class="value" style="font-size:22px">'+x[1]+'</div><div class="sub">'+x[2]+'</div></div>').join('');
 
   if(list) list.innerHTML=jobs.length?jobs.map(j=>
-    '<div class="item"><div class="flex"><strong style="font-size:13px">'+esc(j.type)+' · '+esc(j.machine)+'</strong>'+badge(difficultyLabel(j.difficulty))+'</div><div style="font-size:13px;margin:4px 0">'+esc(j.desc)+'</div><div class="muted" style="font-size:13px">'+esc(j.date)+' · '+(j.minutes/60).toFixed(2)+' h · '+esc(j.result)+' · '+esc(j.source)+'</div></div>'
+    '<div class="item"><div class="flex"><strong style="font-size:13px">'+esc(j.tipo)+' · '+esc(j.maquina)+'</strong>'+badge(difficultyLabel(difficultyScore(j.prioridad)))+'</div><div style="font-size:13px;margin:4px 0">'+esc(j.texto)+'</div><div class="muted" style="font-size:13px;overflow-wrap:anywhere">'+[j.fecha,j.minutos?(j.minutos/60).toFixed(2)+' h':'sin duración',j.estado,j.origen].filter(Boolean).map(esc).join(' · ')+'</div></div>'
   ).join(''):'<div class="empty">Sin trabajos de esta persona en el periodo</div>';
 
   if(diffBox){
