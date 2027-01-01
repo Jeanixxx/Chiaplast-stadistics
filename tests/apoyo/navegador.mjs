@@ -6,6 +6,8 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+// La prueba y el navegador usan la misma hora: la de la planta. Si no, de noche en GitHub ya es mañana y «hoy» no coincide.
+process.env.TZ = 'America/Mexico_City';
 
 const DIST = resolve('dist');
 const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
