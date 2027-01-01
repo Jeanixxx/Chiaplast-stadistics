@@ -6,7 +6,7 @@ import { Nube, preparar } from './apoyo/navegador.mjs';
 
 const { equipo, check, caso, terminar, conPantalla } = await preparar('plano');
 // Informes lleva el mismo archivo. Si cambia, cambia en las dos apps.
-const HUELLA = '13f185b34e013459ad3b822de58492153f79da737cb85fd4f3cb4d6cdf24a89a';
+const HUELLA = '0c430b36defd86a9ff4901db14dccb58bae3d1ec448ac45f02ac0c5886a14a45';
 
 /** Corre antes que la app. Queda fijo: si en este equipo está el acomodo real, no lo reemplaza. */
 function conAcomodo() {
