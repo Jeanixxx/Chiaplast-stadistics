@@ -394,7 +394,7 @@ table{font-size:14px}th{color:var(--u-gris);font-weight:600;background:var(--u-p
 .cp-dock-actions button,#cpSyncManual{min-height:44px;font-size:14px;background:var(--u-papel)!important;color:var(--u-tinta);border-color:var(--u-linea2)!important;border-radius:var(--u-r-chico)}
 #cpSyncManual{background:var(--u-azul)!important;color:var(--u-sobre-azul);border-color:var(--u-azul)!important}
 @media(max-width:760px){.main{padding:12px 12px 96px}.topbar .actions{gap:6px}.topbar .actions .btn{min-height:44px;min-width:44px;padding:6px 10px}.app{grid-template-columns:minmax(0,1fr)}.nav{padding-bottom:12px}}
-@media(max-width:1250px){.toast:not(.fijo){left:12px}}@media(min-width:1251px){.toast,.toast.fijo{left:286px}}
+@media(min-width:761px) and (max-width:1250px){.toast:not(.fijo){left:12px}}@media(min-width:1251px){.toast,.toast.fijo{left:286px}}
 .production-mini-kpis{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))!important}
 .machine-disclosure>summary,.preventive-checklist-card>summary{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;cursor:pointer;min-height:54px}.disclosure-chevron{margin-left:auto}
 .firma{padding:8px 0 0;font-size:13px;color:var(--u-menu-letra)}
