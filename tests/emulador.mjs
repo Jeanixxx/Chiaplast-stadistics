@@ -8,7 +8,17 @@ const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 28 }).toString().
 const intenta = (...a) => { const r = spawnSync('adb', a); return (r.stdout + '' + r.stderr).trim(); };
 let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLA: ' + m); n++; console.log('ok   ' + m); };
 const info = m => console.log('info ' + m);
-const pantalla = () => { intenta('shell', 'uiautomator', 'dump', '/sdcard/v.xml'); return intenta('shell', 'cat', '/sdcard/v.xml'); };
+const lee = () => { intenta('shell', 'uiautomator', 'dump', '/sdcard/v.xml'); return intenta('shell', 'cat', '/sdcard/v.xml'); };
+/* El emulador a veces tapa todo con «Pixel Launcher isn't responding»: se cierra ese aviso, que es de la pantalla de inicio y no de la app. */
+const pantalla = () => {
+  let x = lee();
+  for (let i = 0; i < 4 && /Launcher isn(&apos;|'|’)t responding/.test(x); i++) {
+    const m = /text="(?:Close app|Wait)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(x);
+    if (m) intenta('shell', 'input', 'tap', String((+m[1] + +m[3]) >> 1), String((+m[2] + +m[4]) >> 1));
+    spawnSync('sleep', ['1.5']); x = lee();
+  }
+  return x;
+};
 const textos = x => [...x.matchAll(/text="([^"]+)"/g)].map(q => q[1]).slice(0, 25).join(' | ');
 async function tocarTexto(re, veces = 6) {
   for (let i = 0; i < veces; i++) {
