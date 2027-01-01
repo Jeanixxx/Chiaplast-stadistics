@@ -357,7 +357,7 @@ if (conPantalla) await caso('12) En teléfono de 360 px nada se sale de la pági
 });
 
 if (conPantalla) await caso('13) Aspecto: la lista cabe a 1280 y las casillas de HORNO no se salen en teléfono', async () => {
-  const registrosDe = m => archivo(...m.map((id, i) => otro(String(i), id, { revision: 2, estado: 'no_liberada', hizo: 'Responsabledeturno, Técnico 2' })));
+  const registrosDe = m => archivo(...m.map((id, i) => otro(String(i), id, { revision: 2, estado: 'no_liberada', hizo: 'Responsable, Técnico 2' })));
   const e = await equipo(undefined, { fecha: FECHA });
   await e.page.evaluate(() => { document.getElementById('chiaplastAuthGate').hidden = true; });
   await traer(e, registrosDe(['CAM:FLEJADORA', 'EXT1:EXT-9', 'DIM:BM-1'])); await e.ir('mtPreventive');
