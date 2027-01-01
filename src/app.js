@@ -16,6 +16,7 @@ import { clearMachineSelection, onSidePeriodChange, setDashToday, shiftDashDate 
 import { agregarMaquinaDB, closeWO, completePm, editKeywords, eliminarMaquinaDB, regresarMaquinaDB, renderEvents, renderMachineDB, resetMachineDB, updateMaquinaDB } from './views/operations.js';
 import { renderPrediccionesAvanzadas } from './domain/predictions.js';
 import { historyDeleteRow, historyDeleteSelected, historyEditDesc, historyExportSelected, historyGoTo, historySelectFiltered, historySelectPage, historyToggleSel, renderHistory } from './views/history.js';
+import { abrirParo, revisarRepetidos } from './features/paros.js';
 import { exportPowerBI } from './features/powerbi-export.js';
 import { removePerson, renderPersonAnalysis, renderTeam, savePerson, selectTeamPerson, teamSetField } from './features/team.js';
 import './ui/charts.js';
@@ -40,6 +41,7 @@ import './sync/supabase-sync.js';
 Object.assign(window, {
   abrirFichaDudosa,
   abrirLimpieza,
+  abrirParo,
   abrirPlano,
   aceptarSugeridas,
   agregarEmpleadoComida,
@@ -133,6 +135,7 @@ Object.assign(window, {
   compartirLista,
   decidirMaquina,
   responderDudoso,
+  revisarRepetidos,
   saveEvent,
   savePart,
   savePerson,

@@ -7,9 +7,10 @@
 import { MACHINE_DB, SIN_PRECISAR, armarLista, filaDeLista, idPropia, juntarTableros, kgDe, maquinaActual, marcasActuales } from '../domain/catalogo.js';
 import { esRegistro } from '../domain/preventivos.js';
 import { numero } from '../domain/saneo.js';
+import { armarParos, paroDeRenglon } from '../domain/paros.js';
 import { clavePersona, idFijo, idPersona } from '../domain/uuid.js';
 import { parosPorMes } from './conversion.js';
-import { AJUSTES, canon, idAjuste, leerFilaNube } from './registros.js';
+import { AJUSTES, canon, conMarcas, idAjuste, idDe, leerFilaNube } from './registros.js';
 import { ETIQUETAS } from './respaldo.js';
 
 const ms = t => Date.parse(t || '') || 0;
@@ -19,6 +20,8 @@ export const nombreDe = coleccion => NOMBRES[coleccion] || coleccion;
 const agrupar = (lista, clave) => { const m = new Map(); lista.forEach(x => { const k = clave(x); if (k === null) return; if (m.has(k)) m.get(k).push(x); else m.set(k, [x]); }); return [...m.values()]; };
 const reciente = grupo => grupo.reduce((a, b) => (ms(b.updatedAt) > ms(a.updatedAt) || (ms(b.updatedAt) === ms(a.updatedAt) && canon(b.record) > canon(a.record)) ? b : a));
 const texto = s => String(s ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
+/** Paros que suman, como filas guardadas: sin los que alguien ya juntó en la app. lista: [{ id, record }]. */
+const queCuentan = lista => armarParos({ events: lista.filter(r => r.collection === 'events').map(r => conMarcas(r.record, r.id, '')) }).paros.map(p => p.evento);
 const claveDuda = grupo => grupo.map(r => r.id).sort().join('+');
 
 /** Nombres que podrían ser la misma persona: uno contiene todas las palabras del otro, o solo cambia una letra. */
@@ -67,7 +70,7 @@ export function ensayar(filas, decisiones = {}) {
   const listos = new Set(['machines', 'catalogo', 'meal.employees', 'config.keywords', 'config.crew', 'config.meal', 'config.finanzas', 'pmChecks', 'events', 'workOrders', 'history']);
   todos.filter(r => !listos.has(r.collection)).forEach(r => pasar(r));
 
-  const min = parosPorMes(de('events').map(r => r.record), () => true), minDespues = parosPorMes(out.filter(r => r.collection === 'events').map(r => r.record), () => true);
+  const min = parosPorMes(queCuentan(todos), () => true), minDespues = parosPorMes(queCuentan(out), () => true);
   const contar = (lista, k) => lista.filter(r => r.collection === k).length, colecciones = Object.keys(NOMBRES).filter(k => contar(todos, k) || contar(out, k));
   return {
     filas: out, crudas, dudas, avisos, borrados,
@@ -148,7 +151,10 @@ export function ensayar(filas, decisiones = {}) {
       .forEach(g => pasar(reciente(g), g));
   }
 
-  /** Paros, con la orden y el renglón del historial que se crearon junto con cada uno. Devuelve los minutos juntados por mes. */
+  /**
+   * Paros, con la orden y el renglón del historial de cada uno: los que llevan su clave o, en lo de antes, los que se crearon junto con él.
+   * Lo que alguien ya juntó o separó en la app no se vuelve a preguntar. Devuelve los minutos juntados por mes.
+   */
   function limpiarParos() {
     const ordenes = de('workOrders'), historial = de('history'), eventos = de('events'), quitados = {}, fuera = new Map(); // fuera: id que se junta -> fila que queda
     const importada = { workOrders: r => /^OT-(IMP|MEN)-/.test(String(r.record.id)), history: r => /^(Importado|Mensual) • /.test(String(r.record[5] || '')) };
@@ -156,21 +162,26 @@ export function ensayar(filas, decisiones = {}) {
       workOrders: (r, e) => r.record.date === e.date && r.record.machine === e.machine && texto(r.record.fault) === texto(e.desc) && Math.abs(numero(r.record.downtime) * 60 - numero(e.minutes)) < 0.01,
       history: (r, e) => r.record[0] === e.date && r.record[2] === e.machine && texto(r.record[3]) === texto(e.desc),
     };
-    const usadas = new Set();
-    const pareja = (k, lista, e) => { const r = lista.find(x => !usadas.has(x.id) && importada[k](x) && acompana[k](x, e)); if (r) usadas.add(r.id); return r; };
+    const claveDe = r => r.record.paro || r.id, ligada = { workOrders: r => r.record.paro || '', history: r => paroDeRenglon(r.record) }, usadas = new Set(), claves = new Map(); // claves: la del que se junta -> la del que queda
+    const pareja = (k, lista, e) => {
+      const r = lista.find(x => !usadas.has(x.id) && ligada[k](x) === claveDe(e)) || lista.find(x => !usadas.has(x.id) && !ligada[k](x) && importada[k](x) && acompana[k](x, e.record));
+      if (r) usadas.add(r.id);
+      return r;
+    };
     const juntar = g => {
       // Queda el que trae kg; si no, el más antiguo. Los kg se conservan vengan de donde vengan.
       const orden = [...g].sort((a, b) => Number(numero(b.record.kgTarget) > 0) - Number(numero(a.record.kgTarget) > 0) || ms(a.updatedAt) - ms(b.updatedAt) || (a.id < b.id ? -1 : 1)), queda = orden[0];
-      const suyas = { workOrders: pareja('workOrders', ordenes, queda.record), history: pareja('history', historial, queda.record) };
+      const suyas = { workOrders: pareja('workOrders', ordenes, queda), history: pareja('history', historial, queda) };
       orden.slice(1).forEach(x => {
-        fuera.set(x.id, queda);
+        fuera.set(x.id, queda); claves.set(claveDe(x), claveDe(queda));
         const mes = Object.keys(parosPorMes([x.record], () => true))[0];
         quitados[mes] = (quitados[mes] || 0) + numero(x.record.minutes);
-        [['workOrders', ordenes], ['history', historial]].forEach(([k, lista]) => { const r = suyas[k] && pareja(k, lista, x.record); if (r) fuera.set(r.id, suyas[k]); });
+        [['workOrders', ordenes], ['history', historial]].forEach(([k, lista]) => { const r = suyas[k] && pareja(k, lista, x); if (r) fuera.set(r.id, suyas[k]); });
       });
     };
     const linea = r => { const e = r.record; return [e.date, e.machine, e.start ? e.start + (e.end ? ' a ' + e.end : '') : 'sin hora', numero(e.minutes) + ' min', e.desc].filter(Boolean).join(' · '); };
-    agrupar(eventos, r => { const e = r.record; return canon(e.start ? [e.date, e.machine, texto(e.start), numero(e.minutes)] : ['', e.date, e.machine, numero(e.minutes), texto(e.desc)]); }).filter(g => g.length > 1).forEach(g => {
+    const suman = new Set(queCuentan(eventos).map(idDe));
+    agrupar(eventos.filter(r => suman.has(r.id)), r => { const e = r.record; return canon(e.start ? [e.date, e.machine, texto(e.start), numero(e.minutes)] : ['', e.date, e.machine, numero(e.minutes), texto(e.desc)]); }).map(g => { const unicos = g.filter(r => r.record.unico); return g.filter(r => !unicos.slice(1).includes(r)); }).filter(g => g.length > 1).forEach(g => {
       const e = g[0].record, iguales = agrupar(g, r => texto(r.record.desc));
       const opciones = [['junta', 'Es el mismo paro: dejar 1'], ['separa', 'Son ' + g.length + ' paros distintos: dejar todos']];
       const tipo = !e.start ? 'paro-sin-hora' : iguales.length > 1 ? 'paro-texto' : 'paro-igual';
@@ -179,7 +190,14 @@ export function ensayar(filas, decisiones = {}) {
     });
     const salieron = new Map();
     fuera.forEach((queda, id) => salieron.set(queda.id, [...(salieron.get(queda.id) || []), id]));
-    [...eventos, ...ordenes, ...historial].filter(r => !fuera.has(r.id)).forEach(r => pasar(r, [r, ...(salieron.get(r.id) || []).map(id => ({ id }))]));
+    // Lo que apuntaba a un paro que se juntó apunta al que queda.
+    const apuntar = r => {
+      const a = r.record, otra = c => claves.get(c) || c;
+      if (r.collection === 'history') { const c = paroDeRenglon(a); return claves.has(c) ? { record: a.map((x, i) => (i === 6 ? 'paro:' + otra(c) : x)) } : {}; }
+      const cambian = ['repetidoDe', ...(r.collection === 'workOrders' ? ['paro'] : [])].filter(k => claves.has(a[k]));
+      return cambian.length ? { record: { ...a, ...Object.fromEntries(cambian.map(k => [k, otra(a[k])])) } } : {};
+    };
+    [...eventos, ...ordenes, ...historial].filter(r => !fuera.has(r.id)).forEach(r => pasar(r, [r, ...(salieron.get(r.id) || []).map(id => ({ id }))], apuntar(r)));
     return quitados;
   }
 }
@@ -201,7 +219,7 @@ export function comprobar(r, leidas) {
   const malos = [], llegaron = new Map(leidas.map(f => [f.id, f]));
   const buenas = leidas.map(leerFilaNube).filter(x => x && !x.deleted);
   r.conteo.forEach(c => { const n = buenas.filter(x => x.collection === c.coleccion).length; if (n !== c.despues) malos.push(nombreDe(c.coleccion) + ': ' + n + ' de ' + c.despues); });
-  const horas = parosPorMes(buenas.filter(x => x.collection === 'events').map(x => x.record), () => true);
+  const horas = parosPorMes(queCuentan(buenas), () => true);
   r.horas.forEach(m => { const n = horas[m.mes]?.total || 0; if (n !== m.despues) malos.push('Horas de ' + m.mes + ': ' + (n / 60).toFixed(2) + ' de ' + (m.despues / 60).toFixed(2)); });
   const faltan = [...r.filas, ...r.crudas].filter(f => !llegaron.has(f.id)).length, distintas = r.filas.filter(f => { const x = llegaron.get(f.id); return x && canon(leerFilaNube(x)?.record) !== canon(f.record); }).length;
   if (faltan) malos.push(faltan + ' registro(s) no llegaron');

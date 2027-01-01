@@ -13,7 +13,11 @@ import { MACHINE_DB, SIN_PRECISAR, deFabrica, enEspera, kgDe, nombreArea } from 
 
 import { guardarEnLista } from '../domain/machines.js';
 
-import { numero } from '../domain/saneo.js';
+import { corregirParo } from '../domain/paros.js';
+
+import { parosActuales } from '../domain/production.js';
+
+import { buscarParo, guardarParos } from './paros.js';
 
 import { CLAVE_CHOQUES } from '../data/cambio-tabla.js';
 
@@ -36,12 +40,11 @@ const datosDe = (ruta, f) => (ruta === 'history' ? [f[0], f[3]] : ruta === 'pm' 
 
 /** Registros de una FLEJADORA que no se sabe cuál era. La orden y el historial de un paro van con él, no aparte. */
 function sinPrecisarTodos() {
-  const eventos = (state.db.events || []).filter(e => e.machine === SIN_PRECISAR), deParo = new Set(eventos.map(e => e.date + '\n' + e.desc));
-  const filas = eventos.map(e => ({ ruta: 'events', id: idDe(e), fecha: e.date, texto: e.desc, minutos: numero(e.minutes) }));
+  const { paros } = parosActuales(), deParo = new Set(paros.flatMap(p => [p, ...p.repetidos]).flatMap(p => [...p.ordenes, ...p.renglones]));
+  const filas = paros.filter(p => p.evento.machine === SIN_PRECISAR).map(p => ({ ruta: 'events', id: p.clave, fecha: p.evento.date, texto: p.evento.desc, minutos: Math.round(p.minutos * 100) / 100 }));
   OTRAS.forEach(ruta => (leer(state.db, ruta) || []).forEach(f => {
-    if (!f || maquinaDe(ruta, f) !== SIN_PRECISAR) return;
+    if (!f || maquinaDe(ruta, f) !== SIN_PRECISAR || deParo.has(f)) return;
     const [fecha, texto] = datosDe(ruta, f);
-    if ((ruta === 'workOrders' || ruta === 'history') && deParo.has(fecha + '\n' + texto)) return;
     filas.push({ ruta, id: idDe(f), fecha, texto, minutos: null });
   }));
   return filas;
@@ -57,16 +60,18 @@ function ponerMaquina(ruta, id, m) {
   if ('machineLabel' in f) f.machineLabel = nombreArea(m.area) + ' · ' + m.code;
 }
 
-/** La persona dice cuál FLEJADORA era: cambia el registro y, si es un paro, su orden y su renglón del historial. */
+/** La persona dice cuál FLEJADORA era: cambia el registro y, si es un paro (id: su clave), su orden y su renglón del historial. */
 function precisarFlejadora(ruta, id, code) {
+  const paro = ruta === 'events' && buscarParo(id);
+  if (paro) {
+    corregirParo(state.db, paro, { machine: code }, new Date().toISOString());
+    guardarParos('Quedó en ' + code);
+    return;
+  }
   const m = state.LIVE_MACHINE_DB.find(x => x.code === code), f = (leer(state.db, ruta) || []).find(x => idDe(x) === id);
   if (!m || !f) return;
-  const [fecha, texto] = datosDe(ruta, f);
+  const [fecha] = datosDe(ruta, f);
   ponerMaquina(ruta, id, m);
-  if (ruta === 'events') ['workOrders', 'history'].forEach(otra => {
-    const suya = (leer(state.db, otra) || []).find(x => maquinaDe(otra, x) === SIN_PRECISAR && datosDe(otra, x).join('\n') === [fecha, texto].join('\n'));
-    if (suya) ponerMaquina(otra, idDe(suya), m);
-  });
   // La versión anterior marcaba siempre la casilla de CAM: si es de ese mismo día, se quita. La que sí era cuenta por su propio registro.
   if (ruta === 'pmChecks' && m.id !== 'CAM:FLEJADORA') {
     const marca = delDia(preventivos(state.db.pmChecks), fecha).get('CAM:FLEJADORA')?.find(r => r.origen === 'tablero');

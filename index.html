@@ -445,6 +445,7 @@
   <div class="card mt">
     <div class="flex"><div class="section-title">Fallas y eventos de operación</div><button class="btn primary" onclick="openModal('event')">+ Registrar evento</button></div>
     <p class="muted" style="font-size:13px;margin:0 0 8px">Filtrado por área / máquina / periodo. Muestra síntoma · componente · modo · acción.</p>
+    <div id="repetidosAviso"></div>
     <div id="eventList"></div>
   </div>
 </section>
@@ -499,7 +500,7 @@
       <button class="btn" onclick="historyExportSelected()">Exportar selección CSV</button>
       <span class="muted" id="historySelCount" style="font-size:13px">0 seleccionados</span>
     </div>
-    <p class="muted" style="font-size:13px;margin:8px 0 0">Respeta el filtro de área, máquina y periodo. Puedes seleccionar muchos registros para borrar o exportar.</p>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">Respeta el filtro de área, máquina y periodo. Cada paro sale una vez: cambiar su descripción o borrarlo aquí lo cambia también en Fallas y eventos y en Órdenes. Puedes seleccionar muchos registros para borrar o exportar.</p>
     <table class="mt"><thead><tr><th><input type="checkbox" id="historyCheckAll" onchange="historySelectPage(this.checked)" title="Página actual"></th><th>Fecha</th><th>Tipo</th><th>Máquina</th><th>Descripción</th><th>Técnico</th><th>Resultado</th><th></th></tr></thead><tbody id="historyTable"></tbody></table>
     <div class="flex mt" id="historyPager" style="flex-wrap:wrap;gap:8px;align-items:center"></div>
   </div>
@@ -512,7 +513,7 @@
       <div class="section-title">Importar reporte diario desde Excel</div>
       <p class="muted" style="font-size:13px">
         Copia directamente las filas de Excel y pégalas en el cuadro. Se aceptan columnas separadas por tabulaciones.
-        No se realiza detección de duplicados: cada importación se agrega al historial.
+        Antes de agregar se compara con lo que ya está: lo que ya estaba no se agrega otra vez.
       </p>
 
       <div class="formgrid">
@@ -567,7 +568,7 @@ Ejemplo:
         <div class="item"><strong>Dato 1 → Kg objetivo</strong><br><span class="muted">Kilos que debería producir ese día / máquina (también se capturan en Base de máquinas).</span></div>
         <div class="item"><strong>Dato 2 → Producción muerta</strong><br><span class="muted">Kilos desperdiciados o de producción muerta. Producción útil = Dato 1 − Dato 2.</span></div>
         <div class="item"><strong>Fecha del reporte</strong><br><span class="muted">Usa la fecha del día del reporte (arriba). Así el dashboard lo cuenta en “hoy” o el día que elijas.</span></div>
-        <div class="item"><strong>Sin duplicados</strong><br><span class="muted">Cada importación agrega todas las filas al historial (no se omiten).</span></div>
+        <div class="item"><strong>Repetidos</strong><br><span class="muted">«Analizar tabla» dice qué filas son nuevas, cuáles ya estaban y cuáles hay que revisar. Con la casilla «Agregar» decides cada una. Las parecidas se agregan y quedan para revisar en Fallas y eventos.</span></div>
       </div>
 
       <div id="weeklyPreview" class="mt"></div>
@@ -637,7 +638,7 @@ Ejemplo:
         <div class="item"><strong>Descripción</strong><br><span class="muted">Texto libre de la intervención o nota (ej. «maquinas en reposo»).</span></div>
         <div class="item"><strong>Inicio / Fin</strong><br><span class="muted">Horas con a. m. / p. m. (opcional).</span></div>
         <div class="item"><strong>Duración</strong><br><span class="muted">Formato HH:MM (ej. 01:10 → 70 min).</span></div>
-        <div class="item"><strong>Sin duplicados</strong><br><span class="muted">Cada importación agrega todas las filas (no se omiten).</span></div>
+        <div class="item"><strong>Repetidos</strong><br><span class="muted">«Analizar tabla» dice qué filas son nuevas, cuáles ya estaban y cuáles hay que revisar. Con la casilla «Agregar» decides cada una. Las parecidas se agregan y quedan para revisar en Fallas y eventos.</span></div>
       </div>
       <div id="monthlyPreview" class="mt"></div>
     </div>

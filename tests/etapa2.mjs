@@ -5,6 +5,9 @@ const { equipo, check, caso, terminar, conPantalla } = await preparar('etapa2');
 const MES = ['2 de diciembre de 2026\tCORRECTIVO\tBM-2\tCambio de balero\t08:00\t10:00\t02:00', '3 de diciembre de 2026\tCORRECTIVO\tEXT-9\tResistencia quemada\t08:00\t09:30\t01:30'].join('\n');
 const dia = (...filas) => filas.map(([maquina, dur, kg = '', malos = ''], i) => [i + 1, 'CORRECTIVO', maquina, 'Falla ' + (i + 1), '08:00', '09:00', dur, kg, malos].join('\t')).join('\n');
 
+/** Clave con la que el Historial reconoce un renglón: la de su paro. cual: su descripción o su lugar. */
+const clave = async (e, cual) => { const { history } = await e.db(); return (typeof cual === 'number' ? history[cual] : history.find(h => h[3] === cual))[6].slice('paro:'.length); };
+
 await caso('1) Reporte mensual y diario: se guardan', async () => {
   const nube = new Nube(), a = await equipo(nube, { sesion: true, fecha: '2026-12-15T10:00' });
   await a.sincronizar();
@@ -22,7 +25,7 @@ await caso('1) Reporte mensual y diario: se guardan', async () => {
   await a.ir('historial');
   check((await a.db()).events.length === 3 && /· 3 registros/.test(await a.texto('historyFilterLabel')), 'al cerrar y abrir siguen en disco y en pantalla');
   for (const [vista, cuadro, resumen] of [['mensual', 'monthlyPaste', 'monthlyImportSummary'], ['importar', 'weeklyPaste', 'weeklyImportSummary']]) {
-    const texto = vista === 'mensual' ? MES : dia(['BM-4', '00:10'], ['BM-5', '00:10']);
+    const texto = vista === 'mensual' ? MES.replace(/ de diciembre/g, ' de noviembre') : dia(['BM-4', '00:10'], ['BM-5', '00:10']);
     await a.ir(vista);
     await a.poner({ [cuadro]: texto });
     await a.llena(true);
@@ -48,9 +51,9 @@ await caso('2) Importar junta y enseña qué va a cambiar', async () => {
   await a.evento('tres'); await a.evento('cuatro'); await a.evento('cinco');
   await a.sincronizar(); await b.sincronizar();
   // B corrige «uno» después del respaldo.
-  await b.page.evaluate(() => { const i = JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).history.findIndex(h => h[3] === 'uno'); window.historyEditDesc(i, 'uno corregido'); });
+  await b.page.evaluate(c => window.historyEditDesc(c, 'uno corregido'), await clave(b, 'uno'));
   await b.sincronizar(); await a.sincronizar();
-  const uno = nube.de('events').find(f => f.datos.record.desc === 'uno'), t = new Date(Date.now() + 1000).toISOString();
+  const uno = nube.de('events').find(f => f.datos.record.desc === 'uno corregido'), t = new Date(Date.now() + 1000).toISOString();
   nube.filas.set(uno.id, { ...uno, actualizado_en: t, datos: { ...uno.datos, record: { ...uno.datos.record, minutes: 99 }, clientUpdatedAt: t } });
   await a.sincronizar(); await b.sincronizar();
   const n = await a.ventana(viejo);
@@ -67,14 +70,13 @@ await caso('2) Importar junta y enseña qué va a cambiar', async () => {
   await a.tocar('importarJuntar');
   await a.aviso('Respaldo juntado');
   await a.sincronizar(); await b.sincronizar();
-  const ver = async e => { const d = await e.db(); return [d.events.length, d.events.find(x => x.desc === 'uno').minutes, d.history.some(h => h[3] === 'uno corregido')].join(); };
+  const ver = async e => { const d = await e.db(); return [d.events.length, d.events.find(x => x.desc === 'uno corregido').minutes, d.history.some(h => h[3] === 'uno corregido')].join(); };
   check(await ver(a) === '6,99,true' && await ver(b) === '6,99,true' && nube.de('events').length === 6 && nube.de('events', true).length === 0, `tras juntar: A ${await ver(a)}, B ${await ver(b)}, nube ${nube.de('events').length}`);
   // Borrado a propósito después del respaldo: no regresa y la ventana lo dice.
-  const i = (await b.db()).history.findIndex(h => h[3] === 'dos');
-  await b.page.evaluate(x => window.historyDeleteRow(x), i);
+  await b.page.evaluate(c => window.historyDeleteRow(c), await clave(b, 'dos'));
   await b.sincronizar(); await a.sincronizar();
   const d = await a.ventana(viejo);
-  check(d.history === '0/0/5' && /1 registro\(s\) del archivo ya se borraron/.test(await a.texto('modalBody')), `borrado en otro equipo: historial ${d.history} y lo avisa`);
+  check(d.history === '0/0/5' && /2 registro\(s\) del archivo ya se borraron/.test(await a.texto('modalBody')), `borrado en otro equipo: historial ${d.history} y lo avisa`);
   await a.tocar('importarCancelar');
   check(!a.errores.length && !b.errores.length, 'sin errores ' + [...a.errores, ...b.errores].slice(0, 2).join(' | '));
   for (const e of [a, b, c]) await e.context.close();

@@ -8,17 +8,27 @@ import { argJs, badge, emptyState, esc, escAttr, flashLastTableRow, save, toast 
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
+import { numero } from '../domain/saneo.js';
+
 import { MACHINE_DB, enAlcance, guardarEnLista, isAllAreas, iso, nombreArea, parseLocalDate } from '../domain/machines.js';
 
-import { azar } from '../data/registros.js';
+import { azar, idDe } from '../data/registros.js';
 
 import { areaDe, idPropia, kgDe } from '../domain/catalogo.js';
 
 import { compactar, idDeMaquina, nuevoRegistro, preventivos, ultimaDelPlan } from '../domain/preventivos.js';
 
-import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes, periodRange, productionFromEvents, textoKg } from '../domain/production.js';
+import { cerrarOrden, paroDeOrden } from '../domain/ordenes.js';
+
+import { parseDuration, textoDuracion } from '../domain/duracion.js';
+
+import { trozosDe } from '../domain/paros.js';
+
+import { downtimeMinutes, eventsInPeriod, parosActuales, periodMinutes, periodRange, productionFromEvents, textoKg } from '../domain/production.js';
 
 import { machineFilter } from '../features/weekly-import.js';
+
+import { abrirParo, abrirVentana, avisoRepetidos, guardarParos, uno, verFecha } from '../features/paros.js';
 
 
 
@@ -90,35 +100,47 @@ export function renderWO(){
    const machTxt=state.selectedMachine||'todas las máquinas';
    lbl.textContent=`Filtro: ${areaTxt} · ${machTxt} · ${iso(start)}${period==='day'?'':' → '+iso(end)} · ${rows.length} OT`;
  }
- document.getElementById('woTable').innerHTML=rows.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.date)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${badge(x.priority)}</td><td>${badge(x.status)}</td><td>${esc(x.downtime)}</td><td><button class="btn" onclick="closeWO(${argJs(x.id)})">${x.status==='Cerrada'?'Ver':'Cerrar'}</button></td></tr>`).join('')||`<tr><td colspan="8">${emptyState('No hay OT en este filtro','Cambia área/periodo o crea una nueva orden.','<button class="btn primary" onclick="openModal(\'workOrder\')">+ Nueva OT</button>')}</td></tr>`;
+ const deOrden=new Map();
+ parosActuales().paros.forEach(p=>[p,...p.repetidos].forEach(x=>x.ordenes.forEach(o=>deOrden.set(o,{min:x.minutos,repetido:x!==p,clave:p.clave}))));
+ const horas=x=>{
+   const p=deOrden.get(x);
+   if(p?.repetido) return '<span class="muted">Repetida, no suma</span>';
+   return esc(Math.round((p?p.min/60:numero(x.downtime))*100)/100);
+ };
+ document.getElementById('woTable').innerHTML=rows.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.date)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${badge(x.priority)}</td><td>${badge(x.status)}</td><td>${horas(x)}</td><td><button class="btn" onclick="closeWO(${argJs(idDe(x))})">${x.status==='Cerrada'?'Ver':'Cerrar'}</button>${x.status!=='Cerrada' && deOrden.has(x)?` <button class="btn" onclick="abrirParo(${argJs(deOrden.get(x).clave)})">Ver</button>`:''}</td></tr>`).join('')||`<tr><td colspan="8">${emptyState('No hay OT en este filtro','Cambia área/periodo o crea una nueva orden.','<button class="btn primary" onclick="openModal(\'workOrder\')">+ Nueva OT</button>')}</td></tr>`;
 }
 
+/** Cierra una orden o, si ya está cerrada, abre su paro. id: el identificador de esa fila, porque hay folios de antes que se repiten. */
 export function closeWO(id){
-  const x=state.db.workOrders.find(o=>o.id===id);
-  if(!x) return;
-  if(x.status==='Cerrada'){ toast('Esta OT ya está cerrada'); return; }
-  if(!confirm('¿Cerrar la OT '+id+' de '+x.machine+'?')) return;
-  x.status='Cerrada';
-  state.db.history.unshift([iso(new Date()),'Correctivo',x.machine,x.fault,x.technician,'Cerrado']);
-  if(!save()) return;
-  services.render();toast('OT cerrada');
-  flashLastTableRow('woTable');
+  const buscar=()=>state.db.workOrders.find(o=>idDe(o)===id), x=buscar();
+  if(!x){ toast('Esa orden ya no está: se borró en otro equipo','err'); return; }
+  const cerrada=x.status==='Cerrada', p=paroDeOrden(parosActuales().paros,x), tiempo=p?textoDuracion(p.minutos):'';
+  if(cerrada && p){ abrirParo(p.clave); return; }
+  abrirVentana((cerrada?'Orden ':'Cerrar orden ')+x.id,`<p style="margin:8px 0;overflow-wrap:anywhere"><strong>${esc(x.machine)}</strong> · ${esc(verFecha(x.date))} · ${esc(x.fault)}</p>
+    <p class="muted" style="font-size:13px;margin:0 0 8px">${esc(x.technician||'Sin técnico')}${cerrada?' · Cerrada'+(x.cerrada?' el '+esc(verFecha(x.cerrada)):'')+', sin tiempo de paro':''}</p>
+    <div class="formgrid"><div class="field full"><label for="ot_tiempo">Tiempo de paro</label><input id="ot_tiempo" value="${escAttr(tiempo)}" placeholder="Ej. 2 h 30, 01:30 o 90 (minutos)"></div></div>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">${p?'Corrígelo si no es el correcto.':'Si la máquina no paró, déjalo vacío.'}</p>
+    <div class="actions mt"><button class="btn primary" type="button" id="otCerrar">${cerrada?'Guardar':'Cerrar orden'}</button></div>`);
+  document.getElementById('otCerrar').addEventListener('click',()=>{
+    const campo=document.getElementById('ot_tiempo'), escrito=campo.value.trim(), d=parseDuration(escrito), orden=buscar();
+    if(!orden){ services.closeModal(); services.render(); toast('Esa orden ya no está: se borró en otro equipo','err'); return; }
+    if(escrito!==tiempo && !d.ok && (escrito || p)){ campo.focus(); toast(escrito?'No se entiende el tiempo de paro. Escríbelo como «2 h 30», «01:30» o «90» (minutos)':'Falta el tiempo de paro. Si la máquina no paró, escribe 0','err'); return; }
+    if(cerrada && escrito===tiempo){ services.closeModal(); return; }
+    cerrarOrden(state.db,orden,{fecha:iso(new Date()),minutos:escrito===tiempo?undefined:d.minutes,datos:{...camposClasificacion(orden.fault),tecnico:orden.technician},cuando:new Date().toISOString()});
+    if(!guardarParos(cerrada?'Orden guardada':'OT cerrada')) return; // la ventana sigue abierta con lo escrito
+    services.closeModal();
+    flashLastTableRow('woTable');
+  });
 }
 
 export function renderEvents(){
  const scopeIds=enAlcance();
- const period=services.getDashPeriod();
- const {start,end}=periodRange(period, state.dashRefDate);
- const list=state.db.events.filter(x=>{
-   if(state.selectedMachine && x.machine!==state.selectedMachine) return false;
-   if(!scopeIds.has(x.machine) && x.machine!=='SIN ASIGNAR') return false;
-   const d=eventDate(x);
-   return d>=start && d<=end;
- });
- // Auto-clasificar en memoria si faltan los 4 niveles
+ const list=eventsInPeriod('',services.getDashPeriod(),false,state.dashRefDate).filter(x=>scopeIds.has(x.machine) || x.machine==='SIN ASIGNAR');
+ // Lo que no trae los 4 niveles se clasifica solo para enseñarlo
  list.forEach(x=>{
    if(x.desc && (!x.sintoma || !x.componente || x.clasificacion==null)) Object.assign(x, camposClasificacion(x.desc));
  });
+ document.getElementById('repetidosAviso').innerHTML=avisoRepetidos();
  document.getElementById('eventList').innerHTML=list.map(x=>{
    const conf=Number(x.confianza)||0;
    const niveles=[
@@ -130,12 +152,14 @@ export function renderEvents(){
    const catBadge=x.clasificacion && x.clasificacion!=='No clasificada'
      ? `<span class="badge ${conf>80?'b-ok':conf>50?'b-warn':'b-info'}" title="Principal ${conf}%">${esc(x.clasificacion)} · ${conf}%</span>`
      : `<span class="badge b-info">Sin clasificar</span>`;
-   const keys=(x.palabras_clave||[]).slice(0,6).join(', ');
+   const keys=(x.palabras_clave||[]).slice(0,6).join(', '), p=x.paro_, dias=trozosDe(p), minutos=n=>Math.round((Number(n)||0)*100)/100;
+   const paro=`Paro: ${minutos(x.minutes)} min`+(dias.length>1?` en este periodo; en total ${minutos(p.minutos)} min en ${dias.length} días, del ${esc(dias[0].dia)} al ${esc(dias[dias.length-1].dia)}`:'');
    return `<div class="item">
      <div class="flex"><strong>${esc(x.machine)} • ${esc(x.type)}</strong><span style="display:flex;gap:6px;flex-wrap:wrap">${catBadge}${badge(x.severity)}</span></div>
      <div style="font-size:13px;margin:4px 0;color:var(--muted)">${esc(niveles||'Sin desglose semántico')}</div>
      <div style="font-size:13px;margin:4px 0">${esc(x.desc)}</div>
-     <div class="muted" style="font-size:13px">${esc(x.date)} • Paro: ${Number(x.minutes)||0} min${textoKg(x)?' • '+textoKg(x):''}${keys?' · 🔑 '+esc(keys):''}</div>
+     <div class="muted" style="font-size:13px">${esc(x.date)} • ${paro}${textoKg(x)?' • '+textoKg(x):''}${keys?' · 🔑 '+esc(keys):''}${p.repetidos.length?' · '+uno(p.repetidos.length,'repetido juntado','repetidos juntados'):''}</div>
+     <div class="actions" style="margin-top:8px"><button class="btn" type="button" onclick="abrirParo(${argJs(p.clave)})">Ver o corregir</button></div>
    </div>`;
  }).join('')||'<div class="empty">Sin eventos en el filtro actual (área / máquina / periodo)</div>';
 
@@ -201,12 +225,11 @@ export function editKeywords(){
  if(val===null)return;
  state.db.keywords=val.split(',').map(s=>s.trim()).filter(Boolean);
  if(!save()) return;
- renderKeywordChart();
+ renderEvents();
 }
 
-function renderKeywordChart(scopedEvents){
+function renderKeywordChart(pool){
  const list=state.db.keywords||[];
- const pool=Array.isArray(scopedEvents)?scopedEvents:state.db.events;
  document.getElementById('keywordListLabel').textContent='Buscando en el filtro actual: '+list.join(' · ');
  const counts=list.map(k=>({k,matches:pool.filter(x=>(x.desc||'').toLowerCase().includes(k.toLowerCase()))}));
  counts.sort((a,b)=>b.matches.length-a.matches.length);

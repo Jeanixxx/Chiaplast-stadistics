@@ -11,6 +11,12 @@ import { MACHINES, isAllAreas, iso, nombreArea } from '../domain/machines.js';
 
 
 
+import { azar } from '../data/registros.js';
+
+import { folioNuevo, foliosDe } from '../domain/ordenes.js';
+
+import { agregarParo } from '../domain/paros.js';
+
 import { TEAM, ensurePerson } from '../features/team.js';
 
 import { VIEW_CONFIG } from '../core/services.js';
@@ -132,12 +138,16 @@ export function saveWO(){
   const tech=document.getElementById('f_t')?.value;
   if(!tech && !TEAM().length){ toast('Primero agrega a alguien en Equipo de mantenimiento','err'); return; }
   if(!machine || !fault || !tech){ toast('Completa máquina, falla y técnico','err'); return; }
-  const id='OT-'+String(Date.now()).slice(-6);
+  const id=folioNuevo(foliosDe(state.db)), clave=azar();
   const d=iso(document.getElementById('f_d')?.value||new Date());
   const priority=document.getElementById('f_p')?.value||'Media';
-  const downtime=Number(document.getElementById('f_h')?.value)||0;
-  state.db.workOrders.unshift({id,date:d,machine,fault,priority,status:'Abierta',downtime,technician:tech});
-  state.db.history.unshift([d,'Correctivo',machine,fault,tech,'Abierta']);
+  const downtime=Math.max(0,Number(document.getElementById('f_h')?.value)||0);
+  const orden={id,date:d,machine,fault,priority,status:'Abierta',downtime,technician:tech}, renglon=[d,'Correctivo',machine,fault,tech,'Abierta'];
+  if(downtime>0) agregarParo(state.db,{clave,datos:{date:d,machine,type:'CORRECTIVO',severity:priority,desc:fault,minutes:Math.round(downtime*6000)/100,kgTarget:0,kgActual:0,tecnico:tech,...camposClasificacion(fault)},renglon,orden});
+  else{ // sin tiempo de paro solo es una orden; la clave liga su renglón del historial
+    state.db.workOrders.unshift({...orden,paro:clave});
+    state.db.history.unshift([...renglon,'paro:'+clave]);
+  }
   ensurePerson(tech);
   if(!save()) return; // la ventana sigue abierta con lo escrito
   services.closeModal();services.render();toast(id+' creada');
@@ -151,10 +161,9 @@ export function saveEvent(){
   const d=iso(document.getElementById('e_date')?.value||new Date());
   const type=document.getElementById('e_t')?.value||'Falla';
   const severity=document.getElementById('e_s')?.value||'Media';
-  const minutes=Number(document.getElementById('e_min')?.value)||0;
+  const minutes=Math.max(0,Number(document.getElementById('e_min')?.value)||0);
   const clas=camposClasificacion(desc);
-  state.db.events.unshift({date:d,machine,type,severity:severity,desc,minutes,kgTarget:0,kgActual:0,...clas});
-  state.db.history.unshift([d,'Evento',machine,desc,'Usuario','Registrado']);
+  agregarParo(state.db,{clave:azar(),datos:{date:d,machine,type,severity:severity,desc,minutes,kgTarget:0,kgActual:0,...clas},renglon:[d,'Evento',machine,desc,'Usuario','Registrado']});
   if(!save()) return;
   services.closeModal();services.render();
   toast('Evento registrado'+(clas.clasificacion!=='No clasificada'?' · '+clas.clasificacion+' ('+clas.confianza+'%)':''));
