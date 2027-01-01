@@ -88,6 +88,28 @@ await caso('2) Captura propia: un registro, sin marca aparte; equipos con lista 
   await e.page.evaluate(() => window.mtSavePreventive());
   d = (await registros(e)).find(r => r.machine === 'SILO 2');
   check(d && d.completed === 0 && d.fails === 0 && /EXT1:SILO 2/.test(await casillas(e)), 'y se guarda sin lecturas ni puntos inventados');
+  // Lo que se capturó aquí se quita desde su detalle; antes se podía quitar la palomita.
+  await e.ir('mtPreventive'); await e.page.evaluate(() => { [...document.querySelectorAll('#mtPmRows tr')].find(t => /EXT-9/.test(t.textContent)).click(); });
+  await e.boton('Quitar este registro', '#modal');
+  check(/¿Quitar el preventivo de EXT-9 del 15\/01\/2027\?[^]*en todos los equipos/.test(e.preguntas[e.preguntas.length - 1]) && await casillas(e) === 'EXT1:SILO 2' && !await abierta(e), 'quitar una captura propia pregunta y la quita del tablero');
+  check(!(await ultimas(e)).some(f => f[3] === 'EXT-9') && (await registros(e)).find(x => x.machine === 'EXT-9').baja === true, 'y de la lista; queda dicho que se quitó');
+  await e.page.evaluate(() => window.undoLastChange());
+  check(await casillas(e) === 'EXT1:EXT-9,EXT1:SILO 2', 'Deshacer la regresa');
+  errores(e); await cerrar(e);
+});
+
+await caso('2b) Marcas de un mes que solo están en la memoria de este equipo: pregunta una vez y no las suma sola', async () => {
+  const suelto = (mes, done) => JSON.stringify({ v: 1, month: mes, savedAt: 5, done }), anterior = e => e.page.evaluate(() => { window.mtShiftMonth(-1); });
+  const e = await equipo(undefined, { fecha: FECHA, guardado: { 'mtto_pm_board_2026-12': suelto('2026-12', { 'DIM:BM-3': { d: '2026-12-04', t: 5 } }), 'mtto_pm_board_2026-11': suelto('2026-11', { 'DIM:BM-4': { d: '2026-11-04', t: 5 }, 'DIM:BM-5': { d: '2026-11-05', t: 5 } }), 'mtto_pm_board_2026-10': suelto('2026-10', {}), 'mtto_pm_board_2026-09': '{roto' } });
+  const avisos = () => e.page.evaluate(() => [...document.querySelectorAll('#mtPmSueltos [data-suelto]')].map(x => x.firstChild.textContent)), responder = (mes, que) => e.page.evaluate(([m, q]) => { document.querySelector(`[data-suelto="${m}"] [data-respuesta="${q}"]`).click(); }, [mes, que]);
+  await e.ir('mtCalendar');
+  check((await avisos()).join('|') === 'Hay marcas de diciembre de 2026 guardadas solo en este equipo (1). ¿Sumarlas?|Hay marcas de noviembre de 2026 guardadas solo en este equipo (2). ¿Sumarlas?' && !(await e.db()).pmChecks?.length, 'pregunta por cada mes con marcas; uno dañado o vacío no estorba: ' + (await avisos()).join(' | '));
+  await responder('2026-11', 'no'); await responder('2026-12', 'si');
+  check((await avisos()).length === 0 && (await e.db()).pmChecks.map(x => x.month).join() === '2026-12', 'suma solo el que se aceptó');
+  await anterior(e); const dic = await e.texto('mtPmSummaryText'); await anterior(e);
+  check(/^1 de 101/.test(dic) && /^0 de 101/.test(await e.texto('mtPmSummaryText')), 'y se ve en su mes');
+  await e.abrir(); await e.ir('mtCalendar');
+  check((await avisos()).length === 0 && (await e.db()).pmChecks.length === 1, 'al volver a abrir ya no pregunta');
   errores(e); await cerrar(e);
 });
 
@@ -117,7 +139,7 @@ await caso('4) Plan: «Ejecutar» reprograma, deja registro y no cuenta en el me
   check(d.pm[0][3] === '2027-01-16' && d.pm[0][4] === '2027-01-23' && /BM-2Lubricar cadenaSemanal2027-01-162027-01-23/.test(await e.texto('pmTable')), 'reprograma como siempre');
   check(r.alcance === 'actividad' && r.actividad === 'Lubricar cadena' && await casillas(e) === '', 'deja la actividad y el mes no cambia');
   const f = (await ultimas(e))[0];
-  check(f[0] === '16/01/2027' && f[1] === 'Actividad del plan' && f[3] === 'DIM · BM-2' && f[8] === 'Lubricar cadena', 'sale en Últimas ejecuciones: ' + f.join(' | '));
+  check(f[0] === '16/01/2027' && f[1] === 'Actividad del plan' && f[3] === 'BM-2' && f[8] === 'Lubricar cadena', 'sale en Últimas ejecuciones: ' + f.join(' | '));
   errores(e); await cerrar(e);
 });
 
@@ -135,14 +157,18 @@ await caso('5) Traer el archivo de Informes: vista previa, confirmar, repetir, c
   n = await previa(e, ejemplo);
   check(n.iguales === DEL_EJEMPLO.length && n.nuevos + n.corregidos === 0 && await e.page.evaluate(() => document.getElementById('recibirGuardar').disabled), 'el mismo archivo otra vez: nada que guardar');
   await e.tocar('recibirCancelar');
+  check((await ultimas(e)).some(f => f[3] === 'BOMBA DE AGUA') && (await ultimas(e)).some(f => f[6] === 'Correctivo'), 'la máquina que Informes no reconoce sale con su nombre, y el que pasó a correctivo lo dice');
   const filas = await ultimas(e), de = m => filas.find(f => f[3].endsWith(m));
-  check(de('BM-1').join('|') === '05/01/2027|MTTO-2027-K7-00001|DIM|DIM · BM-1|Técnico 1, Técnico 2|150|Liberada|28/29 · ⚠1|Fallas: ' + BM1.puntos.find(p => p.resultado === 'Falla').punto + '. ' + BM1.observaciones, 'BM-1: 150 minutos y 1 falla: ' + de('BM-1').join('|'));
+  check(de('BM-1').join('|') === '05/01/2027|MTTO-2027-K7-00001|DIM|BM-1|Técnico 1, Técnico 2|150|Liberada|28/29 · ⚠1|Fallas: ' + BM1.puntos.find(p => p.resultado === 'Falla').punto + '. ' + BM1.observaciones, 'BM-1: 150 minutos y 1 falla: ' + de('BM-1').join('|'));
   check(de('SILO 2')[5] === 'Sin dato' && de('BSL-3')[6] === 'No liberada' && /Revisión 2$/.test(de('BK-2')[1]) && de('BD-1')[5] === 'Sin dato', 'sin tiempo dice «Sin dato»; revisión y estado a la vista');
   await e.page.evaluate(() => { [...document.querySelectorAll('#mtPmRows tr')].find(t => /BM-1/.test(t.textContent)).click(); });
   check(/Rodamiento · 2/.test(await e.texto('modalBody')) && /Quién liberóPersona A/.test(await e.texto('modalBody')) && /Fotos/.test(await e.texto('modalBody')) === BM1.fotos > 0, 'el detalle trae piezas y quién liberó');
   await e.page.evaluate(() => { window.closeModal(); [...document.querySelectorAll('#mtPmRows tr')].find(t => /BK-2/.test(t.textContent)).click(); });
   check(await e.page.evaluate(() => document.querySelectorAll('#modalBody details').length) === 1 && /Ver revisión 1/.test(await e.texto('modalBody')), 'y la revisión anterior se puede ver');
   await e.page.evaluate(() => window.closeModal());
+  // No liberada en el tablero: palabra corta a la vista, completa al leerla o dejar el cursor.
+  await e.ir('mtCalendar');
+  check(await e.page.evaluate(() => { const b = document.querySelector('#mtPmPlant .is-nolib'); return [b.querySelector('small').textContent, b.title, b.getAttribute('aria-label')].join('|'); }) === 'No|BSL-3, no liberada|BSL-3, no liberada, pendiente', 'casilla no liberada: «No» y el texto completo');
   // Corregir BM-1 y deshacer.
   const rev2 = { ...BM1, revision: 2, minutos: 180, modificado: T(50), anteriores: [BM1] };
   n = await traer(e, archivo(rev2));
@@ -166,6 +192,19 @@ await caso('5) Traer el archivo de Informes: vista previa, confirmar, repetir, c
     await elegir(e, texto); await e.aviso(dice);
     check(!await abierta(e) && (await registros(e)).length === 0, 'rechaza sin tocar nada: ' + dice);
   }
+  errores(e); await cerrar(e);
+});
+
+await caso('5b) Correctivo y máquina desconocida', async () => {
+  const e = await equipo(undefined, { fecha: FECHA }), r1 = otro('1', 'DIM:BM-1');
+  await traer(e, archivo(r1)); check(await casillas(e) === 'DIM:BM-1', 'preventivo: cuenta');
+  const n = await previa(e, archivo({ ...r1, revision: 2, tipo: 'correctivo', modificado: T(50), anteriores: [r1] }, otro('2', '', { maquina: 'Molino <b>viejo</b>' }), otro('3', 'DIM:NUEVA-1')));
+  check(n.corregidos === 1 && n.sinMaquina === 2 && /no cuentan en el tablero\. Molino <b>viejo<\/b>, NUEVA-1\./.test(await e.texto('recibirTabla')) && /Enero de 2027: de 1 a 0 de 101/.test(await e.texto('modalBody')), 'la vista previa dice qué máquinas no conoce y que el mes baja: ' + (await e.texto('recibirTabla')));
+  await e.tocar('recibirGuardar'); await e.tocar('recibirListo');
+  const filas = await ultimas(e);
+  check(await casillas(e) === '' && filas.find(f => /MTTO-2027-K7-1R/.test(f[1]))[6] === 'Correctivo' && filas.find(f => /K7-2$/.test(f[1]))[3] === 'Molino <b>viejo</b>', 'deja de contar y se lee «Correctivo»; la desconocida enseña su nombre');
+  await e.ir('mtPreventive'); await e.page.evaluate(() => { [...document.querySelectorAll('#mtPmRows tr')].find(t => /Correctivo/.test(t.textContent)).click(); });
+  check(/TipoCorrectivo No cuenta como preventivo/.test(await e.texto('modalBody')), 'el detalle lo explica');
   errores(e); await cerrar(e);
 });
 
@@ -292,6 +331,9 @@ if (conPantalla) await caso('11) El informe PDF dice los preventivos del mes', a
   await e.ir('informes');
   const [pdf] = await Promise.all([e.page.waitForEvent('download'), e.page.evaluate(() => { document.getElementById('reportIncPm').checked = true; window.descargarInforme(); })]);
   check(/Preventivos de 2027-01: 4 de 101 hechos/.test((await readFile(await pdf.path())).toString('latin1')), 'PDF: 4 de 101');
+  const dim = await e.page.evaluate(() => document.querySelectorAll('#mtPmPlant [data-z="DIM"] .pm-cell').length);
+  const [area] = await Promise.all([e.page.waitForEvent('download'), e.page.evaluate(() => { const s = document.getElementById('areaSelect'); s.value = 'Dim'; s.dispatchEvent(new Event('change', { bubbles: true })); window.descargarInforme(); })]);
+  check((await readFile(await area.path())).toString('latin1').includes('Preventivos de 2027-01: 1 de ' + dim + ' hechos'), 'PDF de DIM: solo cuenta DIM');
   errores(e); await cerrar(e);
 });
 
@@ -308,6 +350,21 @@ if (conPantalla) await caso('12) En teléfono de 360 px nada se sale de la pági
   await e.ir('mtCalendar'); check(await cabe(), 'tablero con no liberada');
   await e.ir('dashboard'); await e.page.evaluate(() => { document.getElementById('preventiveChecklistDisclosure').open = true; }); check(await cabe(), 'lista del Dashboard');
   errores(e); await cerrar(e);
+});
+
+if (conPantalla) await caso('13) Aspecto: la lista cabe a 1280 y las casillas de HORNO no se salen en teléfono', async () => {
+  const registrosDe = m => archivo(...m.map((id, i) => otro(String(i), id, { revision: 2, estado: 'no_liberada', hizo: 'Maximiliano, Técnico 2' })));
+  const e = await equipo(undefined, { fecha: FECHA });
+  await e.page.evaluate(() => { document.getElementById('chiaplastAuthGate').hidden = true; });
+  await traer(e, registrosDe(['CAM:FLEJADORA', 'EXT1:EXT-9', 'DIM:BM-1'])); await e.ir('mtPreventive');
+  check(await e.page.evaluate(() => { const t = document.getElementById('mtPmRows').closest('table'); return t.scrollWidth <= t.clientWidth + 1; }), 'las nueve columnas caben');
+  check(await e.page.evaluate(() => [...document.querySelectorAll('#mtPmRows .pv-codigo')].every(td => { const r = document.createRange(); r.selectNodeContents(td); return r.getClientRects().length === 1; })), 'el código de la máquina no se parte');
+  const tel = await equipo(undefined, { fecha: FECHA, ancho: 360, alto: 740 });
+  await tel.page.evaluate(() => { document.getElementById('chiaplastAuthGate').hidden = true; });
+  await traer(tel, registrosDe(['DIM:HORNO-1', 'DIM:HORNO-2', 'DIM:BM-1'])); await tel.ir('mtCalendar');
+  const malas = await tel.page.evaluate(() => [...document.querySelectorAll('#mtPmPlant .is-nolib')].filter(b => b.scrollWidth > b.clientWidth || parseFloat(getComputedStyle(b.querySelector('small')).fontSize) < 13).map(b => b.dataset.id));
+  check(malas.length === 0, 'casillas «No»: ' + malas.join());
+  errores(e, tel); await cerrar(e, tel);
 });
 
 await terminar();

@@ -15,7 +15,7 @@ export function togglePreventiveMachine(code,checked){
   if(!fila) return;
   const suyos=delDia(preventivos(state.db.pmChecks),date).get(fila.id)||[], formato=suyos.find(r=>!esMarca(r)&&r.estado==='liberada');
   if(checked) state.db.pmChecks=poner(state.db.pmChecks,aMano(fila.id,date),state.LIVE_MACHINE_DB);
-  else if(formato) toast(code+' tiene '+(formato.folio?'el folio '+formato.folio:'un preventivo guardado')+' de ese día: no se quita desde aquí.','err');
+  else if(formato) toast(code+' tiene '+(formato.folio?'el folio '+formato.folio:'un preventivo guardado')+' de ese día: no se quita desde aquí.'+(formato.folio?'':' Ábrelo en Preventivo, «Últimas ejecuciones», para quitarlo.'),'err');
   else state.db.pmChecks=suyos.filter(esMarca).reduce((checks,r)=>quitar(checks,r,state.LIVE_MACHINE_DB),state.db.pmChecks);
   if(checked||!formato) save(); // si no cupo, la casilla vuelve a como estaba
   renderPreventiveChecklist();

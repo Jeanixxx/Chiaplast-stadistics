@@ -24,7 +24,8 @@ const FILAS = [
   ['nuevos', 'Nuevos', ''], ['corregidos', 'Corregidos', 'La revisión anterior queda guardada.'], ['iguales', 'Ya estaban', 'No se tocan.'], ['quitadas', 'Marcas quitadas en Informes', ''],
   ['sinMaquina', 'De máquinas que no están en la lista', 'Se guardan, pero no cuentan en el tablero.'], ['danados', 'Dañados', 'No se guardan.'],
 ];
-const tabla = n => `<table><thead><tr><th>Preventivos</th><th>Cuántos</th></tr></thead><tbody id="recibirTabla">${FILAS.filter(([k]) => n[k] || ['nuevos', 'corregidos', 'iguales'].includes(k)).map(([k, t, nota]) => `<tr data-clave="${k}"><td>${t}${nota ? ` <span class="muted">${nota}</span>` : ''}</td><td><strong>${n[k]}</strong></td></tr>`).join('')}</tbody></table>`;
+const nombres = l => (l.length ? ' ' + esc(l.slice(0, 8).join(', ')) + (l.length > 8 ? ' y ' + (l.length - 8) + ' más' : '') + '.' : '');
+const tabla = n => `<table><thead><tr><th>Preventivos</th><th>Cuántos</th></tr></thead><tbody id="recibirTabla">${FILAS.filter(([k]) => n[k] || ['nuevos', 'corregidos', 'iguales'].includes(k)).map(([k, t, nota]) => `<tr data-clave="${k}"><td>${t}${nota ? ` <span class="muted">${nota}${k === 'sinMaquina' ? nombres(n.desconocidas) : ''}</span>` : ''}</td><td><strong>${n[k]}</strong></td></tr>`).join('')}</tbody></table>`;
 const avance = filas => filas.map(([mes, a, d]) => `<div class="item mt">${esc(nombreMes(mes))}: de ${a} a <strong>${d} de ${PM_ITEMS.length}</strong> con preventivo</div>`).join('');
 
 /** Ventana «Preventivos de Informes». No cambia nada hasta que la persona toca «Guardar». */

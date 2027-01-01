@@ -9,6 +9,8 @@ import { camposClasificacion } from '../domain/failure-classifier.js';
 
 import { iso } from '../domain/machines.js';
 
+import { RE_TABLERO_MES, claves, esObjeto, leerJson, mesesEnBase } from '../data/respaldo.js';
+
 import { esRegistro } from '../domain/preventivos.js';
 
 import { ensurePerson } from './team.js';
@@ -244,22 +246,39 @@ export function importMaintenanceStorageIntoDb(){
   state.db.dailyChecks=mergeMissing(state.db.dailyChecks,readArray('mtto_hist'));
   const calendar=readArray('mtto_preventive_calendar');
   const boards=(state.db.pmChecks||[]).filter(item=>item&&item._syncKind==='pmBoard');
-  let orders=mergeMissing((state.db.pmChecks||[]).filter(item=>!item||item._syncKind!=='pmBoard'),calendar);
-  const boardIds=new Set(boards.map(item=>item.month));
-  try{
-    for(let i=0;i<localStorage.length;i++){
-      const key=localStorage.key(i);
-      if(!key||!/^mtto_pm_board_\\d{4}-\\d{2}$/.test(key))continue;
-      const month=key.slice('mtto_pm_board_'.length);
-      if(boardIds.has(month))continue;
-      const board=JSON.parse(localStorage.getItem(key)||'null');
-      if(board)boards.push({id:'board:'+month,_syncKind:'pmBoard',month,board,updatedAt:new Date().toISOString()});
-    }
-  }catch{}
+  const orders=mergeMissing((state.db.pmChecks||[]).filter(item=>!item||item._syncKind!=='pmBoard'),calendar);
   state.db.pmChecks=orders.concat(boards);
 }
 
 
+
+/** Qué contestó la persona sobre cada mes suelto: { mes: 'si' | 'no' }. */
+const CLAVE_SUELTOS='SL_TABLEROS_SUELTOS_V1';
+const respuestasSueltos=()=>{try{return JSON.parse(localStorage.getItem(CLAVE_SUELTOS)||'{}')||{};}catch{return {};}};
+
+/** Tableros del mes que están en la memoria de este equipo y no en la base, sin contestar: [{ mes, marcas, board }]. */
+export function tablerosSueltos(){
+  const enBase=mesesEnBase(state.db),contestados=respuestasSueltos(),out=[];
+  claves(localStorage).forEach(key=>{
+    const mes=key.match(RE_TABLERO_MES)?.[1];
+    if(!mes||enBase.has(mes)||contestados[mes])return;
+    const board=leerJson(localStorage.getItem(key),null),marcas=esObjeto(board?.done)?Object.keys(board.done).filter(k=>k.includes(':')).length:0;
+    if(marcas)out.push({mes,marcas,board});
+  });
+  return out.sort((a,b)=>a.mes<b.mes?1:-1);
+}
+
+/** Suma ese mes a la base o no, y recuerda la respuesta. Devuelve false si no se guardó: se vuelve a preguntar. */
+export function responderTableroSuelto(mes,sumar){
+  const suelto=tablerosSueltos().find(t=>t.mes===mes);
+  if(!suelto)return false;
+  if(sumar){
+    state.db.pmChecks.push({id:'board:'+mes,_syncKind:'pmBoard',month:mes,board:suelto.board,updatedAt:new Date().toISOString()});
+    if(!save())return false;
+  }
+  try{localStorage.setItem(CLAVE_SUELTOS,JSON.stringify({...respuestasSueltos(),[mes]:sumar?'si':'no'}));}catch{}
+  return true;
+}
 
 export function syncMaintenanceStorageFromDb(){
   const put=(key,value)=>{try{const raw=JSON.stringify(value);if(localStorage.getItem(key)!==raw)localStorage.setItem(key,raw)}catch{}};
