@@ -237,7 +237,7 @@ export function verFormula(que, maquina = '') {
 
 // ---------- Cómo se cuentan los paros ----------
 
-const DESCANSOS = [['', 'Sin contestar (se cuentan los 7 días)'], ['no', 'No descansa, trabaja los 7 días'], ...['1', '2', '3', '4', '5', '6', '0'].map(d => [d, 'Descansa los ' + DIAS[d]])];
+const DESCANSOS = [['', 'Sin contestar (cuentan los 7)'], ['no', 'No descansa, son los 7 días'], ...['1', '2', '3', '4', '5', '6', '0'].map(d => [d, 'Descansa los ' + DIAS[d]])];
 const opcionesDe = (opciones, puesta) => opciones.map(([v, t]) => `<option value="${v}"${v === puesta ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const PREGUNTAS = [
   ['apagon', '¿Un apagón cuenta como falla?', [['', 'Sin contestar (se cuenta como que no)'], ['no', 'No, solo suma horas de paro'], ['si', 'Sí, cuenta como falla']]],
