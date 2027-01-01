@@ -10,7 +10,7 @@ import { enEspera, esTablero, juntarTableros } from '../domain/catalogo.js';
 import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
 import { clavePersona, idPersona } from '../domain/uuid.js';
 import { numero } from '../domain/saneo.js';
-import { COLECCIONES, asegurarIds, compararEnEspera, conMarcas, firma, horaDe, idDe, leer, leerFilaNube, poner, sinMarcas } from './registros.js';
+import { COLECCIONES, asegurarIds, compararEnEspera, conMarcas, conMarcasDe, firma, horaDe, idDe, leer, leerFilaNube, poner, sinMarcas } from './registros.js';
 
 /** Registros sin subir que chocaron con la nube y faltan de revisar. */
 export const CLAVE_CHOQUES = 'SL_CHOQUES_TABLA_NUEVA_V1';
@@ -42,8 +42,8 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
     };
     filas.forEach(f => {
       if (!f || typeof f !== 'object') return;
-      const id = idDe(f), mio = sinMarcas(f), hora = ms(horaDe(f)), vieja = antes.get(id);
-      const sinSubir = !vieja || (vieja.deleted ? hora > ms(vieja.updatedAt) : hora > ms(vieja.updatedAt) && firma(k, vieja.record) !== firma(k, mio));
+      const id = idDe(f), mio = sinMarcas(f), hora = ms(horaDe(f)), vieja = antes.get(id), propio = esRegistro(mio) && !!f._propio; // lo trajo este equipo: el borrado de otro no lo quita
+      const sinSubir = !vieja || (vieja.deleted ? hora > ms(vieja.updatedAt) || propio : hora > ms(vieja.updatedAt) && firma(k, vieja.record) !== firma(k, mio));
       // Una persona sin subir puede estar ya en la nube con otro identificador.
       const n = directas.get(id) || origen.get(id)?.n || (k === 'meal.employees' ? directas.get(idPersona(mio.nombre)) : undefined);
       if (enEspera(f)) { // falta que la persona la confirme: no es un cambio suyo ni choca
@@ -57,8 +57,8 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
         return;
       }
       if (n.id !== id) mapa.set(id, n.id);
-      if (n.deleted) { if (sinSubir && hora > ms(n.updatedAt)) dejar(f); return; }
-      const suya = conMarcas(n.record, n.id, n.updatedAt);
+      if (n.deleted) { if ((sinSubir && hora > ms(n.updatedAt)) || propio) dejar(f); return; }
+      const suya = propio ? conMarcasDe(n.record, n.id, n.updatedAt, f) : conMarcas(n.record, n.id, n.updatedAt);
       if (!sinSubir || firma(k, n.record) === firma(k, mio)) { dejar(suya); return; }
       if (k === 'pmChecks' && esTablero(mio) && esTablero(n.record)) { // el tablero del mes se suma
         const junta = juntarTableros(mio, n.record);
@@ -67,7 +67,7 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
       }
       if (k === 'pmChecks' && esRegistro(mio) && esRegistro(n.record)) { // de un preventivo queda la última revisión: no hay nada que preguntar
         const junta = juntarRegistros(mio, n.record);
-        dejar(firma(k, junta) === firma(k, n.record) ? suya : conMarcas(junta, n.id, ahora));
+        dejar(firma(k, junta) === firma(k, n.record) ? suya : conMarcasDe(junta, n.id, ahora, f));
         return;
       }
       const aqui = k === 'meal.employees' ? { ...mio, id: numero(n.record.id) || mio.id } : mio, gana = hora > ms(n.updatedAt) ? 'aqui' : 'nube';

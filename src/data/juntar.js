@@ -15,7 +15,7 @@
 import { CLAVE_BORRADOS, CLAVE_CATALOGO, CLAVE_DB, CLAVE_FINANZAS, CLAVE_FOTOS, CLAVE_HORAS_CONFIG, CLAVE_TABLA, ESPEJOS, ETIQUETAS, MARCAS, RE_LISTA_PREVENTIVOS, RE_TABLERO_MES,
   claves, esObjeto, huella, idDe, leerJson, leerLocales, mesesEnBase } from './respaldo.js';
 import { mealVacio, seed } from './seed.js';
-import { canon, conMarcas, sinMarcas } from './registros.js';
+import { canon, conMarcasDe, sinMarcas } from './registros.js';
 import { leerFinanzas } from '../domain/finanzas.js';
 import { numero } from '../domain/saneo.js';
 import { esTablero, juntarTableros } from '../domain/catalogo.js';
@@ -56,7 +56,7 @@ const NUEVO_ARRIBA = ['events', 'workOrders', 'history', 'technicalNotes', 'dail
 function mismoContenido(coleccion, a, b) {
   const limpia = f => {
     if (Array.isArray(f)) return JSON.stringify(f.filter(x => !(typeof x === 'string' && MARCAS.test(x))));
-    const quitar = ['_supabaseId', '_cloudId', '_cloudUpdatedAt', ...(coleccion === 'meal.employees' ? ['id'] : []), ...(coleccion === 'machines' ? ['runtime', 'cycles', 'availability', 'powerKwh', 'lastPowerOutage', 'dailyTarget'] : [])];
+    const quitar = ['_supabaseId', '_cloudId', '_cloudUpdatedAt', '_propio', ...(coleccion === 'meal.employees' ? ['id'] : []), ...(coleccion === 'machines' ? ['runtime', 'cycles', 'availability', 'powerKwh', 'lastPowerOutage', 'dailyTarget'] : [])];
     return JSON.stringify(Object.entries(f).filter(([k]) => !quitar.includes(k)).sort(([x], [y]) => (x < y ? -1 : 1)));
   };
   return limpia(a) === limpia(b);
@@ -100,7 +100,7 @@ function juntarBases(aqui, archivo, { borrados, codigos, conNube, ahora }) {
       const i = parejas.get(j);
       if (i === undefined) {
         if (borrados.has(idDe(f)) || (k === 'machines' && !codigos.has(String(f.id)))) n.borrados++;
-        else if (!cerrada) nuevas.push(copia(f));
+        else if (!cerrada) nuevas.push(k === 'pmChecks' && esRegistro(f) ? { ...copia(f), _propio: 1 } : copia(f)); // lo trae este equipo
         return;
       }
       const mia = filas[i], igual = mismoContenido(k, mia, f);
@@ -117,7 +117,7 @@ function juntarBases(aqui, archivo, { borrados, codigos, conNube, ahora }) {
         // De un preventivo queda la última revisión, sin importar cuál de los dos se guardó más tarde.
         const junta = juntarRegistros(sinMarcas(f), sinMarcas(mia));
         if (canon(junta) === canon(sinMarcas(mia))) return;
-        filas[i] = conMarcas(junta, idDe(mia) || idDe(f), ahora);
+        filas[i] = conMarcasDe(junta, idDe(mia) || idDe(f), ahora, mia, f);
         cambiadas++;
       } else if (!igual && horaDe(f) > horaDe(mia)) {
         filas[i] = idDe(mia) ? conId(copia(f), idDe(mia)) : copia(f);

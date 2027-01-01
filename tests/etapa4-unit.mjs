@@ -4,6 +4,8 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { equipoLigero } from './apoyo/equipo-ligero.mjs';
+import { Nube } from './apoyo/navegador.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'chiaplast-etapa4-')), entrada = join(dir, 'entrada.js'), out = join(dir, 'modulos.mjs');
 const modulos = ['domain/preventivos.js', 'domain/listas-preventivo.js', 'data/limpieza.js', 'data/cambio-tabla.js', 'data/ventanas.js', 'data/juntar.js', 'core/deshacer.js', 'domain/production.js'];
@@ -186,7 +188,7 @@ test('deshacer una importación: lo nuevo se va, lo corregido vuelve a la revisi
   assert.equal(db.pmChecks.length, 2); const subida = M.sinMarcas(db.pmChecks.find(f => f.id === 'captura-1'));
   assert.deepEqual(M.deshacerUltimo(db), { hechos: 2, ajenos: 0 }); M.olvidarUltimo(db);
   assert.equal(db.pmChecks.length, 1); assert.equal(M.completo(db.pmChecks[0]).minutos, 150);
-  const j = M.juntarRegistros(M.sinMarcas(db.pmChecks[0]), subida); assert.equal(j.minutos, 150, 'al sincronizar con la que ya había subido queda la deshecha'); assert.equal(j.anteriores, undefined);
+  const j = M.juntarRegistros(M.sinMarcas(db.pmChecks[0]), subida); assert.equal(j.minutos, 150, 'al sincronizar con la que ya había subido queda la deshecha'); assert.deepEqual([M.revisionesAnteriores(j), j.anteriores.map(x => x.revision)], [[], [2]], 'la deshecha se guarda, pero no se enseña');
   const otra = M.prever(db.pmChecks, M.leerArchivo(archivo([rev2])).registros, undefined, '2999-01-01T00:00:00.000Z').checks[0]; assert.equal(otra.minutos, 99, 'y se puede volver a traer');
   assert.equal(M.juntarRegistros(M.sinMarcas(otra), j).minutos, 99);
 });
@@ -242,12 +244,158 @@ test('recibir preventivos no cambia paros, minutos, MTTR ni disponibilidad', () 
   assert.deepEqual(ver(), antes); assert.deepEqual(antes.slice(0, 3), [2, 90, 45]);
 });
 
+const baseVacia = () => base([]);
+
+// ---------- Correcciones de la segunda revisión ----------
+test('correctivo: se guarda y se ve, pero no cuenta en mes, día ni meses; decide la última revisión', () => {
+  const uno = reg(), dos = reg({ revision: 2, tipo: 'correctivo', modificado: T(5) }), tres = reg({ revision: 3, modificado: T(8) });
+  const r = recibir(recibir([], uno).checks, { ...dos, anteriores: [uno] }), l = M.preventivos(r.checks);
+  assert.deepEqual([numeros(r), hechas(r.checks), mes(r.checks).size, M.delDia(l, '2027-01-05').size, M.mesesConPreventivo(l)], [[0, 1, 0, 0], '', 0, 0, []]);
+  assert.deepEqual([l[0].tipo, M.completo(r.checks[0]).tipo, M.revisionesAnteriores(r.checks[0])[0].tipo, M.ultimasEjecuciones(l).filas.length], ['correctivo', 'correctivo', undefined, 1]);
+  const otra = recibir(r.checks, { ...tres, anteriores: [uno, dos] }).checks; assert.equal(hechas(otra), 'DIM:BM-1'); assert.deepEqual(M.revisionesAnteriores(otra[0]).map(x => x.tipo), ['correctivo', undefined]);
+  assert.ok(!('tipo' in M.completo(M.compactar(reg({ tipo: 'preventivo' })))), 'solo existe si vale «correctivo»');
+});
+
+test('máquina desconocida: se guarda y se enseña el nombre que se escribió', () => {
+  const r = recibir([], reg({ id: 'a', maquinaId: '', maquina: 'Molino viejo' }), reg({ id: 'b', maquinaId: 'DIM:NUEVA-1', maquina: 'otro' }), reg({ id: 'c', maquinaId: '' }), reg({ id: 'd', maquinaId: '', maquina: 'Molino viejo' }));
+  assert.deepEqual([r.sinMaquina, r.desconocidas], [4, ['Molino viejo', 'NUEVA-1', 'Sin nombre']]);
+  assert.deepEqual([r.checks[0].machineLabel, M.completo(r.checks[0]).maquina, M.completo(r.checks[0]).maquinaId], ['Molino viejo', 'Molino viejo', '']); assert.equal(hechas(r.checks), '');
+});
+
+test('manda el folio de fecha y hora más nueva; en un empate, el modificado más tarde; luego el identificador', () => {
+  const quien = (...rs) => mes(recibir([], ...rs).checks).get('DIM:BM-1').registro.id, a = reg({ id: 'a', creado: T(1), modificado: T(9) }), b = reg({ id: 'b', creado: T(5), modificado: T(6) });
+  assert.equal(quien(a, b), 'a', 'creado no cuenta'); assert.equal(quien(b, a), 'a');
+  assert.equal(quien(a, { ...b, modificado: T(9) }), 'b'); assert.equal(quien({ ...b, modificado: T(9) }, a), 'b'); assert.equal(quien(a, { ...b, hora: '11:00' }), 'b');
+});
+
+test('marcas de antes con fecha u hora imposibles: día 1 de ese mes, hora 0, y las demás se ven', () => {
+  const de = done => { const e = mes([tablero(done)]); return Object.fromEntries([...e].map(([id, x]) => [id, x.registro.fecha])); };
+  assert.deepEqual(de({ 'DIM:BM-1': { d: '2027-01-04', t: 1e17 }, 'DIM:BM-2': { t: 5 }, 'DIM:BM-3': { d: '2026-12-30', t: 5 }, 'DIM:BM-4': { d: '2027-01-99', t: 'x' }, 'DIM:BM-5': { d: '2027-01-09', t: -5 }, 'DIM:BM-6': true }),
+    { 'DIM:BM-1': '2027-01-04', 'DIM:BM-2': '2027-01-01', 'DIM:BM-3': '2027-01-01', 'DIM:BM-4': '2027-01-01', 'DIM:BM-5': '2027-01-09', 'DIM:BM-6': '2027-01-01' });
+  assert.deepEqual(de({ 'DIM:SELLADORA-2': { d: '2027-01-03', t: 9 }, 'DIM:SELLADORA M2': { d: '2027-01-08', t: 1 } }), { 'DIM:SELLADORA M2': '2027-01-08' }, 'dos casillas de la misma máquina: la fecha más nueva');
+  const avisos = console.warn; console.warn = () => {};
+  const danado = { id: 'roto', v: 1, get date() { throw new Error('dañado'); } }, viejoRoto = { id: 'u', date: '2027-01-05', machine: 'BM-7', checks: 'no es lista' };
+  assert.equal(hechas([danado, viejoRoto, { ...tablero({}), board: null }, tablero({ 'DIM:BM-3': { d: '2027-01-03', t: 5 } }, { quitadas: { 'DIM:BM-4': 1e17 } }), ...recibir([], reg()).checks]), 'DIM:BM-1,DIM:BM-3', 'un registro dañado no tumba a los demás');
+  console.warn = avisos;
+});
+
+test('una revisión deshecha no regresa, pero una mayor entra normal, en cualquier orden', () => {
+  const r1 = M.compactar(reg()), r2 = M.compactar(reg({ revision: 2, minutos: 20, modificado: T(5) })), r3 = M.compactar(reg({ revision: 3, minutos: 30, modificado: T(2) })), j = M.juntarRegistros;
+  const queda = M.alDeshacer(r1, j(r1, r2), T(50)); assert.deepEqual(queda.regresos, [{ regresoDe: 2, a: 1, hora: T(50) }]);
+  assert.equal(j(queda, r2).minutos, 150); assert.equal(j(queda, r3).minutos, 30, 'la 3 es de antes del Deshacer y aun así entra');
+  const otra = { ...r2, recibido: T(55) }, casos = [queda, r2, r3, otra], todos = casos.flatMap((a, i) => casos.flatMap((b, k) => casos.map((c, l) => (new Set([i, k, l]).size === 3 ? [j(j(a, b), c), j(a, j(b, c)), j(j(c, a), b)] : []))));
+  todos.filter(t => t.length).forEach(t => assert.equal(new Set(t.map(M.canon)).size, 1, 'el orden no importa'));
+  // De la 1 a la 4 de un salto: deshacer esa también deshace la 2 y la 3 que otro equipo traiga después.
+  const r4 = M.compactar(reg({ revision: 4, minutos: 40 })), salto = M.alDeshacer(r1, j(r1, r4), T(50)); assert.deepEqual([r2, r3].map(x => j(salto, x).minutos), [150, 150]);
+  assert.equal(j(salto, M.compactar(reg({ revision: 5, minutos: 50 }))).minutos, 50);
+});
+
+test('deshacer dos correcciones seguidas regresa a la primera, y cada revisión conserva su máquina', () => {
+  const db = base(recibir([], reg()).checks); M.asegurarIds(db); M.tomarBase(db); while (M.hayParaDeshacer()) M.olvidarUltimo(db);
+  const original = M.canon(M.sinHoras(M.sinMarcas(db.pmChecks[0]))), paso = (...rs) => { db.pmChecks = recibir(db.pmChecks, ...rs).checks; M.anotarCambios(db); };
+  paso(reg({ revision: 2, maquinaId: 'DIM:BM-2', minutos: 20 })); paso(reg({ revision: 3, minutos: 30 }));
+  assert.deepEqual(M.revisionesAnteriores(db.pmChecks[0]).map(x => [x.revision, x.maquina]), [[2, 'BM-2'], [1, 'BM-1']]);
+  const ver = []; while (M.hayParaDeshacer()) { assert.equal(M.deshacerUltimo(db).hechos, 1); M.olvidarUltimo(db); ver.push([M.completo(db.pmChecks[0]).minutos, db.pmChecks[0].machine]); }
+  assert.deepEqual(ver, [[20, 'BM-2'], [150, 'BM-1']]); assert.equal(M.canon(M.sinHoras(M.sinMarcas(db.pmChecks[0]))), original);
+});
+
+test('quitar lo que se capturó aquí, también un chequeo de antes; un folio no', () => {
+  const mio = M.compactar(M.nuevoRegistro({ id: 'm', maquinaId: 'DIM:BM-1', fecha: '2027-01-05', hizo: 'Técnico 1' }, T(1))), viejo = { id: 'u1', date: '2027-01-06', machine: 'BM-2', area: 'Dim', technician: 'Técnico 1', checks: [{ zone: 'Z', item: 'a', v: 'OK' }], completed: 1, fails: 0, total: 1, notes: 'n', createdAt: T(2), _supabaseId: 'nube-1' };
+  const checks = [mio, viejo, ...recibir([], reg({ maquinaId: 'DIM:BM-3' })).checks], l = M.preventivos(checks); assert.deepEqual(l.map(r => [r.maquina, M.sePuedeQuitar(r)]), [['BM-1', true], ['BM-3', false], ['BM-2', true]]);
+  const sin = l.filter(M.sePuedeQuitar).reduce((c, r) => M.quitar(c, r, undefined, T(9)), checks);
+  assert.equal(hechas(sin), 'DIM:BM-3'); assert.equal(sin.length, 3); assert.deepEqual([sin[1].id, sin[1]._supabaseId, sin[1].baja, sin[1].technician], ['u1', 'nube-1', true, 'Técnico 1'], 'queda en su lugar, con lo que decía');
+});
+
+test('últimas ejecuciones: 100 folios y capturas; las marcas a mano y las actividades no los sacan', () => {
+  const mano = Array.from({ length: 101 }, (_, i) => M.compactar(M.aMano(M.PM_ITEMS[i].id, '2027-01-20', T(1)))), act = Array.from({ length: 120 }, (_, i) => M.compactar(M.nuevoRegistro({ id: 'p' + i, maquinaId: 'DIM:BM-1', fecha: '2027-01-19', alcance: 'actividad', actividad: 'x' }, T(1))));
+  const folios = recibir([], ...Array.from({ length: 130 }, (_, i) => reg({ id: 'f' + i, fecha: '2026-12-' + String(1 + i % 28).padStart(2, '0') }))).checks, u = M.ultimasEjecuciones(M.preventivos([...mano, ...act, ...folios]));
+  assert.deepEqual([u.filas.filter(r => r.folio).length, u.filas.filter(r => r.alcance).length, u.filas.filter(r => r.origen === 'mano').length, u.total], [100, 100, 0, 250]); assert.equal(u.filas[100].fecha, '2026-12-28');
+});
+
+test('cuántos van en el mes: de toda la planta, de un área o de una máquina por su identificador', () => {
+  const l = M.preventivos(recibir([], reg(), reg({ id: 'b', maquinaId: 'CAM:BK-1' }), reg({ id: 'c', maquinaId: 'DIM:BM-2', estado: 'no_liberada' })).checks), lista = M.MACHINE_DB.map(m => (m.id === 'DIM:BM-1' ? { ...m, code: 'BM-1A' } : m)), de = q => Object.values(M.cuantasDelMes(l, '2027-01', { maquinas: lista, ...q }));
+  const dim = M.MACHINE_DB.filter(m => m.area === 'Dim' && !m.fuera).length;
+  assert.deepEqual([de(), de({ area: 'Dim' }), de({ area: 'Dim', code: 'BM-1A' }), de({ code: 'BM-2' }), de({ code: 'NO ESTÁ' })], [[101, 2, 1], [dim, 1, 1], [1, 1, 0], [1, 0, 1], [0, 0, 0]]);
+});
+
+/** Equipos sin pantalla con la misma nube; reloj.t se mueve a mano. */
+const juntos = async n => { const nube = new Nube(), reloj = { t: Date.UTC(2027, 0, 10, 12) }, equipos = []; for (let i = 0; i < n; i++) equipos.push(await equipoLigero(nube, () => reloj.t, baseVacia())); return { nube, reloj, equipos }; };
+const traerEn = (e, ...rs) => { e.App.state.db.pmChecks = e.App.prever(e.App.state.db.pmChecks, e.App.leerArchivo(archivo(rs)).registros).checks; assert.ok(e.App.save()); };
+const cuales = (...es) => es.map(e => e.checks().map(f => f.id).sort().join());
+const casoNube = async (nombre, n, hacer) => { const c = await juntos(n), fallas = []; await hacer(c, (a, b, m) => { try { assert.deepEqual(a, b, m); } catch (error) { fallas.push(error); } }); test(nombre, () => { if (fallas.length) throw fallas[0]; }); };
+
+await casoNube('deshacer sin haber subido no borra lo que otro equipo trajo del mismo archivo', 2, async ({ nube, reloj, equipos: [a, b] }, igual) => {
+  traerEn(b, reg(), reg({ id: 'otro' })); await b.sincronizar(); reloj.t += 1000;
+  traerEn(a, reg(), reg({ id: 'otro' })); reloj.t += 1000; a.App.undoLastChange(); igual(cuales(a), ['']);
+  await a.sincronizar(); igual([nube.de('pmChecks').length, nube.de('pmChecks', true).length], [2, 0], 'no se subió ningún borrado'); await b.sincronizar();
+  igual(cuales(a, b), ['captura-1,otro', 'captura-1,otro'], 'en el que deshizo regresa');
+});
+await casoNube('deshacer lo que la nube nunca tuvo no deja borrado: el otro equipo, que lo trajo antes, lo sube después', 2, async ({ nube, reloj, equipos: [a, b] }, igual) => {
+  traerEn(b, reg()); reloj.t += 1000; traerEn(a, reg()); reloj.t += 1000; a.App.undoLastChange(); await a.sincronizar();
+  igual([nube.de('pmChecks', true).length, JSON.parse(a.memoria.get('SL_SUPABASE_PENDING_DELETIONS_V1') || '[]').length], [0, 0]);
+  await b.sincronizar(); await a.sincronizar(); igual(cuales(a, b), ['captura-1', 'captura-1']);
+});
+await casoNube('deshacer lo que este equipo sí subió se quita en los que solo lo recibieron; el que lo trajo por su cuenta lo conserva', 3, async ({ nube, reloj, equipos: [a, b, c] }, igual) => {
+  traerEn(a, reg()); await a.sincronizar(); await b.sincronizar(); reloj.t += 1000; a.App.undoLastChange(); await a.sincronizar(); await b.sincronizar(); igual([...cuales(a, b), nube.de('pmChecks').length], ['', '', 0]);
+  reloj.t += 1000; traerEn(c, reg({ id: 'otro' })); reloj.t += 1000; traerEn(a, reg({ id: 'otro' })); await a.sincronizar(); await b.sincronizar(); reloj.t += 1000; a.App.undoLastChange(); await a.sincronizar();
+  for (const e of [c, a, b]) await e.sincronizar(); igual(cuales(a, b, c), ['otro', 'otro', 'otro']);
+});
+await casoNube('corregir y deshacer dos veces sin red: el borrado vale, porque la nube tiene justo lo que este equipo subió', 2, async ({ nube, reloj, equipos: [a, b] }, igual) => {
+  traerEn(a, reg()); await a.sincronizar(); await b.sincronizar(); reloj.t += 1000; traerEn(a, reg({ revision: 2, modificado: T(5) })); reloj.t += 1000; a.App.undoLastChange(); reloj.t += 1000; a.App.undoLastChange();
+  await a.sincronizar(); await b.sincronizar(); igual([...cuales(a, b), nube.de('pmChecks').length], ['', '', 0]);
+});
+await casoNube('deshacer una revisión sin red no tapa la siguiente, que otro equipo ya subió', 2, async ({ reloj, equipos: [a, b] }, igual) => {
+  const r1 = reg({ estado: 'no_liberada' }), r2 = reg({ revision: 2, estado: 'no_liberada', modificado: T(5) }), r3 = reg({ revision: 3, modificado: T(8) });
+  traerEn(a, r1); await a.sincronizar(); await b.sincronizar(); reloj.t += 1000; traerEn(b, { ...r3, anteriores: [r1, r2] }); await b.sincronizar(); reloj.t += 1000; traerEn(a, { ...r2, anteriores: [r1] }); reloj.t += 1000; a.App.undoLastChange();
+  for (const e of [a, b, a]) await e.sincronizar(); igual([a, b].map(e => [e.checks()[0].revision, hechas(e.checks()), M.revisionesAnteriores(e.checks()[0]).length]), [[3, 'DIM:BM-1', 2], [3, 'DIM:BM-1', 2]]);
+});
+
+// ---------- Tres equipos al azar, con Deshacer ----------
+/** Una ronda: pasos al azar en tres equipos, a veces sin red. Devuelve qué se perdió y si terminaron distintos. */
+async function ronda(semilla) {
+  let s = semilla * 7919 + 1, ahora = Date.UTC(2027, 0, 10, 12); const azar = n => (s = (s * 48271) % 2147483647) % n;
+  const nube = new Nube(), ids = ['x', 'y', 'z'], equipos = [];
+  for (let i = 0; i < 3; i++) { const salto = (azar(3) - 1) * 300000; equipos.push({ ...await equipoLigero(nube, () => ahora + salto, baseVacia()), pila: [], hechos: [] }); }
+  const rev = (id, r) => reg({ id, folio: 'F-' + id, maquinaId: 'DIM:BM-' + (1 + ids.indexOf(id)), revision: r, minutos: r * 10, estado: r % 2 ? 'liberada' : 'no_liberada', modificado: T(r * 5), ...(r === 3 ? { tipo: 'correctivo' } : {}) });
+  const ver = e => new Map(e.checks().map(f => [f.id, f])), dice = f => M.canon(M.sinHoras(M.sinMarcas(f || {})));
+  /** Cambia la base de un equipo y anota qué registros quedaron distintos: [{ id, revision }]. */
+  const guardar = (e, checks) => {
+    const antes = ver(e); e.App.state.db.pmChecks = checks; assert.ok(e.App.save());
+    const cambio = [...ver(e)].filter(([id, f]) => dice(f) !== dice(antes.get(id))).map(([id, f]) => ({ id, revision: f.revision || 1, nuevo: !antes.has(id) }));
+    if (cambio.length) { e.pila.push(cambio); e.hechos.push(...cambio); }
+  };
+  const pasos = {
+    traer: e => { const r = 1 + azar(3), id = ids[azar(3)], top = rev(id, r), suyas = azar(4) ? Array.from({ length: r - 1 }, (_, i) => rev(id, i + 1)) : []; guardar(e, e.App.prever(e.App.state.db.pmChecks, e.App.leerArchivo(archivo([{ ...top, anteriores: suyas }])).registros).checks); },
+    marcar: e => guardar(e, e.App.poner(e.App.state.db.pmChecks, e.App.aMano('CAM:BK-' + (1 + azar(2)), '2027-01-10'))),
+    quitar: e => { const m = e.App.preventivos(e.App.state.db.pmChecks).find(r => r.origen === 'mano'); if (m) guardar(e, e.App.quitar(e.App.state.db.pmChecks, m)); },
+    deshacer: e => {
+      if (!e.pila.length) return;
+      e.App.undoLastChange(); const queda = ver(e);
+      // Lo que se deshizo ya no es de este equipo; lo que otro cambió después se quedó como estaba.
+      e.pila.pop().forEach(c => { const f = queda.get(c.id); if (!f || (f.revision || 1) < c.revision || (!c.nuevo && c.id.startsWith('mano:'))) e.hechos.splice(e.hechos.indexOf(c), 1); });
+    },
+    sincronizar: async e => { nube.sinSubida = azar(5) === 0; await e.sincronizar(); nube.sinSubida = false; },
+  };
+  const orden = ['traer', 'traer', 'traer', 'deshacer', 'deshacer', 'sincronizar', 'sincronizar', 'marcar', 'quitar'];
+  for (let i = 0; i < 24; i++) { ahora += 1 + azar(4000); await pasos[orden[azar(orden.length)]](equipos[azar(3)]); }
+  for (let v = 0; v < 4; v++) for (const e of equipos) { ahora += 1000; assert.ok(await e.sincronizar()); }
+  const enNube = M.canon(nube.de('pmChecks').map(f => f.datos.record).sort((a, b) => (a.id < b.id ? -1 : 1))), igual = e => M.canon(e.checks().map(M.sinMarcas).sort((a, b) => (a.id < b.id ? -1 : 1))) === enNube;
+  const perdidas = equipos.flatMap(e => e.hechos.filter(c => { const f = ver(e).get(c.id); return !f || ![f, ...(f.anteriores || [])].some(x => (x.revision || 1) === c.revision); }));
+  nube.envios.length = 0; for (const e of equipos) await e.sincronizar();
+  return { perdidas: perdidas.length, distintos: equipos.filter(e => !igual(e)).length, deMas: nube.envios.length, semilla };
+}
+{
+  const inicio = Date.now(), total = { perdidas: 0, distintos: 0, deMas: 0 }; let rondas = 0, mala = '';
+  while (rondas < 90 && Date.now() - inicio < 12000) { const r = await ronda(++rondas); Object.keys(total).forEach(k => { total[k] += r[k]; }); if (!mala && r.perdidas + r.distintos + r.deMas) mala = JSON.stringify(r); }
+  test(`tres equipos al azar con Deshacer, sin red a ratos: ${rondas} rondas, ${total.perdidas} revisiones perdidas, ${total.distintos} equipos distintos, ${total.deMas} envíos de más`, () => { assert.deepEqual(total, { perdidas: 0, distintos: 0, deMas: 0 }, mala); assert.ok(rondas >= 10); });
+}
+
 // El archivo que produce Informes de verdad, si ya está en las pruebas.
 const ejemplo = await readFile('tests/datos/preventivos-ejemplo.json', 'utf8').catch(() => '');
 if (ejemplo) test('archivo producido por Informes: se entiende completo y repetirlo no agrega nada', () => {
   const a = M.leerArchivo(ejemplo), origen = JSON.parse(ejemplo); assert.ok(a.ok, a.error); assert.equal(a.danados, 0); assert.equal(a.registros.length, origen.registros.length);
-  const r = M.prever([], a.registros), dos = M.prever(r.checks, a.registros); assert.equal(r.sinMaquina, 0); assert.equal(dos.iguales, a.registros.length); assert.deepEqual(dos.checks, r.checks);
-  origen.registros.forEach(x => { const g = r.checks.find(f => f.id === x.id), c = M.completo(g); assert.deepEqual([c.folio, c.revision, c.minutos, c.estado, c.hizo, c.libero, c.fallas, c.piezas.length, c.puntos.length, M.revisionesAnteriores(g).length], [x.folio, x.revision, x.minutos, x.estado, x.hizo, x.libero, x.fallas, x.piezas.length, x.puntos.length, (x.anteriores || []).length]); assert.ok(JSON.stringify(g).length < 1000 || (x.anteriores || []).length, x.folio + ': ' + JSON.stringify(g).length); });
+  const r = M.prever([], a.registros), dos = M.prever(r.checks, a.registros); assert.equal(r.sinMaquina, origen.registros.filter(x => !x.maquinaId).length); assert.deepEqual(r.desconocidas, [...new Set(origen.registros.filter(x => !x.maquinaId).map(x => x.maquina))]); assert.equal(dos.iguales, a.registros.length); assert.deepEqual(dos.checks, r.checks);
+  origen.registros.forEach(x => { const g = r.checks.find(f => f.id === x.id), c = M.completo(g); assert.deepEqual([c.tipo, M.revisionesAnteriores(g).map(y => y.tipo)], [x.tipo, x.anteriores.map(y => y.tipo)]); assert.deepEqual([c.folio, c.revision, c.minutos, c.estado, c.hizo, c.libero, c.fallas, c.piezas.length, c.puntos.length, M.revisionesAnteriores(g).length], [x.folio, x.revision, x.minutos, x.estado, x.hizo, x.libero, x.fallas, x.piezas.length, x.puntos.length, (x.anteriores || []).length]); assert.ok(JSON.stringify(g).length < 1000 || (x.anteriores || []).length, x.folio + ': ' + JSON.stringify(g).length); });
 });
 
 console.log(`\n${passed} pruebas de la etapa 4 OK`);

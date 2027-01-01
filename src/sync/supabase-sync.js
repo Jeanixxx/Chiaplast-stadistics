@@ -68,6 +68,13 @@ const REVIVIDOS_KEY = 'SL_SUPABASE_REVIVIDOS_V1';
 /** Hora de cada tablero mensual la última vez que este equipo y la nube tuvieron lo mismo: id -> hora. Dice si cambió aquí, allá o en los dos. */
 const TABLEROS_KEY = 'SL_SUPABASE_TABLEROS_V1';
 
+/**
+ * Preventivos que cambiaron aquí desde la última vez que se subieron: identificador -> hora con la que los tiene la nube. El mismo
+ * archivo de Informes llega a varios equipos con el mismo identificador; con esta hora se sabe si el de la nube es el de este equipo.
+ * No se guarda: un preventivo solo se borra con Deshacer, y eso termina al cerrar la app.
+ */
+let horasEnNube = new Map();
+
 /** Huella de una máquina que la persona todavía no confirma: no viaja ni cuenta como cambio. */
 const EN_ESPERA = 'sin confirmar';
 
@@ -295,6 +302,10 @@ function markLocalChanges() {
     current.forEach(item => {
       const previous = lastSnapshot?.get(claveDe(item));
       if (!lastSnapshot || item.falta || previous === huella(item)) return;
+      if (esRegistro(item.record)) {
+        if (previous && !horasEnNube.has(item.id)) horasEnNube.set(item.id, horaDe(item.row));
+        item.row._propio = 1;
+      }
       if (previous && esTablero(item.row)) anotarQuitadas(JSON.parse(previous), item.row);
       if (item.singleton) singletonTimestamp(item.collection, now);
       else if (Array.isArray(item.row)) item.row.splice(0, item.row.length, ...conMarcas(item.row, item.id, now));
@@ -308,9 +319,9 @@ function markLocalChanges() {
       let horas = null;
       lastSnapshot.forEach((antes, key) => {
         if (currentKeys.has(key) || pendingKeys.has(key) || antes === EN_ESPERA) return;
-        const split = key.indexOf(':');
+        const split = key.indexOf(':'), id = key.slice(split + 1), esPreventivo = key.startsWith('pmChecks:') && esRegistro(JSON.parse(antes));
         horas ||= horasGuardadas();
-        quedan.push({ collection: key.slice(0, split), id: key.slice(split + 1), deletedAt: despuesDe(now, horas.get(key)) });
+        quedan.push({ collection: key.slice(0, split), id, deletedAt: despuesDe(now, horas.get(key)), ...(esPreventivo ? { borra: horasEnNube.get(id) ?? horas.get(key) ?? '' } : {}) });
       });
       setPendingDeletions(quedan);
       anotarRevividos(vuelven, now);
@@ -351,6 +362,7 @@ function putLocalRecord(collection, id, record, timestamp) {
     let rows = col.get();
     if (!Array.isArray(rows)) rows = [];
     const index = rows.findIndex(row => idDe(row) === id), replacement = conMarcas(record || {}, id, timestamp);
+    if (rows[index]?._propio) replacement._propio = 1;
     if (index >= 0) rows[index] = replacement;
     else rows.push(replacement);
     col.set(rows);
@@ -426,17 +438,19 @@ function mergeRemote(rows) {
       const remoteTime = ms(remote.updatedAt), localTime = ms(singleton ? singletonTimestamp(remote.collection) : horaDe(local));
       if (remote.deleted) {
         if (local == null) return;
-        // Un borrado no le gana a lo que se corrigió aquí después: el registro se queda y vuelve a subir.
-        if (singleton ? remote.id !== idAjuste(remote.collection) || localTime >= remoteTime : enEspera(local) || localTime > remoteTime || (ms(revividos[remote.id]) >= remoteTime && revividos[remote.id])) return;
+        // Un borrado no le gana a lo que se corrigió aquí después: el registro se queda y vuelve a subir. Tampoco a un preventivo que este
+        // equipo trajo: el otro solo deshizo su propia importación.
+        if (singleton ? remote.id !== idAjuste(remote.collection) || localTime >= remoteTime : enEspera(local) || localTime > remoteTime || (esRegistro(local) && local._propio) || (ms(revividos[remote.id]) >= remoteTime && revividos[remote.id])) return;
         removeLocalRecord(remote.collection, remote.id);
         recibidos.push(remote);
         changed = true;
         return;
       }
       if (local == null) {
-        // Se borró aquí mientras se leía la nube: no regresa, salvo que otro equipo lo haya cambiado después.
+        // Se borró aquí mientras se leía la nube: no regresa, salvo que otro equipo lo haya cambiado después. Un preventivo también
+        // regresa si el de la nube no es el que este equipo subió: lo trajo alguien más.
         const borrado = pendientes.get(remote.id);
-        if (!borrado || ms(borrado.deletedAt) < remoteTime) poner1(remote);
+        if (!borrado || (borrado.borra === undefined ? ms(borrado.deletedAt) < remoteTime : ms(borrado.borra) !== remoteTime)) poner1(remote);
         return;
       }
       if (enEspera(local)) { // no gana ninguna: si dicen lo mismo queda la de la nube; si no, se enseñan las dos y la persona decide
@@ -636,9 +650,11 @@ async function syncAll() {
       // Un registro que sigue en este equipo (volvió con Deshacer, u otro equipo lo cambió después) ya no se borra de la nube.
       const vivos = new Set(todos.map(item => item.id));
       const pending = getPendingDeletions();
-      const pendingByKey = new Map(pending.filter(item => !vivos.has(item.id) && !(tabla === TABLA_VIEJA && item.collection === 'machines')).map(item => [claveDe(item), item]));
-      enviando = new Set([...pendingByKey.values()].map(item => item.id));
       const porId = new Map(rows.map(row => [row.id, row]));
+      // El borrado de un preventivo que la nube no tiene no se sube: le quitaría el suyo a un equipo que aún no lo ha subido.
+      const sobra = item => vivos.has(item.id) || (tabla === TABLA_VIEJA && item.collection === 'machines') || (item.borra !== undefined && leerFilaNube(porId.get(item.id))?.deleted !== false);
+      const pendingByKey = new Map(pending.filter(item => !sobra(item)).map(item => [claveDe(item), item]));
+      enviando = new Set([...pendingByKey.values()].map(item => item.id));
       // En la tabla vieja no se agrega lo que ya está con el identificador de otro equipo: en las versiones anteriores saldría repetido.
       const leidas = tabla === TABLA_VIEJA ? rows.map(leerFilaNube).filter(r => r && !r.deleted) : [], hayMaquinas = leidas.some(r => r.collection === 'machines');
       const yaEsta = item => (item.collection === 'machines' ? hayMaquinas : !!item.singleton && leidas.some(r => r.collection === item.collection && firma(item.collection, r.record) === firma(item.collection, item.record)));
@@ -667,6 +683,9 @@ async function syncAll() {
       // Lo que no se vio en la nube solo se agrega: si mientras tanto apareció, se queda el de la nube y se compara en la siguiente vuelta.
       await subir(tabla, nuevos, true);
       try { localStorage.setItem(TABLEROS_KEY, JSON.stringify(Object.fromEntries(localEntries.filter(item => esTablero(item.record)).map(item => [item.id, item.updatedAt])))); } catch {}
+      // Lo que se cambió mientras subía: la nube lo tiene con la hora con la que se acaba de comparar.
+      const horaAhora = new Map((Array.isArray(state.db.pmChecks) ? state.db.pmChecks : []).map(fila => [idDe(fila), horaDe(fila)]));
+      horasEnNube = new Map(localEntries.filter(item => esRegistro(item.record) && horaAhora.has(item.id) && horaAhora.get(item.id) !== item.updatedAt).map(item => [item.id, item.updatedAt]));
       borradosNube = new Set(rows.filter(row => row?.datos?.deleted).map(row => row.id));
       pendingByKey.forEach(item => borradosNube.add(item.id));
       // Solo se quitan los borrados que se atendieron: lo que se borró mientras subía sigue en la lista para la siguiente vuelta.

@@ -208,7 +208,7 @@ export function huella(coleccion, fila) {
   if (coleccion === 'machines') return String(fila.id);
   if (coleccion === 'meal.employees') return String(fila.nombre).trim().toUpperCase();
   if (Array.isArray(fila)) return JSON.stringify(fila.filter(x => !(typeof x === 'string' && MARCAS.test(x))));
-  return JSON.stringify(Object.entries(fila).filter(([k]) => !['_supabaseId', '_cloudId', '_cloudUpdatedAt'].includes(k)).sort(([a], [b]) => (a < b ? -1 : 1)));
+  return JSON.stringify(Object.entries(fila).filter(([k]) => !['_supabaseId', '_cloudId', '_cloudUpdatedAt', '_propio'].includes(k)).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 /**

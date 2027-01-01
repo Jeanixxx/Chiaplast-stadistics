@@ -23,6 +23,7 @@ export function poner(db, ruta, valor) {
 }
 
 // ---------- Marcas de sincronización: dos campos en un objeto, dos textos al final en una lista ----------
+// Un preventivo lleva además _propio cuando lo trajo o lo capturó este equipo, aunque otro también lo tenga. No viaja.
 const ID = '__cloudid:', HORA = '__cloudts:';
 const esMarca = x => typeof x === 'string' && (x.startsWith(ID) || x.startsWith(HORA));
 
@@ -38,11 +39,13 @@ export function horaDe(fila) {
 export function sinMarcas(fila) {
   if (Array.isArray(fila)) { const out = fila.slice(); while (out.length && esMarca(out[out.length - 1])) out.pop(); return out; }
   const out = { ...fila };
-  delete out._supabaseId; delete out._cloudId; delete out._cloudUpdatedAt;
+  delete out._supabaseId; delete out._cloudId; delete out._cloudUpdatedAt; delete out._propio;
   return out;
 }
 /** Copia de la fila con ese identificador y esa hora. */
 export const conMarcas = (fila, id, hora) => (Array.isArray(fila) ? [...sinMarcas(fila), ID + id, HORA + (hora || '')] : { ...sinMarcas(fila), _supabaseId: id, _cloudUpdatedAt: hora || '' });
+/** Un preventivo con identificador y hora, que sigue siendo de este equipo si alguna de esas filas lo era. */
+export const conMarcasDe = (registro, id, hora, ...filas) => ({ ...conMarcas(registro, id, hora), ...(filas.some(f => f?._propio) ? { _propio: 1 } : {}) });
 
 export { canon } from '../domain/canon.js';
 
