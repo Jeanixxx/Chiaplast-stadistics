@@ -27,11 +27,12 @@ export function agregarNegligencia(){
   if(horas<=0){toast('Indica las horas paradas (mayor a 0)');return;}
   state.db.negligencia.push({fecha,machine,pieza,jefe,horas,just});
   state.db.history.unshift([fecha,'Gestión financiera integrada',machine,pieza+' — '+just,jefe,horas+' h perdidas']);
+  if(!save()) return;
   const elP=document.getElementById('ng_pieza'); if(elP) elP.value='';
   const elJ=document.getElementById('ng_jefe'); if(elJ) elJ.value='';
-  const elH=document.getElementById('ng_horas'); if(elH) elH.value=0;
+  const elH=document.getElementById('ng_horas'); if(elH) elH.value='';
   const elJust=document.getElementById('ng_just'); if(elJust) elJust.value='';
-  save();renderNegligencia();toast('Registro guardado');
+  renderNegligencia();toast('Registro guardado');
 }
 
 export function negligenciaEliminar(i){if(!confirm('¿Eliminar este registro?'))return;state.db.negligencia.splice(i,1);save();renderNegligencia();}

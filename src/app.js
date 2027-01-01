@@ -15,7 +15,7 @@ import './ui/navigation.js';
 import { clearMachineSelection, onSidePeriodChange, setDashToday, shiftDashDate } from './views/dashboard.js';
 import { agregarMaquinaDB, closeWO, completePm, editKeywords, eliminarMaquinaDB, renderEvents, renderMachineDB, resetMachineDB, updateMaquinaDB } from './views/operations.js';
 import { renderPrediccionesAvanzadas } from './domain/predictions.js';
-import { historyDeleteRow, historyDeleteSelected, historyEditDesc, historyExportSelected, historySelectFiltered, historySelectPage, historyToggleSel, renderHistory } from './views/history.js';
+import { historyDeleteRow, historyDeleteSelected, historyEditDesc, historyExportSelected, historyGoTo, historySelectFiltered, historySelectPage, historyToggleSel, renderHistory } from './views/history.js';
 import { exportPowerBI } from './features/powerbi-export.js';
 import { removePerson, renderPersonAnalysis, renderTeam, savePerson, selectTeamPerson, teamSetField } from './features/team.js';
 import './ui/charts.js';
@@ -26,9 +26,9 @@ import { agregarEmpleadoComida, agregarHistorialComida, archivarSemanaComidas, g
 import { exportData, importData } from './features/respaldo.js';
 import { descargarInforme } from './features/report-pdf.js';
 import { agregarNegligencia, negligenciaEliminar } from './features/purchases.js';
-import { backlogToggleReady, guardarCrew, renderFichaMaquina, renderSemanaPlanta, renderTableroCompra } from './views/backlog.js';
+import { backlogToggleReady, fichaUsarFiltro, guardarCrew, renderFichaMaquina, renderSemanaPlanta, renderTableroCompra } from './views/backlog.js';
 import { crearPmRecomendado, renderPmRecommendations } from './views/pm-recommendations.js';
-import { copiarFinanciero, exportarFinancieroPDF, onFinMachineChange, renderFinanciero, usarHorasRealesFin } from './features/financial.js';
+import { copiarFinanciero, exportarFinancieroPDF, onFinHorasChange, onFinMachineChange, renderFinanciero, usarHorasRealesFin } from './features/financial.js';
 import './bootstrap.js';
 import { mtAddNote, mtAddReminder, mtAddTask, mtCompleteReminder, mtDeleteNote, mtDeleteReminder, mtDeleteTask, mtMoveTask, mtPmAllOk, mtPmCsv, mtPmReset, mtPmSetDate, mtSaveDaily, mtSavePreventive, mtShiftMonth, mtUpdatePmChecklist } from './tools/maintenance-tools.js';
 import './sync/supabase-sync.js';
@@ -56,6 +56,7 @@ Object.assign(window, {
   exportData,
   exportPowerBI,
   exportarFinancieroPDF,
+  fichaUsarFiltro,
   generarSemanaComidas,
   guardarCrew,
   hardRefreshApp,
@@ -63,6 +64,7 @@ Object.assign(window, {
   historyDeleteSelected,
   historyEditDesc,
   historyExportSelected,
+  historyGoTo,
   historySelectFiltered,
   historySelectPage,
   historyToggleSel,
@@ -90,6 +92,7 @@ Object.assign(window, {
   mtShiftMonth,
   mtUpdatePmChecklist,
   negligenciaEliminar,
+  onFinHorasChange,
   onFinMachineChange,
   onSidePeriodChange,
   openModal,

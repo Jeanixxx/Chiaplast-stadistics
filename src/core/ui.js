@@ -4,6 +4,7 @@ import { state } from './state.js';
 
 import { AREAS, syncMachines } from '../domain/machines.js';
 import { iso } from '../domain/dates.js';
+import { VACIO, leerFinanzas } from '../domain/finanzas.js';
 import { esc } from './format.js';
 
 import { entregarArchivo } from './descargas.js';
@@ -59,9 +60,10 @@ export function undoLastChange(){
   if(!UNDO_STACK.length){ toast('No hay cambios para deshacer','err'); return; }
   const last=UNDO_STACK.pop();
   try{
-    state.db=JSON.parse(last.data);
+    const antes=JSON.parse(last.data);
+    localStorage.setItem('SL_CMMS_DB_v2', last.data); // si no cabe, la pantalla se queda como estaba
+    state.db=antes;
     state._prevDbJson=last.data;
-    localStorage.setItem('SL_CMMS_DB_v2', last.data);
     services.render();
     toast('Cambio deshecho');
   }catch{ toast('No se pudo deshacer','err'); }
@@ -74,26 +76,49 @@ export function toggleFocusMode(){
 }
 
 /** Hooks de guardado: el sincronizador se registra aquí (antes se reemplazaba save() globalmente). */
-export const saveHooks = { before: [], after: [] };
+export const saveHooks = { before: [], after: [], fail: [] };
 
+/**
+ * Guarda la base. Devuelve true si quedó en el equipo. Si devuelve false ya avisó «No se guardó» y la memoria volvió a lo
+ * último que sí se guardó: quien llama no debe cerrar la ventana, vaciar los campos ni decir que se guardó.
+ */
 export function save(){
-  if(estaBloqueado()){ anotarGuardadoPendiente(); return; }
-  // Igual que el wrapper original: un error en "antes" impide guardar; un error en "después" se propaga tras guardar.
-  saveHooks.before.forEach(fn=>fn());
-  const result = persistDb();
+  if(estaBloqueado()){
+    // Restaurando: se guarda solo al terminar. Recuperación fallida: no se guarda nada hasta volver a abrir.
+    if(recuperacion.estado!=='fallida'){ anotarGuardadoPendiente(); return true; }
+    regresarALoGuardado();
+    if(state._prevDbJson) avisarNoGuardo(new Error('Recuperación pendiente'));
+    return false;
+  }
+  try{
+    saveHooks.before.forEach(fn=>fn());
+    persistDb();
+  }catch(error){
+    console.error('[Guardar]',error);
+    regresarALoGuardado();
+    saveHooks.fail.forEach(fn=>fn());
+    avisarNoGuardo(error);
+    return false;
+  }
   saveHooks.after.forEach(fn=>fn());
-  return result;
+  return true;
+}
+
+function regresarALoGuardado(){
+  if(!state._prevDbJson) return; // primer guardado al abrir: la memoria es lo que se acaba de leer
+  try{ state.db=JSON.parse(state._prevDbJson); }catch{}
+  try{ services.invalidateHistoryCache(); }catch{}
 }
 
 function persistDb(){
-  try{
-    if(state._prevDbJson){
-      UNDO_STACK.push({data:state._prevDbJson,t:Date.now()});
-      if(UNDO_STACK.length>UNDO_MAX) UNDO_STACK.shift();
-    }
-  }catch{}
-  state._prevDbJson=JSON.stringify(state.db);
-  localStorage.setItem('SL_CMMS_DB_v2',state._prevDbJson);
+  const json=JSON.stringify(state.db);
+  localStorage.setItem('SL_CMMS_DB_v2',json);
+  quitarAvisoNoGuardo();
+  if(state._prevDbJson){
+    UNDO_STACK.push({data:state._prevDbJson,t:Date.now()});
+    if(UNDO_STACK.length>UNDO_MAX) UNDO_STACK.shift();
+  }
+  state._prevDbJson=json;
   recuperacion.otraGuardo=false;
   try{ services.syncMaintenanceStorageFromDb(); }catch{}
   try{ services.invalidateHistoryCache(); }catch{}
@@ -101,46 +126,44 @@ function persistDb(){
   saveFinConfig();
 }
 
-let finCargada=false;
+const FIN_CAMPOS={costoRefaccion:'finCostoRefaccion',horasHombre:'finHorasHombre',costoHora:'finCostoHora',perdidaProd:'finPerdidaProd',multas:'finMultas'};
 
-export function saveFinConfig(){
+const FIN_NOMBRES={costoRefaccion:'costo de la refacción',costoHora:'costo por hora hombre',perdidaProd:'pérdida de producción por hora',multas:'multas'};
+
+let finGuardado=null; // lo que había en los campos la última vez que se cargó o se guardó; null = aún no se carga
+
+const finEnPantalla=()=>Object.fromEntries(Object.entries(FIN_CAMPOS).map(([k,id])=>[k,document.getElementById(id)?.value||'']));
+
+/** Guarda los datos de Justificación de compras solo si la persona cambió algo: nunca valores que nadie capturó. conMaquina: también la máquina. */
+export function saveFinConfig(conMaquina){
+  if(!finGuardado) return;
+  const ahora=finEnPantalla(), hayDinero=c=>Object.keys(FIN_NOMBRES).some(k=>c[k]!=='');
+  if(!conMaquina && JSON.stringify(ahora)===JSON.stringify(finGuardado)) return;
+  if(!hayDinero(ahora) && !hayDinero(finGuardado)) return;
   try{
-    // Al arrancar, los campos aún tienen los valores de fábrica: no deben pisar los que la persona ya guardó.
-    if(!finCargada && localStorage.getItem('SL_FIN_CONFIG')) return;
-    const finConfig={
-      costoRefaccion:document.getElementById('finCostoRefaccion')?.value||'25000',
-      horasHombre:document.getElementById('finHorasHombre')?.value||'8',
-      costoHora:document.getElementById('finCostoHora')?.value||'350',
-      perdidaProd:document.getElementById('finPerdidaProd')?.value||'5000',
-      multas:document.getElementById('finMultas')?.value||'15000',
-      machine:document.getElementById('finMachine')?.value||''
-    };
+    const finConfig=Object.fromEntries(Object.entries(ahora).map(([k,v])=>[k,v===''?VACIO:v]));
+    finConfig.machine=document.getElementById('finMachine')?.value||'';
     localStorage.setItem('SL_FIN_CONFIG',JSON.stringify(finConfig));
-  }catch{}
+    finGuardado=ahora;
+  }catch(error){ avisarNoGuardo(error); }
+}
+
+/** Campos que siguen con el valor que la versión anterior traía de ejemplo. */
+export function finEjemplos(){
+  const {ejemplos}=leerFinanzas(finEnPantalla());
+  return ejemplos.map(k=>FIN_NOMBRES[k]);
 }
 
 export function loadFinConfig(){
-  finCargada=true;
-  try{
-    const raw=localStorage.getItem('SL_FIN_CONFIG');
-    if(!raw) return;
-    const c=JSON.parse(raw);
-    const map={
-      costoRefaccion:'finCostoRefaccion',
-      horasHombre:'finHorasHombre',
-      costoHora:'finCostoHora',
-      perdidaProd:'finPerdidaProd',
-      multas:'finMultas'
-    };
-    Object.entries(map).forEach(([k,id])=>{
-      if(c[k]!=null){ const el=document.getElementById(id); if(el) el.value=c[k]; }
-    });
-    if(c.machine){
-      const sel=document.getElementById('finMachine');
-      if(sel){ /* se aplica tras fillFinMachineSelect */ window._finMachinePref=c.machine; }
-    }
-  }catch{}
+  let c=null;
+  try{ c=JSON.parse(localStorage.getItem('SL_FIN_CONFIG')||'null'); }catch{}
+  const {campos}=leerFinanzas(c);
+  Object.entries(FIN_CAMPOS).forEach(([k,id])=>{ const el=document.getElementById(id); if(el) el.value=campos[k]; });
+  finGuardado=finEnPantalla();
+  if(c?.machine && document.getElementById('finMachine')) window._finMachinePref=c.machine; // se aplica tras fillFinMachineSelect
 }
+
+let noGuardo=''; // aviso que se queda a la vista hasta que algo se guarde o la persona lo cierre
 
 export function toast(msg, type){
   const t=document.getElementById('toast');
@@ -148,11 +171,43 @@ export function toast(msg, type){
   t.textContent=msg;
   t.className='toast show'+(type==='err'?' err':' ok');
   clearTimeout(window._toastTimer);
-  window._toastTimer=setTimeout(()=>{
-    t.classList.remove('show');
-    setTimeout(()=>{ t.style.display='none'; t.className='toast'; }, 280);
-  }, 2600);
+  window._toastTimer=setTimeout(noGuardo?mostrarNoGuardo:ocultarToast, 2600);
   t.style.display='block';
+}
+
+function ocultarToast(){
+  const t=document.getElementById('toast');
+  if(!t) return;
+  t.classList.remove('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer=setTimeout(()=>{ t.style.display='none'; t.className='toast'; }, 280);
+}
+
+/** «No se guardó»: no se quita solo. Un aviso corto puede taparlo un momento, pero vuelve. */
+export function avisarNoGuardo(error){
+  const lleno=error?.name==='QuotaExceededError'||error?.code===22||error?.name==='NS_ERROR_DOM_QUOTA_REACHED';
+  noGuardo='No se guardó. '+(recuperacion.estado==='fallida'?'Cierra la app y vuelve a abrirla.'
+    :lleno?'La memoria de este equipo está llena: baja un respaldo (botón JSON) y borra fotos o registros viejos.'
+      :'Lo que escribiste sigue en la pantalla: inténtalo otra vez.');
+  mostrarNoGuardo();
+}
+
+function mostrarNoGuardo(){
+  const t=document.getElementById('toast');
+  if(!t||!noGuardo) return;
+  clearTimeout(window._toastTimer);
+  const boton=document.createElement('button');
+  boton.type='button'; boton.className='btn'; boton.textContent='Entendido';
+  boton.addEventListener('click',()=>{ noGuardo=''; ocultarToast(); });
+  t.replaceChildren(document.createTextNode(noGuardo),boton);
+  t.className='toast show err fijo';
+  t.style.display='block';
+}
+
+function quitarAvisoNoGuardo(){
+  if(!noGuardo) return;
+  noGuardo='';
+  if(document.getElementById('toast')?.classList.contains('fijo')) ocultarToast();
 }
 
 /** Única salida de archivos de la app: entrega el archivo y avisa. Resuelve a true si se entregó. */
@@ -183,7 +238,6 @@ export function saveUiState(){
       area: state.currentArea,
       machine: state.selectedMachine||'',
       period: services.getDashPeriod(),
-      date: state.dashRefDate,
       dark: document.documentElement.classList.contains('dark'),
       view: state.currentView
     }));
@@ -198,7 +252,7 @@ export function loadUiState(){
     if(s.area==='__ALL__' || AREAS[s.area]) state.currentArea=s.area;
     if(s.machine!=null) state.selectedMachine=s.machine;
     if(['day','week','month'].includes(s.period)) window.dashPeriod=s.period;
-    if(s.date) state.dashRefDate=s.date;
+    // La fecha no se recuerda: la app siempre abre en hoy. Si no, las fallas de hoy quedan en el último día usado.
     if(s.dark) document.documentElement.classList.add('dark');
     if(s.view && Object.prototype.hasOwnProperty.call(VIEW_CONFIG,s.view)) state.currentView=s.view;
   }catch{}

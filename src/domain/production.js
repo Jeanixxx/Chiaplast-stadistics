@@ -2,18 +2,19 @@
 
 import { state } from '../core/state.js';
 
-import { MACHINES, MACHINE_TARGETS, iso, parseKg, parseLocalDate } from './machines.js';
+import { MACHINES, MACHINE_TARGETS, allMachineIds, isAllAreas, iso, parseKg, parseLocalDate } from './machines.js';
 
 state.finData = {
   machine:'',
-  costoRefaccion:25000,
-  horasHombre:8,
-  costoHora:350,
-  perdidaProdHora:5000,
-  multas:15000,
-  costoTotal:0,
-  ahorro:0,
-  porcentajeAhorro:0
+  costoRefaccion:null,
+  horasHombre:null,
+  costoHora:null,
+  perdidaProdHora:null,
+  multas:0,
+  costoTotal:null,
+  ahorro:null,
+  porcentajeAhorro:null,
+  faltan:[]
 };
 
 state.dashRefDate = iso(new Date());
@@ -58,6 +59,28 @@ export function eventsInPeriod(machineId, period, areaOnly, refDate){
 }
 
 export function downtimeMinutes(evs){ return evs.reduce((a,x)=>a+(Number(x.minutes)||0),0); }
+
+/** Paros del periodo que no entran en ningún total: su máquina no está en la Base de máquinas, o no traen máquina. */
+export function fueraDeLista(period, refDate){
+  const {start,end}=periodRange(period, refDate||state.dashRefDate);
+  const lista=new Set(allMachineIds());
+  const evs=(state.db.events||[]).filter(x=>{ if(lista.has(x.machine)) return false; const d=eventDate(x); return d>=start && d<=end; });
+  return {minutes:downtimeMinutes(evs), paros:evs.length, maquinas:[...new Set(evs.map(x=>x.machine||'SIN ASIGNAR'))]};
+}
+
+/** «Fuera de lista: X h» para poner junto al total de toda la planta; '' si no hay o si se ve un área o una máquina. */
+export function textoFueraDeLista(period, refDate){
+  if(!isAllAreas() || state.selectedMachine) return '';
+  const {minutes}=fueraDeLista(period, refDate);
+  return minutes>0?'Fuera de lista: '+(minutes/60).toFixed(1)+' h':'';
+}
+
+/** Kg de un evento: Dato 1 es el objetivo y Dato 2 el desperdicio; lo real es la resta. '' si no trae kg. */
+export function textoKg(ev){
+  const objetivo=parseKg(ev.kgTarget), desperdicio=Math.max(0,parseKg(ev.kgActual)), kg=n=>n.toLocaleString('es-MX',{maximumFractionDigits:0});
+  if(!objetivo && !desperdicio) return '';
+  return (objetivo?`Kg real ${kg(Math.max(0,objetivo-desperdicio))} / obj ${kg(objetivo)} · `:'')+`Desperdicio ${kg(desperdicio)} kg`;
+}
 
 export function productionFromEvents(evs){
   // Método A (reporte diario): Dato1=objetivo, Dato2=muerto reportado.

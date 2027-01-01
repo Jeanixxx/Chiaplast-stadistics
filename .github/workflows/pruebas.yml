@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - etapa-1-respaldo-y-candados
+      - etapa-2-detener-perdidas
   workflow_dispatch:
 
 permissions:
@@ -43,7 +44,7 @@ jobs:
       - name: Install Chromium for the tests
         run: npx playwright install --with-deps chromium
 
-      # Incluye unitarias, respaldo, humo y etapa 1. Usan una nube falsa; no se conectan a Supabase.
+      # Incluye unitarias, respaldo, humo y etapas 1 y 2. Usan una nube falsa; no se conectan a Supabase.
       - name: Run tests
         run: npm test
 

@@ -24,7 +24,7 @@ El workflow **Build Android APK** genera una de dos cosas:
 
 ## Versión
 
-El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.2.0 es 10200.
+El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.3.0 es 10300.
 
 Para avisar de una versión nueva, la app lee `statistics.json` del almacén **privado** `chiaplast-versiones` de Supabase, solo con sesión iniciada. Si no existe, no dice nada. Formato:
 
@@ -54,7 +54,7 @@ La clave de cliente configurada es una publishable key. Nunca agregar una clave 
 ```bash
 npm ci          # dependencias exactas (lockfile)
 npm run build   # genera dist/: bundle JavaScript, HTML, CSS, manifest y service worker
-npm test        # unitarias, respaldo, humo y etapa 1 en Chromium sobre dist/ (requiere Playwright; ver abajo)
+npm test        # unitarias, respaldo, humo y etapas 1 y 2 en Chromium sobre dist/ (requiere Playwright; ver abajo)
 ```
 
 - Las librerías (Chart.js, jsPDF y Supabase) se empaquetan dentro de `dist/app.js`; ya no se cargan desde CDN.
@@ -71,11 +71,24 @@ La aplicación principal mantiene datos en `localStorage`. El sincronizador cubr
 
 El botón **JSON** descarga un archivo con todo lo del equipo: la base, el catálogo de máquinas editado, las listas de preventivos del Dashboard, las fotos de las notas y los valores de finanzas. No incluye la sesión ni datos internos de la sincronización. Lleva una suma de comprobación: un archivo cortado o editado se rechaza.
 
-El botón **⇧** lo restaura (también acepta los respaldos del formato anterior). Enseña cuántos registros hay en el equipo y en el archivo, pregunta, guarda una copia de lo actual (en las descargas y dentro de la app) y aplica todo o nada con la pantalla tapada; si algo falla o la app se cierra a la mitad, los datos vuelven a como estaban. Después, en el panel de sincronización queda el botón «Volver a lo que había antes de restaurar».
+El botón **⇧** lo importa (también acepta los respaldos del formato anterior). Revisa el archivo y abre la ventana «Esto va a cambiar», con cuántos registros son nuevos, cuántos cambian y cuántos se quedan en cada lista. Hay dos opciones:
 
-Un respaldo de antes de la sincronización no trae identificadores: hay que iniciar sesión para restaurarlo, porque así cada registro se reconoce contra la nube y no se sube repetido. La pregunta dice cuántos entrarían como nuevos. Con sesión iniciada no borra nada de la nube: lo más nuevo que haya ahí vuelve a bajar, y lo que ya se borró ahí sigue borrado.
+- **Juntar** (la normal): agrega lo que falta y no borra nada, ni en el equipo ni en la nube. Si un registro está en los dos, queda el que se cambió más tarde; si no se puede saber, el del equipo. Lo que se borró a propósito después del respaldo no regresa, y la ventana dice cuántos son. Las palabras clave, la cuadrilla y los ajustes se quedan los del equipo, salvo que sigan como de fábrica.
+- **Dejar este equipo igual que el archivo**: para un equipo nuevo o recién instalado. Cambia lo del equipo por lo del archivo, después de preguntar otra vez.
+
+En los dos casos guarda antes una copia de lo actual (en las descargas y dentro de la app) y aplica todo o nada con la pantalla tapada; si algo falla o la app se cierra a la mitad, los datos vuelven a como estaban. Después, en el panel de sincronización queda el botón «Volver a lo que había antes de importar».
+
+Un respaldo de antes de la sincronización no trae identificadores: hay que iniciar sesión para importarlo, porque así cada registro se reconoce contra la nube y no se sube repetido. La ventana dice cuántos entrarían como nuevos. Con sesión iniciada no borra nada de la nube: lo más nuevo que haya ahí vuelve a bajar, y lo que ya se borró ahí sigue borrado.
 
 Las personas del equipo no vienen en el código: un equipo nuevo empieza con la lista vacía y la recibe de la nube al iniciar sesión.
+
+### Si algo no se guardó
+
+Cuando la memoria del equipo está llena sale «No se guardó» y se queda a la vista hasta que algo se guarde o se cierre el aviso. La ventana sigue abierta con lo escrito, y tocar Guardar otra vez no repite el registro.
+
+### Paros de máquinas sin dar de alta
+
+Los totales solo suman las máquinas de la Base de máquinas. Al pegar un reporte, la vista previa marca las que no están dadas de alta; sus paros se guardan y se enseñan aparte, junto al total de toda la planta, como «Fuera de lista: X h».
 
 ## Estructura del código
 
@@ -92,11 +105,14 @@ src/
   core/state.js          Estado mutable único (state.db, state.currentView, ...)
   core/services.js       Registro de servicios de capas superiores (render, navegación, selectores); lo completa bootstrap.js
   core/format.js         Escape HTML y badges (puros)
-  core/ui.js             Guardado (save + hooks), notificaciones, preferencias
+  core/ui.js             Guardado (save devuelve false si no cupo + hooks), notificaciones, preferencias
   data/seed.js           Datos iniciales (semilla, sin personas)
   data/respaldo.js       Formato, revisión y plan de restauración de respaldos (puro)
+  data/juntar.js         Junta un respaldo con lo que ya hay en el equipo (puro)
   data/diario.js         Restauración a prueba de cierres: diario y copia previa en IndexedDB
-  domain/dates.js        Fechas locales puras (iso, parseLocalDate, now)
+  domain/dates.js        Fechas locales puras (iso, parseLocalDate, now) y qué hacer al cambiar de día
+  domain/duracion.js     Lee la duración de un paro (puro)
+  domain/finanzas.js     Cálculo de la justificación de compras (puro)
   domain/saneo.js        Limpieza de números en registros que llegan de fuera (puro)
   domain/proxima-falla.js  Cálculo puro de próxima falla (con pruebas unitarias)
   domain/                Reglas de negocio sin DOM: máquinas, clasificación de fallas, producción, predicciones
@@ -113,6 +129,8 @@ tests/respaldo.mjs       Pruebas unitarias de respaldo, restauración, números 
 tests/diario.mjs         Cierres de golpe en cada paso de una restauración
 tests/smoke.mjs          Prueba de humo end-to-end
 tests/etapa1.mjs         Pruebas en navegador con una nube falsa
+tests/etapa2-unit.mjs    Lógica de la etapa 2: duraciones, cambio de día, finanzas, juntar y botones en línea
+tests/etapa2.mjs         Pruebas en navegador de la etapa 2 (memoria llena, reloj, menú, importar)
 ```
 
 Convenciones: los módulos se comunican por `import`/`export`; el estado compartido vive solo en `state`. Las capas bajas (núcleo, dominio, features) no importan vistas ni modales: llaman a `services`, que `bootstrap.js` completa. El grafo de imports no tiene ciclos. Solo los handlers que el HTML invoca (`onclick="..."`) se exponen en `window`.

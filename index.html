@@ -191,7 +191,7 @@
       </div>
       <div class="card">
         <div class="section-title">Horas de paro por causa</div>
-        <div class="muted dashboard-period-note">En el plazo seleccionado</div>
+        <div class="muted dashboard-period-note" id="downtimeNote">En el plazo seleccionado</div>
         <div class="chartbox downtime-cause-chartbox"><canvas id="downtimeChart"></canvas></div>
       </div>
     </div>
@@ -264,6 +264,7 @@
       <button class="btn" onclick="renderSemanaPlanta()">Actualizar</button>
     </div>
     <div class="grid kpis mt" id="spKpis" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))"></div>
+    <div id="spFuera"></div>
   </div>
   <div class="grid layout2 mt">
     <div class="card">
@@ -288,7 +289,7 @@
   <div class="card mt">
     <div class="section-title">Comparativo kg desperdiciados — Método A vs B</div>
     <p class="muted" style="font-size:11px;margin:0 0 10px">
-      <strong>A (reporte diario):</strong> max(Dato1) − max(Dato2) por máquina/día.
+      <strong>A (reporte diario):</strong> el Dato 2 (desperdicio) más alto de cada máquina y día.
       <strong>B (estimado):</strong> capacidad diaria del catálogo × (minutos de paro ÷ 1440).
       La diferencia es esperada: no miden lo mismo.
     </p>
@@ -306,7 +307,7 @@
         <select id="fichaMachineSelect" onchange="renderFichaMaquina()"></select>
       </div>
       <button class="btn primary" onclick="renderFichaMaquina()">Ver ficha</button>
-      <button class="btn" onclick="if(selectedMachine){document.getElementById('fichaMachineSelect').value=selectedMachine;renderFichaMaquina()}">Usar máquina del filtro</button>
+      <button class="btn" onclick="fichaUsarFiltro()">Usar máquina del filtro</button>
     </div>
   </div>
   <div id="fichaContent" class="mt"></div>
@@ -479,8 +480,8 @@
     <div class="flex" style="flex-wrap:wrap;gap:10px;align-items:center">
       <div class="section-title" style="margin:0">Historial técnico consolidado</div>
       <span class="muted" id="historyFilterLabel" style="font-size:12px"></span>
-      <input id="historyFilter" placeholder="Buscar máquina, falla, técnico..." oninput="historyPage=0;renderHistory()" style="max-width:260px;background:#ffffff;border:1px solid var(--line);color:var(--text);padding:8px;border-radius:8px">
-      <select id="historyPageSize" onchange="historyPage=0;renderHistory()" style="background:var(--panel);border:1px solid var(--line);color:var(--text);padding:8px;border-radius:8px">
+      <input id="historyFilter" placeholder="Buscar máquina, falla, técnico..." oninput="historyGoTo(0)" style="max-width:260px;background:#ffffff;border:1px solid var(--line);color:var(--text);padding:8px;border-radius:8px">
+      <select id="historyPageSize" onchange="historyGoTo(0)" style="background:var(--panel);border:1px solid var(--line);color:var(--text);padding:8px;border-radius:8px">
         <option value="30">30 / página</option>
         <option value="50" selected>50 / página</option>
         <option value="100">100 / página</option>
@@ -841,7 +842,7 @@ Ejemplo:
       <div class="field"><label>Máquina</label><select id="ng_m"></select></div>
       <div class="field"><label>Pieza / refacción faltante</label><input id="ng_pieza" placeholder="Ej. rodillo, sensor..."></div>
       <div class="field"><label>Jefe / responsable</label><input id="ng_jefe" placeholder="Nombre del jefe/área"></div>
-      <div class="field"><label>Horas paradas por esta causa</label><input type="number" id="ng_horas" min="0" step="0.5" value="0"></div>
+      <div class="field"><label>Horas paradas por esta causa</label><input type="number" id="ng_horas" min="0" step="0.5"></div>
     </div>
     <div class="field"><label>Justificación</label><textarea id="ng_just" rows="3" placeholder="Explica qué pasó, cuándo se solicitó la pieza y por qué no se compró a tiempo"></textarea></div>
     <div class="actions mt"><button class="btn primary" onclick="agregarNegligencia()">Guardar registro</button></div>
@@ -913,27 +914,28 @@ Ejemplo:
       </div>
       <div class="field" style="margin:0;min-width:120px">
         <label>Costo refacción (MXN)</label>
-        <input type="number" id="finCostoRefaccion" value="25000" min="0" onchange="renderFinanciero()">
+        <input type="number" id="finCostoRefaccion" placeholder="Sin capturar" min="0" onchange="renderFinanciero()">
       </div>
       <div class="field" style="margin:0;min-width:100px">
         <label>Horas de paro</label>
-        <input type="number" id="finHorasHombre" value="8" min="0" step="0.5" onchange="renderFinanciero()">
+        <input type="number" id="finHorasHombre" placeholder="Sin capturar" min="0" step="any" onchange="onFinHorasChange()">
       </div>
       <div class="field" style="margin:0;min-width:120px">
         <label>Costo hora hombre (MXN)</label>
-        <input type="number" id="finCostoHora" value="350" min="0" onchange="renderFinanciero()">
+        <input type="number" id="finCostoHora" placeholder="Sin capturar" min="0" onchange="renderFinanciero()">
       </div>
       <div class="field" style="margin:0;min-width:140px">
         <label>Pérdida producción/h (MXN)</label>
-        <input type="number" id="finPerdidaProd" value="5000" min="0" onchange="renderFinanciero()">
+        <input type="number" id="finPerdidaProd" placeholder="Sin capturar" min="0" onchange="renderFinanciero()">
       </div>
       <div class="field" style="margin:0;min-width:130px">
         <label>Multas/penalizaciones (MXN)</label>
-        <input type="number" id="finMultas" value="15000" min="0" onchange="renderFinanciero()">
+        <input type="number" id="finMultas" placeholder="Sin capturar" min="0" onchange="renderFinanciero()">
       </div>
       <button class="btn" onclick="usarHorasRealesFin()">Usar horas reales del periodo</button>
     </div>
-    <p class="muted" style="font-size:11px;margin:10px 0 0">Compara el costo de comprar la refacción vs. el costo real de una falla (mano de obra + producción perdida + multas). Usa el periodo del panel izquierdo para estimar horas reales.</p>
+    <p class="muted" style="font-size:11px;margin:10px 0 0">Compara el costo de comprar la refacción vs. el costo real de una falla (mano de obra de una persona + producción perdida + multas). Usa el periodo de la barra de arriba para estimar horas reales.</p>
+    <p id="finNota" class="muted" style="font-size:12px;margin:6px 0 0"></p>
   </div>
 
   <div class="grid layout2 mt">
@@ -959,7 +961,7 @@ Ejemplo:
       </div>
       <div class="chartbox-lg"><canvas id="stackedBarChart"></canvas></div>
       <div class="mt" style="font-size:13px;padding:8px;background:#f0fdf4;border-radius:8px;border:1px solid #86efac">
-        <strong>Ahorro potencial:</strong> invertir en refacción evita <span id="finAhorroPctDisplay" style="color:var(--green);font-weight:800">0%</span> del costo total de falla.
+        <strong>Ahorro potencial:</strong> invertir en refacción evita <span id="finAhorroPctDisplay" style="color:var(--green);font-weight:800">—</span> del costo total de falla.
       </div>
     </div>
   </div>
@@ -972,7 +974,7 @@ Ejemplo:
       </div>
       <div class="chartbox-lg"><canvas id="areaChart"></canvas></div>
       <div class="mt" style="font-size:13px;padding:8px;background:#fef2f2;border-radius:8px;border:1px solid #fca5a5">
-        <strong>Tiempo es dinero:</strong> cada hora sin refacción cuesta <span style="color:var(--red);font-weight:800" id="finCostoHoraDisplay">$0</span> (solo producción).
+        <strong>Tiempo es dinero:</strong> cada hora sin refacción cuesta <span style="color:var(--red);font-weight:800" id="finCostoHoraDisplay">—</span> (solo producción).
       </div>
     </div>
     <div class="card">
@@ -982,8 +984,8 @@ Ejemplo:
         <tbody id="finDetalleTable"></tbody>
       </table>
       <div class="mt" style="background:var(--panel2);padding:10px;border-radius:8px">
-        <div class="flex"><strong>COSTO TOTAL REAL</strong><strong style="color:var(--red);font-size:18px" id="finTotalDisplay">$0</strong></div>
-        <div class="flex muted" style="font-size:11px"><span>vs. costo de refacción</span><span id="finComparacionDisplay">+0%</span></div>
+        <div class="flex"><strong>COSTO TOTAL REAL</strong><strong style="color:var(--red);font-size:18px" id="finTotalDisplay">—</strong></div>
+        <div class="flex muted" style="font-size:11px"><span>vs. costo de refacción</span><span id="finComparacionDisplay">—</span></div>
       </div>
       <div class="actions mt">
         <button class="btn green" onclick="exportarFinancieroPDF()">Exportar análisis a PDF</button>
@@ -1000,7 +1002,7 @@ Ejemplo:
     <p id="finRecomendacionTexto" style="font-size:14px;line-height:1.6;margin:10px 0 0">
       El costo de la refacción es <strong style="color:var(--green)" id="finRecomendacionPct">—</strong> del costo total de una falla.
       Invertir en <strong style="color:var(--blue)">stock preventivo</strong> genera un ahorro estimado de
-      <strong style="color:var(--green)" id="finAhorroDisplay">$0</strong> por evento.
+      <strong style="color:var(--green)" id="finAhorroDisplay">—</strong> por evento.
     </p>
   </div>
 </section>
@@ -1015,7 +1017,7 @@ Ejemplo:
   <div id="modalBody"></div>
 </div>
 </div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="app.js" defer></script>
 </body>

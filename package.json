@@ -1,15 +1,15 @@
 {
   "name": "chiaplast-gestion",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "Gestión integral de mantenimiento industrial para Chiaplast (web/PWA, Electron y Android WebView)",
   "main": "electron/main.cjs",
   "scripts": {
     "build": "node scripts/build-web.mjs",
-    "test": "node tests/unit.mjs && node tests/respaldo.mjs && node tests/diario.mjs && node tests/smoke.mjs && node tests/etapa1.mjs",
+    "test": "node tests/unit.mjs && node tests/respaldo.mjs && node tests/diario.mjs && node tests/etapa2-unit.mjs && node tests/smoke.mjs && node tests/etapa1.mjs && node tests/etapa2.mjs",
     "build:windows": "npm run build && electron-builder --win nsis --x64 --ia32 --publish never",
     "android:sync": "npm run build && cap sync android",
-    "test:unit": "node tests/unit.mjs && node tests/respaldo.mjs && node tests/diario.mjs"
+    "test:unit": "node tests/unit.mjs && node tests/respaldo.mjs && node tests/diario.mjs && node tests/etapa2-unit.mjs"
   },
   "dependencies": {
     "@capacitor/core": "8.5.3",

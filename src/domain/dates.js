@@ -17,3 +17,14 @@ export function parseLocalDate(s){
   const d=new Date(str);
   return isNaN(d)?new Date():d;
 }
+
+/**
+ * Qué hacer con la fecha de trabajo cuando el reloj cambia de día con la app abierta.
+ * 'nada' mismo día · 'mover' pasar a hoy · 'esperar' hay una ventana abierta · 'dejar' la persona eligió otra fecha ese mismo día.
+ * visto: último día en que se revisó. elegida: día en que la persona escogió una fecha distinta de hoy, o ''.
+ */
+export function alCambiarDeDia({visto,hoy,fecha,elegida,ventana}){
+  if(hoy===visto) return 'nada';
+  if(ventana) return 'esperar';
+  return fecha!==visto && (elegida===visto||elegida===hoy) ? 'dejar' : 'mover';
+}

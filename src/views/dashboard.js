@@ -7,6 +7,8 @@ import { esc, escAttr, saveUiState, toast } from '../core/ui.js';
 
 import { MACHINES, isAllAreas, iso, parseLocalDate } from '../domain/machines.js';
 
+import { alCambiarDeDia } from '../domain/dates.js';
+
 import { periodRange } from '../domain/production.js';
 
 
@@ -101,7 +103,7 @@ export function onSidePeriodChange(){
   const sideP=document.getElementById('sidePeriodSelect');
   const sideD=document.getElementById('sideRefDateInput');
   if(sideP) window.dashPeriod=sideP.value||'day';
-  if(sideD && sideD.value) state.dashRefDate=sideD.value;
+  if(sideD && sideD.value) elegirFecha(sideD.value);
   services.updateDashPeriodLabel();
   services.render();
 }
@@ -112,17 +114,57 @@ export function shiftDashDate(dir){
   if(p==='day') d.setDate(d.getDate()+dir);
   else if(p==='week') d.setDate(d.getDate()+dir*7);
   else d.setMonth(d.getMonth()+dir);
-  state.dashRefDate=iso(d);
+  elegirFecha(iso(d));
   services.syncPeriodControls();
   services.updateDashPeriodLabel();
   services.render();
 }
 
 export function setDashToday(){
-  state.dashRefDate=iso(new Date());
+  elegirFecha(iso(new Date()));
   services.syncPeriodControls();
   services.updateDashPeriodLabel();
   services.render();
+}
+
+// Fecha de trabajo: la app abre en hoy y pasa sola a hoy a medianoche, salvo que la persona esté viendo otra fecha o tenga una ventana abierta.
+let diaVisto=iso(new Date()), fechaElegida='', avisadoVentana='';
+
+function elegirFecha(fecha){
+  state.dashRefDate=fecha;
+  const hoy=iso(new Date());
+  fechaElegida=fecha===hoy?'':hoy;
+}
+
+export function revisarDia(){
+  const hoy=iso(new Date()), antes=diaVisto;
+  const que=alCambiarDeDia({visto:antes,hoy,fecha:state.dashRefDate,elegida:fechaElegida,ventana:!!document.querySelector('#modal.open')});
+  if(que==='nada') return;
+  if(que==='esperar'){
+    if(avisadoVentana!==hoy) toast('Ya es '+hoy+'. Revisa la fecha de esta ventana antes de guardar.','err');
+    avisadoVentana=hoy;
+    return;
+  }
+  diaVisto=hoy;
+  // Las fechas propuestas que nadie cambió también pasan a hoy, salvo que ya se esté llenando ese formulario.
+  Object.entries({weeklyDate:['weeklyPaste'],ng_fecha:['ng_pieza','ng_jefe','ng_just'],teamRefDate:[],preventiveChecklistDate:[]}).forEach(([id,escritos])=>{
+    const campo=document.getElementById(id);
+    if(campo?.value===antes && !escritos.some(e=>document.getElementById(e)?.value.trim())) campo.value=hoy;
+  });
+  services.pasarFechas(antes,hoy);
+  if(que==='mover'){
+    elegirFecha(hoy);
+    toast('Ya es '+hoy+': la app pasó a hoy');
+  }
+  services.syncPeriodControls();
+  services.updateDashPeriodLabel();
+  services.render();
+}
+
+export function vigilarDia(){
+  setInterval(revisarDia,30000);
+  ['focus','pageshow'].forEach(e=>window.addEventListener(e,revisarDia));
+  document.addEventListener('visibilitychange',revisarDia); // el teléfono detiene los relojes con la app en segundo plano
 }
 
 export function updateDashPeriodLabel(){
@@ -144,7 +186,7 @@ export function updateDashPeriodLabel(){
   const areaTxt=isAllAreas()?'Toda la planta':state.currentArea;
   const machTxt=state.selectedMachine||'Todas las máquinas';
   const ctx=document.getElementById('dashContextLabel');
-  if(ctx) ctx.innerHTML=`<span class="ctx-pill ${pillClass}">📅 ${pillLabel}</span> <strong>${esc(areaTxt)}</strong> · ${esc(machTxt)} · ${esc(txt)}`;
+  if(ctx) ctx.innerHTML=`<span class="ctx-pill ${pillClass}">📅 ${pillLabel}</span> <strong>${esc(areaTxt)}</strong> · ${esc(machTxt)} · ${esc(txt)}`+(state.dashRefDate===iso(new Date())?'':` <span class="ctx-pill ctx-month">No es hoy · hoy es ${iso(new Date())}</span>`);
   const btn=document.getElementById('btnClearMachine');
   if(btn) btn.style.display=state.selectedMachine?'inline-block':'none';
   saveUiState();

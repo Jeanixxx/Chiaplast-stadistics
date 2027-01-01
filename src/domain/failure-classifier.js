@@ -310,7 +310,7 @@ export function reclasificarEventosExistentes(force){
     Object.assign(ev, camposClasificacion(ev.desc));
     n++;
   });
-  if(n){ save(); toast(n+' eventos clasificados (4 niveles)'); }
+  if(n){ if(save()) toast(n+' eventos clasificados (4 niveles)'); }
   else toast('Todos los eventos ya tienen clasificación');
   return n;
 }

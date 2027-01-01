@@ -3,7 +3,7 @@ import { services } from '../core/services.js';
 
 import { state } from '../core/state.js';
 
-import { badge, esc, toast } from '../core/ui.js';
+import { badge, esc, save, toast } from '../core/ui.js';
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
@@ -11,7 +11,7 @@ import { MACHINE_TARGETS, iso } from '../domain/machines.js';
 
 import { ensurePerson } from './team.js';
 
-import { durationToHours, durationToMinutes, normalizeMachine, parseDuration } from './weekly-import.js';
+import { SIN_ALTA, avisoSinAlta, avisosImportadas, durationToHours, durationToMinutes, estadoFila, normalizeMachine, parseDuration, sinAlta, verDuracion } from './weekly-import.js';
 
 
 // ================= REPORTE MENSUAL =================
@@ -74,7 +74,7 @@ function parseMonthlyRows(text){
         duration = c.find(v=>/^\d{1,2}:\d{2}$/.test(v)) || duration;
       }
       // Ajuste: a veces la descripción arrastra horas si no había tabs
-      if(!duration){
+      if(!duration && !line.includes('\t')){
         const dm = description.match(/(\d{1,2}:\d{2})\s*$/);
         if(dm){ duration=dm[1]; description=description.replace(/\s*\d{1,2}:\d{2}\s*$/,'').trim(); }
       }
@@ -108,10 +108,8 @@ export function previewMonthlyImport(){
     if(!r.machine || r.machine==='SIN ASIGNAR') miss.push('máquina');
     if(!r.description) miss.push('descripción');
     if(!r.duration) miss.push('duración');
-    else {
-      const pd=parseDuration(r.duration);
-      if(!pd.ok) miss.push('duración ilegible ("'+r.duration+'")');
-    }
+    else if(!parseDuration(r.duration).ok) miss.push('duración ilegible ("'+r.duration+'")');
+    if(sinAlta(r.machine)) miss.push(r.machine+': '+SIN_ALTA);
     if(miss.length){ warn++; issues.push('Fila '+(r.row||i+1)+': '+miss.join(', ')); }
     else ok++;
     return miss;
@@ -120,14 +118,14 @@ export function previewMonthlyImport(){
     ? `<div class="notice"><strong>Indicador:</strong> ${ok} correctas · ${warn} con observaciones · ${rows.length} filas detectadas</div>`
     : `<div class="success"><strong>✓ Indicador:</strong> ${ok}/${rows.length} filas correctas — listo para importar</div>`;
   box.innerHTML=`
-    ${head}
+    ${head}${avisoSinAlta(rows)}
     <div style="overflow:auto;margin-top:10px">
       <table>
         <thead><tr><th>#</th><th>Fecha</th><th>Tipo</th><th>Equipo original</th><th>Máquina</th><th>Descripción</th><th>Inicio</th><th>Fin</th><th>Duración</th><th>Estado</th></tr></thead>
         <tbody>
           ${rows.map((r,i)=>{
             const miss=rowStatus[i];
-            const st=miss.length?`<span class="badge b-warn">Incompleto</span>`:`<span class="badge b-ok">OK</span>`;
+            const st=estadoFila(r,miss);
             return `<tr>
             <td>${esc(r.row)}</td>
             <td>${r.date?esc(r.date):'<span class="badge b-bad">'+esc(r.dateRaw)+'</span>'}</td>
@@ -137,7 +135,7 @@ export function previewMonthlyImport(){
             <td>${esc(r.description)}</td>
             <td>${esc(r.start)}</td>
             <td>${esc(r.end)}</td>
-            <td>${esc(r.duration)}</td>
+            <td>${verDuracion(r.duration)}</td>
             <td>${st}</td>
           </tr>`;
           }).join('')}
@@ -148,6 +146,7 @@ export function previewMonthlyImport(){
       <strong>Cómo se interpreta:</strong> OK = fecha, máquina, descripción y duración legibles.
       Incompleto = falta campo o duración no legible (puedes importar igual; las filas sin fecha se omiten al importar).
       Los kg desperdiciados del periodo se estiman con <em>capacidad diaria de la máquina × (minutos de paro / 1440)</em> cuando no hay Dato1/Dato2 del reporte diario.
+      Sin alta = ${SIN_ALTA}: el paro se guarda, pero se cuenta aparte como «Fuera de lista».
       ${issues.length?`<br><br><strong>Detalle:</strong><br>${issues.slice(0,15).map(esc).join('<br>')}${issues.length>15?'<br>…':''}`:''}
     </div>`;
 }
@@ -213,10 +212,11 @@ export function importMonthlyReport(){
     imported++;
   });
 
-    document.getElementById('monthlyImportSummary').innerHTML=
+  if(!save()) return; // lo pegado sigue en el cuadro
+  document.getElementById('monthlyImportSummary').innerHTML=
     `<div class="success"><strong>${imported} intervenciones agregadas</strong>${skipped?` · ${skipped} omitidas (sin fecha válida)`:''}.<br>
     Referencia: ${esc(ref)} • Responsable: ${esc(techLabel)}${area?' • Área: '+esc(area):''}<br>
-    No se eliminaron ni omitieron registros con fecha válida.</div>`;
+    No se eliminaron ni omitieron registros con fecha válida.</div>${avisosImportadas(rows.filter(r=>r.date))}`;
 
   document.getElementById('monthlyPreview').innerHTML='';
   document.getElementById('monthlyPaste').value='';

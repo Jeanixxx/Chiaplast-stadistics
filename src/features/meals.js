@@ -76,7 +76,7 @@ export function generarSemanaComidas(){
 
   semana.push({dia:MEAL_DIAS[i],fecha:iso(fecha),manana:eM?eM.nombre:'SIN DISPONIBLE',tarde:eT?eT.nombre:'SIN DISPONIBLE'});
  }
- state.db.meal.semanaActual=semana;save();renderMealBoard();renderMealEmpleados();
+ state.db.meal.semanaActual=semana;if(!save())return;renderMealBoard();renderMealEmpleados();
  toast(relajado?'Semana generada (hubo que repetir a alguien: no alcanzó personal disponible)':'Semana generada, nadie se repite');
 }
 
@@ -95,12 +95,12 @@ export function archivarSemanaComidas(){
   if(d.manana!=='SIN DISPONIBLE')state.db.meal.historial.push({fecha:d.fecha,dia:d.dia,turno:'Mañana',empleado:d.manana});
   if(d.tarde!=='SIN DISPONIBLE')state.db.meal.historial.push({fecha:d.fecha,dia:d.dia,turno:'Tarde',empleado:d.tarde});
  });
- state.db.meal.semanaActual=[];save();renderMealBoard();renderMealHistorial();toast('Semana guardada en historial');
+ state.db.meal.semanaActual=[];if(!save())return;renderMealBoard();renderMealHistorial();toast('Semana guardada en historial');
 }
 
 export function limpiarSemanalComidas(){
  if(!confirm('¿Poner en No el turno de noche y vaciar las ausencias de todos?'))return;
- state.db.meal.employees.forEach(e=>{e.turnoNoche=false;e.ausencias='';});save();renderMealEmpleados();toast('Datos semanales limpiados');
+ state.db.meal.employees.forEach(e=>{e.turnoNoche=false;e.ausencias='';});if(!save())return;renderMealEmpleados();toast('Datos semanales limpiados');
 }
 
 export function agregarEmpleadoComida(){
@@ -109,8 +109,9 @@ export function agregarEmpleadoComida(){
  const grupo=document.getElementById('m_grupo').value;
  const id=numero(state.db.meal.config.nextId)||(Math.max(0,...state.db.meal.employees.map(e=>numero(e.id)))+1);
  state.db.meal.employees.push({id,nombre,grupo,turnoNoche:false,enCapacitacion:false,ausencias:'',ultimaFecha:'',vecesAsignado:0,activo:true});
- state.db.meal.config.nextId=id+1;document.getElementById('m_nombre').value='';
- save();renderMealEmpleados();toast('Empleado agregado');
+ state.db.meal.config.nextId=id+1;
+ if(!save())return;
+ document.getElementById('m_nombre').value='';renderMealEmpleados();toast('Empleado agregado');
 }
 
 export function renderMealEmpleados(){
@@ -134,7 +135,7 @@ export function renderMealEmpleados(){
  </tr>`}).join('')||'<tr><td colspan="9" class="empty">Sin empleados</td></tr>';
 }
 
-export function mealSetField(id,field,value){const e=state.db.meal.employees.find(x=>x.id===id);if(!e)return;e[field]=value;save();if(field==='turnoNoche'||field==='enCapacitacion'||field==='activo')renderMealEmpleados();}
+export function mealSetField(id,field,value){const e=state.db.meal.employees.find(x=>x.id===id);if(!e)return;e[field]=value;if(!save()||field==='turnoNoche'||field==='enCapacitacion'||field==='activo')renderMealEmpleados();}
 
 export function mealEliminarEmpleado(id){const e=state.db.meal.employees.find(x=>x.id===id);if(!e)return;if(!confirm(`¿Eliminar a ${e.nombre} de la lista? Su historial ya guardado no se borra.`))return;state.db.meal.employees=state.db.meal.employees.filter(x=>x.id!==id);save();renderMealEmpleados();}
 
@@ -143,7 +144,8 @@ export function agregarHistorialComida(){
  if(!fecha||!nombre){toast('Completa fecha y nombre');return}
  const d=mParseISO(fecha);
  state.db.meal.historial.push({fecha,dia:MEAL_DIAS[mNumDia(d)-1],turno,empleado:nombre});
- document.getElementById('mh_nombre').value='';save();renderMealHistorial();renderMealEmpleados();toast('Agregado al historial');
+ if(!save())return;
+ document.getElementById('mh_nombre').value='';renderMealHistorial();renderMealEmpleados();toast('Agregado al historial');
 }
 
 export function recalcularComidas(){
@@ -154,7 +156,8 @@ export function recalcularComidas(){
   if(regs.length>0){e.vecesAsignado=regs.length;e.ultimaFecha=regs.reduce((max,r)=>r.fecha>max?r.fecha:max,regs[0].fecha);}
   else e.vecesAsignado=0;
  });
- save();renderMealEmpleados();renderMealHistorial();toast('Recalculado desde el historial');
+ if(!save())return;
+ renderMealEmpleados();renderMealHistorial();toast('Recalculado desde el historial');
 }
 
 export function mealEliminarHistorial(idx){if(!confirm('¿Eliminar este registro del historial?'))return;state.db.meal.historial.splice(idx,1);save();renderMealHistorial();renderMealEmpleados();}

@@ -1,9 +1,9 @@
-/** Módulo: features/respaldo.js — exportar y restaurar el respaldo completo (botones JSON y ⇧ de la barra). */
+/** Módulo: features/respaldo.js — exportar, juntar y restaurar el respaldo completo (botones JSON y ⇧ de la barra). */
 import { services } from '../core/services.js';
 
 import { state } from '../core/state.js';
 
-import { descargarArchivo, save, toast } from '../core/ui.js';
+import { descargarArchivo, esc, save, toast } from '../core/ui.js';
 
 import { bloquearPantalla, desbloquearPantalla } from '../core/bloqueo.js';
 
@@ -16,6 +16,10 @@ import { esAndroid } from '../core/descargas.js';
 import { iso } from '../domain/dates.js';
 
 import { ETIQUETAS, adoptarIds, aplicarPlan, contar, crearRespaldo, leerLocales, leerRespaldo, planDeRestauracion, sinIdentificador } from '../data/respaldo.js';
+
+import { planDeJuntar } from '../data/juntar.js';
+
+import { MACHINE_DB } from '../domain/machines.js';
 
 import { CLAVE_EN_CURSO, abrirBase, aplicarConDiario, leerCopiaPrevia } from '../data/diario.js';
 
@@ -111,15 +115,15 @@ const lleno = error => error?.name === 'QuotaExceededError' || error?.code === 2
 /** Todo lo que se va a guardar en la copia: si cambia antes de escribir, la copia ya no sirve. */
 const huellaActual = () => JSON.stringify([state.db, leerLocales(localStorage, state.db)]);
 
-/** Con la pantalla tapada: copia lo actual, revisa que nada cambió y escribe todo o nada. */
-async function reemplazarDatos(respaldo) {
+/** Con la pantalla tapada: copia lo actual, revisa que nada cambió y escribe todo o nada. hacerPlan() se llama al final, con los datos ya quietos. */
+async function escribirDatos(hacerPlan) {
   if (recuperacion.otraGuardo) throw new Alto('Hay cambios hechos en otra ventana de la app. Cierra las demás, vuelve a abrir esta e inténtalo de nuevo. No se cambió nada.');
   const antes = huellaActual(), igual = () => huellaActual() === antes && !recuperacion.otraGuardo;
   const nombre = 'Chiaplast_Statistics_antes_de_restaurar_' + sello() + '.json';
   const copia = await guardarCopia(nombre, 'Copia de lo actual descargada');
-  if (!copia) { await esperar(1500); throw new Alto('Sin la copia de lo actual no se restaura. No se cambió nada.'); }
+  if (!copia) { await esperar(1500); throw new Alto('Sin la copia de lo actual no se importa. No se cambió nada.'); }
   if (!esAndroid()) await esperar(1500); // que la descarga arranque antes de recargar la página
-  const plan = planDeRestauracion(localStorage, state.db, respaldo);
+  const plan = hacerPlan();
   try {
     if (!hayIndexedDB()) throw Object.assign(new Error('Sin IndexedDB'), { sinDiario: true });
     await aplicarConDiario({ almacen: localStorage, base: abrirBase(window.indexedDB, 60000), plan, copia, igual });
@@ -130,24 +134,29 @@ async function reemplazarDatos(respaldo) {
   }
   // Un navegador no avisa si la descarga se canceló, y esta vez no hay copia dentro de la app.
   if (!esAndroid() && !confirm('No se pudo guardar la copia de lo actual dentro de la app.\n\n¿Ya está en tus descargas el archivo ' + nombre + '?')) {
-    throw new Alto('Sin la copia de lo actual no se restaura. No se cambió nada.');
+    throw new Alto('Sin la copia de lo actual no se importa. No se cambió nada.');
   }
   if (!igual()) throw Object.assign(new Error('Los datos cambiaron'), { cambio: true });
   aplicarPlan(localStorage, plan);
   localStorage.removeItem(CLAVE_EN_CURSO);
 }
 
-/** Pregunta, tapa la pantalla, reemplaza y recarga. Solo una ventana a la vez; las demás se tapan al ver la señal. */
+/** Pregunta y deja el equipo igual que el archivo. */
 async function restaurar(respaldo, titulo) {
   const nuevos = await prepararIds(respaldo);
   if (!confirm(preguntaRestaurar(respaldo, nuevos, titulo))) { toast('Restauración cancelada. No se cambió nada.'); return; }
+  await aplicarYRecargar(() => planDeRestauracion(localStorage, state.db, respaldo), 'Respaldo restaurado');
+}
+
+/** Tapa la pantalla, escribe y recarga. Solo una ventana a la vez; las demás se tapan al ver la señal. */
+async function aplicarYRecargar(hacerPlan, aviso) {
   await esperarSincronizacion();
   const hecho = await conCandado(async () => {
     bloquearPantalla(RESTAURANDO);
     try {
       localStorage.setItem(CLAVE_EN_CURSO, String(Date.now()));
-      await reemplazarDatos(respaldo);
-      try { sessionStorage.setItem(CLAVE_AVISO, 'Respaldo restaurado'); } catch {}
+      await escribirDatos(hacerPlan);
+      try { sessionStorage.setItem(CLAVE_AVISO, aviso); } catch {}
     } catch (error) {
       if (!error.pendiente) {
         localStorage.removeItem(CLAVE_EN_CURSO);
@@ -162,6 +171,59 @@ async function restaurar(respaldo, titulo) {
   if (hecho === false) throw new Alto('Otra ventana está restaurando un respaldo. No se cambió nada.');
 }
 
+/** Ventana «Esto va a cambiar». Resuelve a 'juntar', 'igual' (dejar el equipo como el archivo) o null si se cierra. */
+function ventanaJuntar(respaldo, j, avisos) {
+  const modal = document.getElementById('modal'), cuerpo = document.getElementById('modalBody');
+  const filas = Object.keys(ETIQUETAS).filter(k => j.resumen[k] && (j.resumen[k].nuevos || j.resumen[k].cambian || j.resumen[k].quedan))
+    .sort((a, b) => Number(!!(j.resumen[b].nuevos + j.resumen[b].cambian)) - Number(!!(j.resumen[a].nuevos + j.resumen[a].cambian)));
+  const num = n => (n ? `<strong>${n}</strong>` : '<span class="muted">0</span>');
+  const nada = !j.nuevos && !j.cambian && !j.ajustes.length;
+  document.getElementById('modalTitle').textContent = 'Esto va a cambiar';
+  cuerpo.innerHTML = `<p class="muted" style="margin:0 0 8px">Respaldo ${esc(respaldo.creado ? 'del ' + fechaLegible(respaldo.creado) : 'de una versión anterior')}</p>
+    <div class="success"><strong>${nada ? 'Este equipo ya tiene todo lo del archivo.' : 'Se junta con lo que ya hay aquí.'}</strong> No se borra nada, ni en este equipo ni en la nube. Si un registro está en los dos, queda el que se cambió más tarde.</div>
+    ${avisos.map(a => `<div class="notice">${esc(a)}</div>`).join('')}
+    <div style="overflow:auto"><table><thead><tr><th>En este equipo</th><th>Nuevos</th><th>Cambian</th><th>Se quedan igual</th></tr></thead><tbody id="importarTabla">${filas.map(k => `<tr data-clave="${esc(k)}"><td>${esc(ETIQUETAS[k])}</td><td>${num(j.resumen[k].nuevos)}</td><td>${num(j.resumen[k].cambian)}</td><td>${j.resumen[k].quedan}</td></tr>`).join('')}</tbody></table></div>
+    <div class="actions mt"><button class="btn primary" type="button" id="importarJuntar"${nada ? ' disabled' : ''}>Juntar</button><button class="btn" type="button" id="importarCancelar">Cancelar</button></div>
+    <div class="item mt"><button class="btn" type="button" id="importarIgual">Dejar este equipo igual que el archivo</button>
+      <div class="muted" style="font-size:11px;margin-top:6px">Para un equipo nuevo o recién instalado. Aquí solo queda lo del archivo: lo que este equipo tenga de más se quita de él.</div></div>`;
+  document.querySelector('#modal .modal-box').onkeydown = null; // Enter sobre «Cancelar» no debe juntar
+  modal.classList.add('open');
+  return new Promise(resolve => {
+    const fin = valor => { vigia.disconnect(); resolve(valor); };
+    // Cerrar, Escape u otra ventana encima cuentan como cancelar.
+    const vigia = new MutationObserver(() => { if (!modal.classList.contains('open') || !document.getElementById('importarJuntar')) fin(null); });
+    vigia.observe(modal, { attributes: true, attributeFilter: ['class'] });
+    vigia.observe(cuerpo, { childList: true });
+    [['importarJuntar', 'juntar'], ['importarIgual', 'igual'], ['importarCancelar', null]].forEach(([id, valor]) =>
+      document.getElementById(id).addEventListener('click', () => { fin(valor); modal.classList.remove('open'); }));
+  });
+}
+
+/** Enseña qué cambiaría y junta. La nube se consulta antes para no regresar lo que ya se borró ahí. */
+async function juntar(respaldo) {
+  const sync = services.estadoSync(), nuevosSinId = Object.values(await prepararIds(respaldo)).reduce((a, n) => a + n, 0);
+  let conNube = false;
+  if (sync.sesion && !sync.sinNube) { await esperarSincronizacion(); conNube = !!await services.sincronizarAhora(); }
+  const calcular = () => planDeJuntar(localStorage, state.db, respaldo, { enNube: services.borradosEnNube(), conNube, fabrica: MACHINE_DB });
+  const visto = j => JSON.stringify([j.resumen, j.ajustes]);
+  for (;;) {
+    const j = calcular();
+    const quien = await ventanaJuntar(respaldo, j, [
+      j.borrados ? j.borrados + ' registro(s) del archivo ya se borraron o están fuera del catálogo de este equipo: no regresan.' : '',
+      j.resumen['meal.semanaActual']?.aparte ? 'El rol de comidas de la semana se queda como está aquí.' : '',
+      j.ajustes.length ? 'Se toman del archivo porque aquí siguen de fábrica: ' + j.ajustes.join(', ') + '.' : '',
+      nuevosSinId ? 'El archivo es de una versión antigua: ' + nuevosSinId + ' registro(s) no se encontraron iguales. Si alguno se corrigió o se borró después del respaldo, quedará repetido.' : '',
+      respaldo.omitidos ? 'Renglones dañados que se omiten: ' + respaldo.omitidos + '.' : '',
+      !conNube && !sync.sinNube ? 'No se pudo consultar la nube. Si algo de esto ya se borró o se corrigió en otro equipo, se acomodará al sincronizar.' : '',
+    ].filter(Boolean));
+    if (quien === 'igual') return restaurar(respaldo);
+    if (quien !== 'juntar') { toast('Importación cancelada. No se cambió nada.'); return; }
+    await esperarSincronizacion();
+    if (visto(calcular()) !== visto(j)) { toast('Mientras veías la ventana llegaron cambios. Revisa los números otra vez.', 'err'); continue; }
+    return aplicarYRecargar(() => calcular().plan, 'Respaldo juntado');
+  }
+}
+
 let restaurando = false;
 
 async function intentar(hacer) {
@@ -174,11 +236,11 @@ async function intentar(hacer) {
     if (!(error instanceof Alto)) console.error('[Respaldo]', error);
     toast(error instanceof Alto ? error.message
       : error.cambio ? 'Los datos cambiaron mientras se hacía la copia. Inténtalo de nuevo. No se cambió nada.'
-        : lleno(error) ? 'No hay espacio suficiente en este equipo para restaurar. No se cambió nada.' : 'No se pudo restaurar. No se cambió nada.', 'err');
+        : lleno(error) ? 'No hay espacio suficiente en este equipo para importar. No se cambió nada.' : 'No se pudo importar. No se cambió nada.', 'err');
   } finally { restaurando = false; }
 }
 
-/** Restaura un respaldo elegido: revisa, pregunta, guarda una copia de lo actual, aplica todo o nada y recarga la app. */
+/** Importa un respaldo elegido: revisa, enseña qué cambiaría, guarda una copia de lo actual, aplica todo o nada y recarga la app. */
 export async function importData(e) {
   const campo = e?.target, archivo = campo?.files?.[0];
   if (!archivo) return;
@@ -187,7 +249,7 @@ export async function importData(e) {
     try { texto = await leerTexto(archivo); } catch { throw new Alto('No se pudo leer el archivo. No se cambió nada.'); }
     const respaldo = leerRespaldo(texto);
     if (!respaldo.ok) throw new Alto(respaldo.error);
-    await restaurar(respaldo);
+    await juntar(respaldo);
   });
   if (campo && 'value' in campo) campo.value = ''; // permite volver a elegir el mismo archivo
 }
@@ -198,7 +260,7 @@ export async function iniciarCopiaPrevia() {
   if (!caja || !boton) return;
   await recuperacion.revisada;
   if (!recuperacion.fechaCopia) return;
-  const titulo = 'Volver a lo que había antes de restaurar (' + fechaLegible(recuperacion.fechaCopia) + ')';
+  const titulo = 'Volver a lo que había antes de importar (' + fechaLegible(recuperacion.fechaCopia) + ')';
   boton.textContent = titulo;
   caja.hidden = false;
   boton.addEventListener('click', () => intentar(async () => {

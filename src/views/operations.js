@@ -8,9 +8,9 @@ import { argJs, badge, emptyState, esc, escAttr, flashLastTableRow, save, toast 
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
-import { MACHINES, MACHINE_DB, MACHINE_TARGETS, isAllAreas, iso, parseKg, parseLocalDate, persistMachineDB, rebuildAreasFromLive } from '../domain/machines.js';
+import { MACHINES, MACHINE_DB, MACHINE_TARGETS, isAllAreas, iso, parseLocalDate, persistMachineDB } from '../domain/machines.js';
 
-import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes, periodRange, productionFromEvents } from '../domain/production.js';
+import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes, periodRange, productionFromEvents, textoKg } from '../domain/production.js';
 
 import { machineFilter } from '../features/weekly-import.js';
 
@@ -60,7 +60,7 @@ export function renderPm(){
 
 export function completePm(i){
  state.db.pm[i][3]=iso(new Date()); const d=new Date(); d.setDate(d.getDate()+({'Semanal':7,'Quincenal':15,'Mensual':30,'Trimestral':90,'Diaria':1}[state.db.pm[i][2]]||30));state.db.pm[i][4]=iso(d);
- state.db.history.unshift([iso(new Date()),'Preventivo',state.db.pm[i][0],`Ejecutado: ${state.db.pm[i][1]}`,'Usuario','Cerrado']);save();services.render();toast('Preventivo ejecutado y reprogramado');
+ state.db.history.unshift([iso(new Date()),'Preventivo',state.db.pm[i][0],`Ejecutado: ${state.db.pm[i][1]}`,'Usuario','Cerrado']);if(!save()) return;services.render();toast('Preventivo ejecutado y reprogramado');
 }
 
 export function renderWO(){
@@ -90,7 +90,8 @@ export function closeWO(id){
   if(!confirm('¿Cerrar la OT '+id+' de '+x.machine+'?')) return;
   x.status='Cerrada';
   state.db.history.unshift([iso(new Date()),'Correctivo',x.machine,x.fault,x.technician,'Cerrado']);
-  save();services.render();toast('OT cerrada');
+  if(!save()) return;
+  services.render();toast('OT cerrada');
   flashLastTableRow('woTable');
 }
 
@@ -124,7 +125,7 @@ export function renderEvents(){
      <div class="flex"><strong>${esc(x.machine)} • ${esc(x.type)}</strong><span style="display:flex;gap:6px;flex-wrap:wrap">${catBadge}${badge(x.severity)}</span></div>
      <div style="font-size:11px;margin:4px 0;color:var(--muted)">${esc(niveles||'Sin desglose semántico')}</div>
      <div style="font-size:12px;margin:4px 0">${esc(x.desc)}</div>
-     <div class="muted" style="font-size:10px">${esc(x.date)} • Paro: ${Number(x.minutes)||0} min${x.kgTarget||x.kgActual?` • Kg ${parseKg(x.kgActual)}/${parseKg(x.kgTarget)}`:''}${keys?' · 🔑 '+esc(keys):''}</div>
+     <div class="muted" style="font-size:10px">${esc(x.date)} • Paro: ${Number(x.minutes)||0} min${textoKg(x)?' • '+textoKg(x):''}${keys?' · 🔑 '+esc(keys):''}</div>
    </div>`;
  }).join('')||'<div class="empty">Sin eventos en el filtro actual (área / máquina / periodo)</div>';
 
@@ -189,7 +190,8 @@ export function editKeywords(){
  const val=prompt('Palabras clave a buscar en las descripciones de fallas (separadas por coma):', cur);
  if(val===null)return;
  state.db.keywords=val.split(',').map(s=>s.trim()).filter(Boolean);
- save();renderKeywordChart();
+ if(!save()) return;
+ renderKeywordChart();
 }
 
 function renderKeywordChart(scopedEvents){
@@ -238,8 +240,7 @@ export function updateMaquinaDB(i,field,val){
   if(!state.LIVE_MACHINE_DB[i]) return;
   if(field==='dailyKg') state.LIVE_MACHINE_DB[i].dailyKg=Number(val)||0;
   else state.LIVE_MACHINE_DB[i][field]=String(val||'').trim();
-  persistMachineDB();
-  toast('Máquina actualizada');
+  if(persistMachineDB()) toast('Máquina actualizada');
   renderMachineDB();
   services.render();
 }
@@ -248,10 +249,10 @@ export function eliminarMaquinaDB(i){
   if(!state.LIVE_MACHINE_DB[i]) return;
   if(!confirm('¿Quitar '+state.LIVE_MACHINE_DB[i].code+' del catálogo?')) return;
   state.LIVE_MACHINE_DB.splice(i,1);
-  persistMachineDB();
+  const guardado=persistMachineDB();
   renderMachineDB();
   services.render();
-  toast('Máquina eliminada del catálogo');
+  if(guardado) toast('Máquina eliminada del catálogo');
 }
 
 export function agregarMaquinaDB(){
@@ -261,25 +262,23 @@ export function agregarMaquinaDB(){
   if(!code||!code.trim()) return;
   const kg=prompt('Capacidad kg/día:','0');
   state.LIVE_MACHINE_DB.push({area:area.trim()||'Sin área', code:code.trim(), dailyKg:Number(kg)||0});
-  persistMachineDB();
+  const guardado=persistMachineDB();
   const af=document.getElementById('mdbAreaFilter');
   if(af){ af.dataset.filled=''; }
   renderMachineDB();
   services.render();
-  toast('Máquina agregada');
+  if(guardado) toast('Máquina agregada');
 }
 
 export function resetMachineDB(){
   if(!confirm('¿Restaurar el catálogo original de máquinas? Se perderán altas/bajas locales.')) return;
   state.LIVE_MACHINE_DB=MACHINE_DB.map(r=>({area:r.area,code:r.code,dailyKg:Number(r.dailyKg)||0}));
-  localStorage.removeItem('SL_MACHINE_DB_CUSTOM');
-  rebuildAreasFromLive();
-  persistMachineDB();
+  const guardado=persistMachineDB();
   const af=document.getElementById('mdbAreaFilter');
   if(af){ af.dataset.filled=''; }
   renderMachineDB();
   services.render();
-  toast('Catálogo restaurado');
+  if(guardado) toast('Catálogo restaurado');
 }
 
 export function renderCards(){ renderMachineDB(); }

@@ -2,7 +2,7 @@
 
 import { state } from '../core/state.js';
 
-import { esc, escAttr } from '../core/ui.js';
+import { avisarNoGuardo, esc, escAttr } from '../core/ui.js';
 
 import { MACHINE_DB, iso } from '../domain/machines.js';
 
@@ -14,7 +14,7 @@ function readPreventiveChecklist(date){try{return JSON.parse(localStorage.getIte
 export function togglePreventiveMachine(machineId,checked){
   const date=document.getElementById('preventiveChecklistDate')?.value||state.dashRefDate;
   const checklist=readPreventiveChecklist(date);checklist[machineId]=!!checked;
-  try{localStorage.setItem(preventiveChecklistKey(date),JSON.stringify(checklist));}catch{}
+  try{localStorage.setItem(preventiveChecklistKey(date),JSON.stringify(checklist));}catch(error){avisarNoGuardo(error);renderPreventiveChecklist();return;} // la casilla vuelve a como estaba
   const label=[...document.querySelectorAll('.preventive-machine-item')].find(el=>el.querySelector('input')?.dataset.machine===machineId);
   if(label)label.classList.toggle('is-done',!!checked);
   renderPreventiveChecklistSummary(date);

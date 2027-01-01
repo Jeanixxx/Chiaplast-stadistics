@@ -5,7 +5,9 @@ import { Chart } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
-import { descargarArchivo, esc, saveFinConfig, toast } from '../core/ui.js';
+import { descargarArchivo, esc, finEjemplos, saveFinConfig, toast } from '../core/ui.js';
+
+import { calcularFinanciero } from '../domain/finanzas.js';
 
 import { MACHINES, iso } from '../domain/machines.js';
 
@@ -29,8 +31,10 @@ export function onFinMachineChange(){
   const m=document.getElementById('finMachine')?.value||'';
   if(m) usarHorasRealesFin(false);
   else renderFinanciero();
-  saveFinConfig();
+  saveFinConfig(true);
 }
+
+let notaHoras=''; // de dónde salieron las horas, para decirlo en pantalla
 
 export function usarHorasRealesFin(showToast){
   const machine=document.getElementById('finMachine')?.value||state.selectedMachine||'';
@@ -44,45 +48,57 @@ export function usarHorasRealesFin(showToast){
   const hours=+(mins/60).toFixed(2);
   const el=document.getElementById('finHorasHombre');
   if(el){
-    el.value=hours>0?Math.max(hours,0.5):8;
+    el.value=hours>0?hours:'';
     el.style.transition='background-color .5s';
     el.style.backgroundColor='#dcfce7';
     setTimeout(()=>{ el.style.backgroundColor=''; },1500);
   }
+  notaHoras=hours>0?`Horas de paro: ${hours} h de ${evs.length} evento(s) de ${machine} en el periodo.`
+    :`${machine} no tiene paros registrados en el periodo: escribe las horas a mano.`;
   if(showToast!==false){
-    toast(hours>0?(hours+' h reales · '+evs.length+' evento(s) en el periodo'):'Sin paros en el periodo; se usan 8 h por defecto');
+    toast(hours>0?(hours+' h reales · '+evs.length+' evento(s) en el periodo'):'Sin paros en el periodo: escribe las horas a mano');
   }
   renderFinanciero();
 }
 
+/** Escribieron las horas a mano: la nota de las horas reales ya no aplica. */
+export function onFinHorasChange(){ notaHoras=''; renderFinanciero(); }
+
+const pesos=n=>n==null?'—':'$'+n.toLocaleString('es-MX');
+
 export function renderFinanciero(){
   services.fillFinMachineSelect();
   const machine=document.getElementById('finMachine')?.value||'';
-  const costoRefaccion=Number(document.getElementById('finCostoRefaccion')?.value)||0;
-  const horasHombre=Number(document.getElementById('finHorasHombre')?.value)||0;
-  const costoHora=Number(document.getElementById('finCostoHora')?.value)||0;
-  const perdidaProdHora=Number(document.getElementById('finPerdidaProd')?.value)||0;
-  const multas=Number(document.getElementById('finMultas')?.value)||0;
-
-  const costoHombre=horasHombre*costoHora;
-  const perdidaProduccion=perdidaProdHora*horasHombre;
-  const costoTotal=costoRefaccion+costoHombre+perdidaProduccion+multas;
-  const ahorro=Math.max(0, costoTotal-costoRefaccion);
-  const porcentajeAhorro=costoTotal>0?((ahorro/costoTotal)*100):0;
+  const capturado=id=>{ const v=document.getElementById(id)?.value??''; return v===''?null:Number(v)||0; };
+  const costoRefaccion=capturado('finCostoRefaccion');
+  const horasHombre=capturado('finHorasHombre');
+  const costoHora=capturado('finCostoHora');
+  const perdidaProdHora=capturado('finPerdidaProd');
+  const multas=capturado('finMultas');
+  const r=calcularFinanciero({costoRefaccion,horasHombre,costoHora,perdidaProdHora,multas});
+  const {costoHombre,perdidaProduccion,costoTotal,ahorro,porcentajeAhorro,porcentajeMas,faltan}=r;
+  const completo=!faltan.length, pct=n=>n==null?'—':n.toFixed(1)+'%';
 
   const kpisEl=document.getElementById('finKpis');
   if(kpisEl){
     kpisEl.innerHTML=[
-      ['Costo refacción','$'+costoRefaccion.toLocaleString('es-MX'),'Inversión en stock','Costo estimado de comprar/tener la refacción en inventario'],
-      ['Horas hombre','$'+costoHombre.toLocaleString('es-MX'),horasHombre+' h × $'+costoHora.toLocaleString('es-MX'),'Mano de obra durante la intervención por la falla'],
-      ['Producción perdida','$'+perdidaProduccion.toLocaleString('es-MX'),'$'+perdidaProdHora.toLocaleString('es-MX')+'/h × '+horasHombre+' h','Valor de la producción no realizada por el paro'],
-      ['COSTO TOTAL REAL','$'+costoTotal.toLocaleString('es-MX'),porcentajeAhorro.toFixed(1)+'% más que solo la refacción','Costo total de NO tener la refacción a tiempo']
+      ['Costo refacción',pesos(costoRefaccion),costoRefaccion==null?'Falta capturarlo':'Inversión en stock','Costo estimado de comprar/tener la refacción en inventario'],
+      ['Horas hombre',pesos(costoHombre),costoHombre==null?'Faltan horas de paro o costo por hora':horasHombre+' h × '+pesos(costoHora),'Mano de obra de una persona durante todo el paro'],
+      ['Producción perdida',pesos(perdidaProduccion),perdidaProduccion==null?'Faltan horas de paro o pérdida por hora':pesos(perdidaProdHora)+'/h × '+horasHombre+' h','Valor de la producción no realizada por el paro'],
+      ['COSTO TOTAL REAL',pesos(costoTotal),porcentajeMas==null?(completo?'':'Captura los datos de abajo para ver el resultado'):porcentajeMas.toFixed(1)+'% más que solo la refacción','Costo total de NO tener la refacción a tiempo']
     ].map((x,i)=>`<div class="card kpi" title="${esc(x[3])}"${i===3?' style="border:2px solid var(--red)"':''}><div class="label">${x[0]}</div><div class="value"${i===3?' style="color:var(--red);font-size:22px"':''}>${x[1]}</div><div class="sub">${x[2]}</div><div class="hint">${esc(x[3])}</div></div>`).join('');
   }
+  const nota=document.getElementById('finNota');
+  if(nota) nota.textContent=[
+    completo?'':'Falta capturar: '+faltan.join(', ')+'.',
+    multas==null&&completo?'Multas sin capturar: se cuentan como $0.':'',
+    notaHoras,
+    finEjemplos().length?'Mismo valor que la versión anterior traía de ejemplo, revisa que sea el tuyo: '+finEjemplos().join(', ')+'.':''
+  ].filter(Boolean).join(' ');
 
-  renderWaterfall(costoRefaccion, costoHombre, perdidaProduccion, multas, costoTotal);
-  renderStackedBar(costoRefaccion, costoHombre, perdidaProduccion, multas, costoTotal);
-  renderAreaChart(perdidaProdHora, horasHombre);
+  renderWaterfall(...(completo?[costoRefaccion, costoHombre, perdidaProduccion, multas||0, costoTotal]:[0,0,0,0,0]));
+  renderStackedBar(...(completo?[costoRefaccion, costoHombre, perdidaProduccion, multas||0, costoTotal]:[0,0,0,0,0]));
+  renderAreaChart(perdidaProdHora||0, horasHombre||0);
   saveFinConfig();
 
   const items=[
@@ -93,26 +109,31 @@ export function renderFinanciero(){
   ];
   const tbody=document.getElementById('finDetalleTable');
   if(tbody){
-    tbody.innerHTML=items.map(([c,v])=>{
-      const pct=costoTotal>0?((v/costoTotal)*100).toFixed(1):'0.0';
-      return `<tr><td>${esc(c)}</td><td>$${v.toLocaleString('es-MX')}</td><td>${pct}%</td></tr>`;
-    }).join('');
+    tbody.innerHTML=items.map(([c,v])=>`<tr><td>${esc(c)}</td><td>${pesos(v)}</td><td>${completo&&costoTotal>0?pct((v||0)/costoTotal*100):'—'}</td></tr>`).join('');
   }
   const setTxt=(id,t)=>{ const el=document.getElementById(id); if(el) el.textContent=t; };
-  setTxt('finTotalDisplay','$'+costoTotal.toLocaleString('es-MX'));
-  setTxt('finComparacionDisplay','+'+porcentajeAhorro.toFixed(1)+'% vs. refacción');
-  setTxt('finCostoHoraDisplay','$'+perdidaProdHora.toLocaleString('es-MX'));
-  setTxt('finAhorroDisplay','$'+ahorro.toLocaleString('es-MX'));
-  setTxt('finAhorroPctDisplay',porcentajeAhorro.toFixed(1)+'%');
-  const pctRec=costoTotal>0?((costoRefaccion/costoTotal)*100):0;
-  setTxt('finRecomendacionPct',pctRec.toFixed(1)+'%');
+  setTxt('finTotalDisplay',pesos(costoTotal));
+  setTxt('finComparacionDisplay',porcentajeMas==null?'—':'+'+pct(porcentajeMas)+' vs. refacción');
+  setTxt('finCostoHoraDisplay',pesos(perdidaProdHora));
+  setTxt('finAhorroDisplay',pesos(ahorro));
+  setTxt('finAhorroPctDisplay',pct(porcentajeAhorro));
+  const pctRec=porcentajeAhorro==null?null:100-porcentajeAhorro;
+  setTxt('finRecomendacionPct',pct(pctRec));
   const badge=document.getElementById('finRecomendacionBadge');
   if(badge){
-    badge.textContent=pctRec<20?'URGENTE':pctRec<40?'ATENCIÓN':'VIABLE';
-    badge.className='badge '+(pctRec<20?'b-bad':pctRec<40?'b-warn':'b-ok');
+    badge.textContent=pctRec==null?'SIN DATOS':pctRec<20?'URGENTE':pctRec<40?'ATENCIÓN':'VIABLE';
+    badge.className='badge '+(pctRec==null?'b-info':pctRec<20?'b-bad':pctRec<40?'b-warn':'b-ok');
   }
 
-  state.finData={machine,costoRefaccion,horasHombre,costoHora,perdidaProdHora,multas,costoTotal,ahorro,porcentajeAhorro};
+  state.finData={machine,costoRefaccion,horasHombre,costoHora,perdidaProdHora,multas:multas||0,multasSinCapturar:multas==null,costoTotal,ahorro,porcentajeAhorro,porcentajeMas,faltan};
+}
+
+/** El PDF y el resumen copiado solo salen con los datos completos. */
+function faltaCapturar(){
+  renderFinanciero();
+  if(!state.finData.faltan.length) return false;
+  toast('Falta capturar: '+state.finData.faltan.join(', '),'err');
+  return true;
 }
 
 function renderWaterfall(costoRef, costoHH, costoProd, multas, total){
@@ -234,8 +255,8 @@ function renderAreaChart(perdidaHora, horas){
 }
 
 export async function exportarFinancieroPDF(){
+  if(faltaCapturar()) return;
   try{
-    renderFinanciero();
     await new Promise(r=>setTimeout(r,120));
       const doc=new jsPDF({unit:'pt',format:'a4'});
     const W=doc.internal.pageSize.getWidth();
@@ -252,7 +273,7 @@ export async function exportarFinancieroPDF(){
       ['Refaccion','$'+state.finData.costoRefaccion.toLocaleString('es-MX')],
       ['Horas hombre ('+state.finData.horasHombre+' h x $'+state.finData.costoHora+')','$'+(state.finData.horasHombre*state.finData.costoHora).toLocaleString('es-MX')],
       ['Produccion perdida','$'+(state.finData.perdidaProdHora*state.finData.horasHombre).toLocaleString('es-MX')],
-      ['Multas','$'+state.finData.multas.toLocaleString('es-MX')],
+      ['Multas'+(state.finData.multasSinCapturar?' (sin capturar)':''),'$'+state.finData.multas.toLocaleString('es-MX')],
       ['COSTO TOTAL REAL','$'+state.finData.costoTotal.toLocaleString('es-MX')]
     ];
     rows.forEach(([a,b],i)=>{
@@ -287,6 +308,7 @@ export async function exportarFinancieroPDF(){
 }
 
 export function copiarFinanciero(){
+  if(faltaCapturar()) return;
   const texto=`ANALISIS FINANCIERO - JUSTIFICACION DE COMPRAS
 =============================================
 Maquina: ${state.finData.machine||'—'}
@@ -297,9 +319,9 @@ DESGLOSE:
 - Refaccion: $${state.finData.costoRefaccion.toLocaleString('es-MX')}
 - Horas hombre (${state.finData.horasHombre} h x $${state.finData.costoHora}): $${(state.finData.horasHombre*state.finData.costoHora).toLocaleString('es-MX')}
 - Produccion perdida: $${(state.finData.perdidaProdHora*state.finData.horasHombre).toLocaleString('es-MX')}
-- Multas: $${state.finData.multas.toLocaleString('es-MX')}
+- Multas${state.finData.multasSinCapturar?' (sin capturar)':''}: $${state.finData.multas.toLocaleString('es-MX')}
 ---------------------------------------------
-COSTO TOTAL REAL: $${state.finData.costoTotal.toLocaleString('es-MX')}
+COSTO TOTAL REAL: $${state.finData.costoTotal.toLocaleString('es-MX')}${state.finData.porcentajeMas==null?'':' ('+state.finData.porcentajeMas.toFixed(1)+'% mas que solo la refaccion)'}
 
 RECOMENDACION:
 La refaccion es el ${state.finData.costoTotal>0?((state.finData.costoRefaccion/state.finData.costoTotal)*100).toFixed(1):0}% del costo total de falla.

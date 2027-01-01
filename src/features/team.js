@@ -215,7 +215,8 @@ export function removePerson(i){
   const name=TEAM()[i][0];
   if(!confirm('¿Eliminar a '+name+' de la plantilla? (Esto también lo quita del rol de comidas)')) return;
   state.db.meal.employees=state.db.meal.employees.filter(e=>e.nombre!==name);
-  save(); renderTeam(); renderMealEmpleados(); toast('Persona eliminada');
+  if(!save()) return;
+  renderTeam(); renderMealEmpleados(); toast('Persona eliminada');
 }
 
 export function ensurePerson(name){
@@ -239,6 +240,7 @@ export function savePerson(){
   const id=numero(state.db.meal.config.nextId)||(Math.max(0,...state.db.meal.employees.map(x=>numero(x.id)))+1);
   state.db.meal.employees.push({id,nombre:n,grupo:g,turnoNoche:false,enCapacitacion:false,ausencias:'',ultimaFecha:'',vecesAsignado:0,activo:true,rol:r,especialidad:e,estado:s});
   state.db.meal.config.nextId=id+1;
-  save(); services.closeModal(); renderTeam(); renderMealEmpleados(); toast(n+' agregado');
+  if(!save()) return;
+  services.closeModal(); renderTeam(); renderMealEmpleados(); toast(n+' agregado');
 }
 

@@ -7,7 +7,9 @@ import { badge, esc, save, toast } from '../core/ui.js';
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
-import { MACHINES, iso, parseKg } from '../domain/machines.js';
+import { MACHINES, allMachineIds, iso, parseKg } from '../domain/machines.js';
+
+import { parseDuration } from '../domain/duracion.js';
 
 import { ensurePerson } from './team.js';
 
@@ -108,6 +110,34 @@ function parseExcelRows(text){
     });
 }
 
+/** Máquina escrita en el reporte que no está en la Base de máquinas: sus paros no entran en los totales. */
+export const sinAlta=machine=>!!machine && machine!=='SIN ASIGNAR' && !allMachineIds().includes(machine);
+export const SIN_ALTA='esta máquina no está dada de alta';
+
+export function estadoFila(r,miss){
+  if(!miss.length) return '<span class="badge b-ok">OK</span>';
+  return miss.length===1 && sinAlta(r.machine)?'<span class="badge b-warn">Sin alta</span>':'<span class="badge b-warn">Incompleto</span>';
+}
+
+/** Lo que venía escrito y, si no es HH:MM, los minutos que se van a guardar. */
+export function verDuracion(texto){
+  const d=parseDuration(texto);
+  return esc(texto)+(d.ok && !/^(\d{1,3}:\d{2}|\d+)$/.test(d.raw)?` <span class="muted">= ${d.minutes} min</span>`:'');
+}
+
+/** Aviso de la vista previa. */
+export function avisoSinAlta(filas){
+  const fuera=filas.filter(r=>sinAlta(r.machine));
+  return fuera.length?`<div class="notice"><strong>${fuera.length} fila(s):</strong> ${SIN_ALTA} (${esc([...new Set(fuera.map(r=>r.machine))].join(', '))}).</div>`:'';
+}
+
+/** Renglones para el resumen: qué filas se guardaron pero no van a sumar. */
+export function avisosImportadas(filas){
+  const fuera=filas.filter(r=>sinAlta(r.machine)), sinLeer=filas.filter(r=>r.duration && !parseDuration(r.duration).ok);
+  return (fuera.length?`<div class="notice">${fuera.length} fila(s) de ${esc([...new Set(fuera.map(r=>r.machine))].join(', '))}: ${SIN_ALTA}. El paro se guardó y se cuenta aparte como «Fuera de lista».</div>`:'')
+    +(sinLeer.length?`<div class="notice">${sinLeer.length} fila(s) con una duración que no se entendió (${esc(sinLeer.slice(0,5).map(r=>'«'+r.duration+'»').join(', '))}): quedaron en 0 minutos.</div>`:'');
+}
+
 export function previewWeeklyImport(){
   const rows=parseExcelRows(document.getElementById('weeklyPaste').value);
   const box=document.getElementById('weeklyPreview');
@@ -122,10 +152,8 @@ export function previewWeeklyImport(){
     if(!r.machine || r.machine==='SIN ASIGNAR') miss.push('máquina');
     if(!r.description) miss.push('descripción');
     if(!r.duration) miss.push('duración');
-    else {
-      const pd=parseDuration(r.duration);
-      if(!pd.ok) miss.push('duración ilegible ("'+r.duration+'")');
-    }
+    else if(!parseDuration(r.duration).ok) miss.push('duración ilegible ("'+r.duration+'")');
+    if(sinAlta(r.machine)) miss.push(r.machine+': '+SIN_ALTA);
     if(miss.length){ warn++; issues.push('Fila '+(r.row||i+1)+': '+miss.join(', ')); }
     else ok++;
     return miss;
@@ -134,14 +162,14 @@ export function previewWeeklyImport(){
     ? `<div class="notice"><strong>Indicador:</strong> ${ok} correctas · ${warn} con observaciones · ${rows.length} filas detectadas</div>`
     : `<div class="success"><strong>✓ Indicador:</strong> ${ok}/${rows.length} filas correctas — listo para importar</div>`;
   box.innerHTML=`
-    ${head}
+    ${head}${avisoSinAlta(rows)}
     <div style="overflow:auto;margin-top:10px">
       <table>
         <thead><tr><th>#</th><th>Tipo</th><th>Equipo original</th><th>Máquina</th><th>Descripción</th><th>Inicio</th><th>Fin</th><th>Duración</th><th>Kg objetivo</th><th>Producción muerta</th><th>Estado</th></tr></thead>
         <tbody>
           ${rows.map((r,i)=>{
             const miss=rowStatus[i];
-            const st=miss.length?`<span class="badge b-warn">Incompleto</span>`:`<span class="badge b-ok">OK</span>`;
+            const st=estadoFila(r,miss);
             return `<tr>
             <td>${esc(r.row)}</td>
             <td>${badge(r.type)}</td>
@@ -150,7 +178,7 @@ export function previewWeeklyImport(){
             <td>${esc(r.description)}</td>
             <td>${esc(r.start)}</td>
             <td>${esc(r.end)}</td>
-            <td>${esc(r.duration)}</td>
+            <td>${verDuracion(r.duration)}</td>
             <td>${esc(r.value1)}</td>
             <td>${esc(r.value2)}</td>
             <td>${st}</td>
@@ -162,6 +190,7 @@ export function previewWeeklyImport(){
     <div class="muted" style="font-size:11px;margin-top:10px">
       <strong>Cómo se interpreta:</strong> OK = máquina, descripción y duración legible presentes.
       Incompleto = falta algún campo o la duración no se pudo leer (aún así puedes importar).
+      Sin alta = ${SIN_ALTA}: el paro se guarda, pero se cuenta aparte como «Fuera de lista».
       ${issues.length?`<br><br><strong>Detalle:</strong><br>${issues.slice(0,15).map(esc).join('<br>')}${issues.length>15?'<br>…':''}`:''}
     </div>`;
 }
@@ -238,12 +267,15 @@ export function importWeeklyReport(){
     imported++;
   });
 
-  save();
+  if(!save()){ // lo pegado sigue en el cuadro
+    document.getElementById('importProgressWrap').style.display='none';
+    return;
+  }
   setImportProgress('importProgressWrap','importProgressBar','importProgressLabel',100, imported+' filas importadas');
   document.getElementById('weeklyImportSummary').innerHTML=
     `<div class="success"><strong>${imported} intervenciones agregadas.</strong><br>
     Fecha: ${esc(date)} • ${esc(week)} • Responsable: ${esc(tech)}${area?' • Área: '+esc(area):''}<br>
-    No se eliminaron ni omitieron registros.</div>`;
+    No se eliminaron ni omitieron registros.</div>${avisosImportadas(rows)}`;
 
   document.getElementById('weeklyPreview').innerHTML='';
   document.getElementById('weeklyPaste').value='';
@@ -252,19 +284,7 @@ export function importWeeklyReport(){
   setTimeout(()=>{ const w=document.getElementById('importProgressWrap'); if(w) w.style.display='none'; }, 1800);
 }
 
-export function parseDuration(v){
-  const s=String(v||'').trim();
-  if(!s) return {minutes:0, ok:false, empty:true, raw:s};
-  let m=s.match(/^(\d{1,3}):([0-5]?\d)$/);
-  if(m) return {minutes:Number(m[1])*60+Number(m[2]), ok:true, raw:s};
-  if(/^\d+(\.\d+)?$/.test(s)) return {minutes:Math.round(Number(s)), ok:true, raw:s};
-  m=s.match(/(\d+)\s*h(?:oras?)?/i);
-  const h=m?Number(m[1]):0;
-  m=s.match(/(\d+)\s*m(?:in(?:utos?)?)?/i);
-  const min=m?Number(m[1]):0;
-  if(h||min) return {minutes:h*60+min, ok:true, raw:s};
-  return {minutes:0, ok:false, empty:false, raw:s};
-}
+export { parseDuration } from '../domain/duracion.js';
 
 export function durationToMinutes(v){
   const p=parseDuration(v);

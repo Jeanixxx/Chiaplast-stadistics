@@ -67,7 +67,8 @@ export function historyDeleteSelected(){
   idxs.forEach(i=>{ if(state.db.history[i]) state.db.history.splice(i,1); });
   historySelected.clear();
   invalidateHistoryCache();
-  save(); renderHistory(); toast(idxs.length+' registros eliminados');
+  if(!save()){ renderHistory(); return; }
+  renderHistory(); toast(idxs.length+' registros eliminados');
 }
 
 export function historyExportSelected(){
@@ -80,6 +81,9 @@ export function historyExportSelected(){
   const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
   descargarArchivo('historial_seleccion_'+iso(new Date())+'.csv',blob,'CSV exportado ('+source.length+')');
 }
+
+/** Página del historial (0 = primera); renderHistory la ajusta si se pasa. */
+export function historyGoTo(page){ state.historyPage=page; renderHistory(); }
 
 export function renderHistory(){
  const rows=historyFilteredRows();
@@ -105,18 +109,18 @@ export function renderHistory(){
    <td><button class="btn red" onclick="historyDeleteRow(${idx})">✕</button></td></tr>`).join('')||`<tr><td colspan="8" class="empty">Sin registros en el alcance actual (área / máquina / periodo)</td></tr>`;
  const pager=document.getElementById('historyPager');
  if(pager){
-   pager.innerHTML=`<button class="btn" onclick="historyPage=Math.max(0,historyPage-1);renderHistory()" ${state.historyPage<=0?'disabled':''}>← Anterior</button>
+   pager.innerHTML=`<button class="btn" onclick="historyGoTo(${state.historyPage-1})" ${state.historyPage<=0?'disabled':''}>← Anterior</button>
      <span class="muted" style="font-size:12px">Página ${state.historyPage+1} de ${pages} · mostrando ${slice.length} de ${total}</span>
-     <button class="btn" onclick="historyPage=Math.min(${pages-1},historyPage+1);renderHistory()" ${state.historyPage>=pages-1?'disabled':''}>Siguiente →</button>`;
+     <button class="btn" onclick="historyGoTo(${state.historyPage+1})" ${state.historyPage>=pages-1?'disabled':''}>Siguiente →</button>`;
  }
  updateHistorySelCount();
  const ca=document.getElementById('historyCheckAll');
  if(ca) ca.checked=slice.length>0 && slice.every(({idx})=>historySelected.has(idx));
 }
 
-export function historyEditDesc(idx,value){if(!state.db.history[idx])return;state.db.history[idx][3]=value;save();toast('Descripción actualizada');}
+export function historyEditDesc(idx,value){if(!state.db.history[idx])return;state.db.history[idx][3]=value;if(save())toast('Descripción actualizada');}
 
-export function historyDeleteRow(idx){if(!state.db.history[idx])return;if(!confirm('¿Eliminar este registro del historial?'))return;state.db.history.splice(idx,1);historySelected.delete(idx);invalidateHistoryCache();save();renderHistory();toast('Registro eliminado');}
+export function historyDeleteRow(idx){if(!state.db.history[idx])return;if(!confirm('¿Eliminar este registro del historial?'))return;state.db.history.splice(idx,1);historySelected.delete(idx);invalidateHistoryCache();const guardado=save();renderHistory();if(guardado)toast('Registro eliminado');}
 
 export function recomendarRefacciones(){
   const period=services.getDashPeriod();

@@ -31,6 +31,8 @@ const VERSIONES = 'chiaplast-versiones';
 
 const PENDING_DELETIONS_KEY = 'SL_SUPABASE_PENDING_DELETIONS_V1';
 
+const TIMES_KEY = 'SL_SUPABASE_SINGLETON_TIMES_V1';
+
 const supabase = createClient && !PRUEBA
     ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
@@ -46,6 +48,8 @@ let saveTimer = null;
 let syncingRemote = false;
 
 let lastSnapshot = null;
+
+let borradosNube = new Set(); // identificadores borrados que se vieron en la última lectura completa (los usa «Juntar»)
 
 // Cambios guardados en este equipo contra los que ya confirmó la nube.
 let cambios = 1;
@@ -183,10 +187,10 @@ function singletonId(key) {
   }
 
 function singletonTimestamp(key, value) {
-    const times = readMeta('SL_SUPABASE_SINGLETON_TIMES_V1');
+    const times = readMeta(TIMES_KEY);
     if (value !== undefined) {
       times[key] = value || '';
-      try { localStorage.setItem('SL_SUPABASE_SINGLETON_TIMES_V1', JSON.stringify(times)); } catch {}
+      try { localStorage.setItem(TIMES_KEY, JSON.stringify(times)); } catch {}
     }
     return times[key] || '';
   }
@@ -292,13 +296,16 @@ function snapshotNow() {
     return map;
   }
 
+let borradosSinAnotar = null; // la lista no cupo: se vuelve a escribir en cuanto el guardado libere espacio
+
 function getPendingDeletions() {
+    if (borradosSinAnotar) return borradosSinAnotar;
     try { return JSON.parse(localStorage.getItem(PENDING_DELETIONS_KEY) || '[]'); }
     catch { return []; }
   }
 
 function setPendingDeletions(items) {
-    try { localStorage.setItem(PENDING_DELETIONS_KEY, JSON.stringify(items)); } catch {}
+    try { localStorage.setItem(PENDING_DELETIONS_KEY, JSON.stringify(items)); borradosSinAnotar = null; } catch { borradosSinAnotar = items; }
   }
 
 function markLocalChanges() {
@@ -540,7 +547,7 @@ async function syncAll() {
 
       // Un registro que sigue en este equipo (o volvió con Deshacer) ya no se borra de la nube.
       const vivos = new Set(collectionEntries().map(item => item.id));
-      const antesDeRecibir = JSON.stringify(state.db);
+      const antesDeRecibir = JSON.stringify(state.db), horasAntes = localStorage.getItem(TIMES_KEY);
       const merged = mergeRemote(rows);
       const llegoAlgo = JSON.stringify(state.db) !== antesDeRecibir;
       status('Enviando cambios pendientes a Supabase…', 'upload');
@@ -579,19 +586,22 @@ async function syncAll() {
         const { error: insertError } = await supabase.from(TABLE).upsert(nuevos, { onConflict: 'id', ignoreDuplicates: true });
         if (insertError) throw insertError;
       }
+      borradosNube = new Set(rows.filter(row => row?.datos?.deleted).map(row => row.id));
+      pendingByKey.forEach(item => borradosNube.add(item.id));
       if (pending.length) setPendingDeletions([]);
 
-      if (merged.changed) {
-        syncingRemote = true;
-        try {
-          save();
-          services.render();
-        } finally {
-          syncingRemote = false;
+      syncingRemote = true;
+      try {
+        // Si no cabe, la memoria vuelve a lo guardado y lo recibido se baja otra vez en la siguiente vuelta.
+        const guardado = save();
+        if (merged.changed) services.render();
+        if (!guardado) {
+          // Sin esto, la cuadrilla o las palabras viejas quedarían con la hora de las nuevas y se subirían encima.
+          try { if (horasAntes === null) localStorage.removeItem(TIMES_KEY); else localStorage.setItem(TIMES_KEY, horasAntes); } catch {}
+          throw new Error('no se guardó en este equipo lo que llegó de la nube.');
         }
-      } else {
-        syncingRemote = true;
-        try { save(); } finally { syncingRemote = false; }
+      } finally {
+        syncingRemote = false;
       }
       if (llegoAlgo) vaciarDeshacer();
       cambiosSubidos = cambiosAlEmpezar;
@@ -626,6 +636,7 @@ let haySesion = false;
 Object.assign(services, {
   estadoSync: () => ({ sinNube: PRUEBA, sesion: haySesion, ocupada: busy, pendientes: haySesion && (cambios !== cambiosSubidos || getPendingDeletions().length > 0) }),
   sincronizarAhora: () => syncAll(),
+  borradosEnNube: () => borradosNube,
   leerVersionPublicada,
   enlaceInstalador,
 });
@@ -649,8 +660,20 @@ function installSaveHook() {
     if (installSaveHook.installed) return;
     installSaveHook.installed = true;
     // Antes y después de cada save(): marcar cambios locales y programar la sincronización.
-    saveHooks.before.push(() => { if (!syncingRemote) markLocalChanges(); });
+    // Si no se pudo guardar, tampoco cuenta lo que se marcó: un borrado que no quedó en el equipo no debe llegar a la nube.
+    let previo = null;
+    saveHooks.before.push(() => {
+      previo = syncingRemote ? null : { foto: lastSnapshot, claves: [PENDING_DELETIONS_KEY, TIMES_KEY].map(k => [k, localStorage.getItem(k)]) };
+      if (!syncingRemote) markLocalChanges();
+    });
+    saveHooks.fail.push(() => {
+      if (!previo) return;
+      borradosSinAnotar = null;
+      lastSnapshot = previo.foto;
+      previo.claves.forEach(([k, valor]) => { try { if (valor === null) localStorage.removeItem(k); else localStorage.setItem(k, valor); } catch {} });
+    });
     saveHooks.after.push(() => {
+      if (borradosSinAnotar) setPendingDeletions(borradosSinAnotar);
       // save() también escribe ajustes sueltos (p. ej. SL_FIN_CONFIG): volver a marcar tras guardar.
       if (!syncingRemote) markLocalChanges();
       if (!syncingRemote) {
@@ -679,6 +702,7 @@ function installSaveHook() {
       return;
     }
     ensureLocalIds();
+    state._prevDbJson = JSON.stringify(state.db); // volver a lo último guardado no debe quitar los identificadores recién puestos
     lastSnapshot = snapshotNow();
     installSaveHook();
     const { data, error } = await supabase.auth.getSession();

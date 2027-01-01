@@ -12,7 +12,7 @@ import { camposClasificacion } from '../domain/failure-classifier.js';
 import { MACHINE_TARGETS, allMachineIds, isAllAreas, parseLocalDate } from '../domain/machines.js';
 import { numero } from '../domain/saneo.js';
 
-import { downtimeMinutes, eventsInPeriod, periodMinutes, productionHybrid } from '../domain/production.js';
+import { downtimeMinutes, eventsInPeriod, fueraDeLista, periodMinutes, productionHybrid, textoFueraDeLista } from '../domain/production.js';
 
 import { safeChartDestroy } from '../ui/charts.js';
 
@@ -26,13 +26,14 @@ export function guardarCrew(){
     indirectoPct:Number(document.getElementById('cr_indirecto').value)||0,
     reservaEmergenciaPct:Number(document.getElementById('cr_reserva').value)||0
   };
-  save();renderBacklog();toast('Capacidad de cuadrilla guardada');
+  if(!save()) return;
+  renderBacklog();toast('Capacidad de cuadrilla guardada');
 }
 
 export function backlogToggleReady(id,checked){
   const wo=state.db.workOrders.find(x=>x.id===id);
   if(!wo)return;
-  wo.ready=checked;save();renderBacklog();
+  wo.ready=checked;save();renderBacklog(); // si no se guardó, la casilla vuelve a como estaba
 }
 
 function getBacklogStats(){
@@ -72,13 +73,19 @@ export function renderSemanaPlanta(){
   const topC=Object.entries(byC).sort((a,b)=>b[1]-a[1]).slice(0,5);
 
   const areaTxt=isAllAreas()?'Toda la planta':state.currentArea;
+  const fuera=textoFueraDeLista(period, state.dashRefDate);
+  const avisoFuera=document.getElementById('spFuera');
+  if(avisoFuera){
+    const f=fuera?fueraDeLista(period, state.dashRefDate):null;
+    avisoFuera.innerHTML=f?`<div class="notice"><strong>${esc(fuera)}</strong> en ${f.paros} paro${f.paros===1?'':'s'} de ${esc(f.maquinas.slice(0,12).join(', '))}${f.maquinas.length>12?'…':''}. No se suma al paro total: esas máquinas no están dadas de alta en Base de máquinas.</div>`:'';
+  }
   const kpis=document.getElementById('spKpis');
   if(kpis){
     kpis.innerHTML=[
       ['Alcance',areaTxt,state.selectedMachine||'Todas las máquinas'],
-      ['Paro total',(mins/60).toFixed(1)+' h',evs.length+' eventos'],
-      ['Kg A (reportado)',hybrid.reported.waste.toLocaleString('es-MX',{maximumFractionDigits:0}),'Dato1 − Dato2'],
-      ['Kg B (estimado)',hybrid.estimated.waste.toLocaleString('es-MX',{maximumFractionDigits:0}),'Capacidad × paro'],
+      ['Paro total',(mins/60).toFixed(1)+' h',evs.length+' eventos'+(fuera?' · '+fuera:'')],
+      ['Kg desperdiciados A (reportado)',hybrid.reported.waste.toLocaleString('es-MX',{maximumFractionDigits:0}),'Dato 2 del reporte diario'],
+      ['Kg desperdiciados B (estimado)',hybrid.estimated.waste.toLocaleString('es-MX',{maximumFractionDigits:0}),'Capacidad × paro'],
       ['Backlog ratio',bk.ratio.toFixed(2)+' sem.',bk.ratio>=2&&bk.ratio<=4?'En meta 2–4':'Fuera de meta'],
       ['OT críticas',bk.criticas.length,bk.abiertas.length+' OT abiertas']
     ].map(x=>`<div class="card kpi"><div class="label">${esc(x[0])}</div><div class="value" style="font-size:22px">${esc(String(x[1]))}</div><div class="sub">${esc(x[2])}</div></div>`).join('');
@@ -153,6 +160,14 @@ export function fillFichaMachineSelect(){
   const cur=sel.value||state.selectedMachine||ids[0]||'';
   sel.innerHTML=ids.map(id=>`<option value="${escAttr(id)}">${esc(id)}</option>`).join('')||'<option value="">—</option>';
   if(cur&&ids.includes(cur)) sel.value=cur;
+}
+
+/** Botón «Usar máquina del filtro» de la Ficha. */
+export function fichaUsarFiltro(){
+  if(!state.selectedMachine){ toast('Elige una máquina en el filtro de arriba','err'); return; }
+  const sel=document.getElementById('fichaMachineSelect');
+  if(sel) sel.value=state.selectedMachine;
+  renderFichaMaquina();
 }
 
 export function renderFichaMaquina(){

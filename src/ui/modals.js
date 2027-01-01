@@ -85,6 +85,7 @@ function bindModalEnter(){
 }
 
 export function openModal(type){
+ services.revisarDia();
  const modal=document.getElementById('modal'), body=document.getElementById('modalBody'); modal.classList.add('open');
  if(type==='workOrder'){document.getElementById('modalTitle').textContent='Nueva orden de trabajo';body.innerHTML=`<div class="formgrid">
  <div class="field"><label>Fecha</label><input id="f_d" type="date" value="${esc(state.dashRefDate)}"></div>
@@ -123,7 +124,7 @@ export function openModal(type){
  bindModalEnter();
 }
 
-export function closeModal(){document.getElementById('modal').classList.remove('open')}
+export function closeModal(){document.getElementById('modal').classList.remove('open');services.revisarDia();}
 
 export function saveWO(){
   const machine=document.getElementById('f_m')?.value;
@@ -137,7 +138,9 @@ export function saveWO(){
   const downtime=Number(document.getElementById('f_h')?.value)||0;
   state.db.workOrders.unshift({id,date:d,machine,fault,priority,status:'Abierta',downtime,technician:tech});
   state.db.history.unshift([d,'Correctivo',machine,fault,tech,'Abierta']);
-  ensurePerson(tech);save();services.closeModal();services.render();toast(id+' creada');
+  ensurePerson(tech);
+  if(!save()) return; // la ventana sigue abierta con lo escrito
+  services.closeModal();services.render();toast(id+' creada');
   flashLastTableRow('woTable'); flashLastTableRow('historyTable');
 }
 
@@ -152,7 +155,8 @@ export function saveEvent(){
   const clas=camposClasificacion(desc);
   state.db.events.unshift({date:d,machine,type,severity:severity,desc,minutes,kgTarget:0,kgActual:0,...clas});
   state.db.history.unshift([d,'Evento',machine,desc,'Usuario','Registrado']);
-  save();services.closeModal();services.render();
+  if(!save()) return;
+  services.closeModal();services.render();
   toast('Evento registrado'+(clas.clasificacion!=='No clasificada'?' · '+clas.clasificacion+' ('+clas.confianza+'%)':''));
   flashLastTableRow('historyTable');
 }
@@ -166,7 +170,8 @@ export function savePm(){
   const d=new Date();
   d.setDate(d.getDate()+({'Diaria':1,'Semanal':7,'Quincenal':15,'Mensual':30,'Trimestral':90}[f]||30));
   state.db.pm.push([machine,activity,f,iso(new Date()),iso(d),pr]);
-  save();services.closeModal();services.render();toast('Plan preventivo agregado');
+  if(!save()) return;
+  services.closeModal();services.render();toast('Plan preventivo agregado');
   flashLastTableRow('pmTable');
 }
 
@@ -178,6 +183,7 @@ export function savePart(){
   const min=Number(document.getElementById('r_m')?.value)||1;
   const equip=(document.getElementById('r_e')?.value||'').trim()||'—';
   state.db.parts.push([name,cat,stock,min,equip]);
-  save();services.closeModal();services.render();toast('Refacción agregada');
+  if(!save()) return;
+  services.closeModal();services.render();toast('Refacción agregada');
   flashLastTableRow('partsTable');
 }

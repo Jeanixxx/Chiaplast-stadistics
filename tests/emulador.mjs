@@ -67,6 +67,8 @@ try {
   await a.tocar('button[title="Importar respaldo JSON"]'); await espera(5000);
   info('al frente: ' + textos(pantalla()));
   ok(!!await tocarTexto(/^Chiaplast_Statistics_respaldo/), 'abre el selector de Android y encuentra el respaldo'); await espera(4000);
+  ok(await a.ev("document.getElementById('modal').classList.contains('open')&&document.getElementById('modalTitle').textContent") === 'Esto va a cambiar', 'enseña qué va a cambiar');
+  await a.ev("setTimeout(()=>document.getElementById('importarIgual').click(),50);1"); await espera(2500);
   info('pregunta: ' + textos(pantalla()).slice(0, 700));
   ok(!!await tocarTexto(/^(ok|aceptar)$/i), 'pregunta antes de restaurar'); await espera(9000); a.cerrar();
   a = await abrir(); ok(await a.ev(DB + ".kanban.length") === 1, 'restaurado: queda lo del archivo');

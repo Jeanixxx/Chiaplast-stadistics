@@ -1,7 +1,7 @@
 /** Módulo: bootstrap.js */
 
 import { services } from './core/services.js';
-import { render, getDashPeriod, syncPeriodControls, updateDashPeriodLabel } from './views/dashboard.js';
+import { render, getDashPeriod, revisarDia, syncPeriodControls, updateDashPeriodLabel, vigilarDia } from './views/dashboard.js';
 import { syncMaintenanceStorageFromDb } from './features/monthly-import.js';
 import { destroyCharts, destroyFinCharts } from './ui/charts.js';
 import { invalidateHistoryCache } from './views/history.js';
@@ -12,7 +12,7 @@ import { fillNegligenciaMachineSelect } from './features/purchases.js';
 Object.assign(services, {
   render, getDashPeriod, syncMaintenanceStorageFromDb, destroyCharts, destroyFinCharts, invalidateHistoryCache,
   fillAreaSelectUI, fillReportMachineSelect, fillFinMachineSelect, fillFichaMachineSelect, fillNegligenciaMachineSelect,
-  syncPeriodControls, updateDashPeriodLabel, closeModal, openModal, navigateToView, save,
+  syncPeriodControls, updateDashPeriodLabel, revisarDia, closeModal, openModal, navigateToView, save, avisarNoGuardo,
 });
 // Arranque: sincroniza el almacenamiento de mantenimiento antes de renderizar (antes era una sentencia suelta en monthly-import).
 // Si una restauración quedó a medias y no se pudo deshacer, no se guarda nada encima: se reintenta al volver a abrir.
@@ -33,7 +33,7 @@ import { iniciarCopiaPrevia, mostrarUltimoRespaldo } from './features/respaldo.j
 
 import { iniciarActualizacion } from './features/actualizacion.js';
 
-import { closeMobileMenu, loadFinConfig, loadUiState, save, toast, undoLastChange } from './core/ui.js';
+import { avisarNoGuardo, closeMobileMenu, loadFinConfig, loadUiState, save, toast, undoLastChange } from './core/ui.js';
 
 import { iso } from './domain/machines.js';
 
@@ -91,6 +91,8 @@ if(versionEl) versionEl.textContent='Versión '+VERSION;
 
 navigateToView(state.currentView);
 
+vigilarDia();
+
 setTimeout(()=>{ const bl=document.getElementById('bootLoader'); if(bl) bl.classList.add('hide'); setTimeout(()=>bl&&bl.remove(),400); }, 350);
 
 window.addEventListener('resize',()=>{
@@ -106,7 +108,7 @@ document.addEventListener('keydown',e=>{
   const tag=(e.target&&e.target.tagName||'').toLowerCase();
   const typing=tag==='input'||tag==='textarea'||tag==='select';
   if(e.ctrlKey && e.key.toLowerCase()==='z' && !typing){ e.preventDefault(); undoLastChange(); return; }
-  if(e.ctrlKey && e.shiftKey && e.key.toLowerCase()==='s'){ e.preventDefault(); save(); toast('Datos guardados'); return; }
+  if(e.ctrlKey && e.shiftKey && e.key.toLowerCase()==='s'){ e.preventDefault(); if(save()) toast('Datos guardados'); return; }
   if(typing) return;
   if(e.ctrlKey && e.key.toLowerCase()==='n'){ e.preventDefault(); openModal('workOrder'); }
   if(e.ctrlKey && e.key.toLowerCase()==='e'){ e.preventDefault(); openModal('event'); }

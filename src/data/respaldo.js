@@ -10,15 +10,15 @@ export const FORMATO_V = 1;
 /** Diario de reserva, para equipos sin IndexedDB: guarda los valores anteriores hasta terminar. */
 export const CLAVE_DIARIO = 'SL_RESTAURACION_DIARIO_V1';
 
-const CLAVE_CATALOGO = 'SL_MACHINE_DB_CUSTOM';
-const CLAVE_FINANZAS = 'SL_FIN_CONFIG';
-const CLAVE_FOTOS = 'CP_MAINT_NOTE_EVIDENCE_V1';
-const CLAVE_BORRADOS = 'SL_SUPABASE_PENDING_DELETIONS_V1';
-const CLAVE_HORAS_CONFIG = 'SL_SUPABASE_SINGLETON_TIMES_V1';
-const RE_LISTA_PREVENTIVOS = /^chiaplast-preventive-checklist-v1:\d{4}-\d{2}-\d{2}$/;
-const RE_TABLERO_MES = /^mtto_pm_board_(\d{4}-\d{2})$/;
+export const CLAVE_CATALOGO = 'SL_MACHINE_DB_CUSTOM';
+export const CLAVE_FINANZAS = 'SL_FIN_CONFIG';
+export const CLAVE_FOTOS = 'CP_MAINT_NOTE_EVIDENCE_V1';
+export const CLAVE_BORRADOS = 'SL_SUPABASE_PENDING_DELETIONS_V1';
+export const CLAVE_HORAS_CONFIG = 'SL_SUPABASE_SINGLETON_TIMES_V1';
+export const RE_LISTA_PREVENTIVOS = /^chiaplast-preventive-checklist-v1:\d{4}-\d{2}-\d{2}$/;
+export const RE_TABLERO_MES = /^mtto_pm_board_(\d{4}-\d{2})$/;
 /** Copias que la app vuelve a escribir sola a partir de la base (ver monthly-import.js). */
-const ESPEJOS = ['mtto_kanban', 'mtto_reminders', 'mtto_hist', 'mtto_preventive_calendar'];
+export const ESPEJOS = ['mtto_kanban', 'mtto_reminders', 'mtto_hist', 'mtto_preventive_calendar'];
 
 // Forma esperada de cada colección: filas como lista o como objeto.
 const FILAS = {
@@ -41,9 +41,9 @@ export const ETIQUETAS = {
   catalogo: 'Catálogo de máquinas editado', fotos: 'Fotos de notas', listas: 'Listas de preventivos del Dashboard',
 };
 
-const esObjeto = v => !!v && typeof v === 'object' && !Array.isArray(v);
-const leerJson = (texto, vacio) => { try { return JSON.parse(texto) ?? vacio; } catch { return vacio; } };
-const claves = almacen => Array.from({ length: almacen.length }, (_, i) => almacen.key(i)).filter(k => typeof k === 'string');
+export const esObjeto = v => !!v && typeof v === 'object' && !Array.isArray(v);
+export const leerJson = (texto, vacio) => { try { return JSON.parse(texto) ?? vacio; } catch { return vacio; } };
+export const claves = almacen => Array.from({ length: almacen.length }, (_, i) => almacen.key(i)).filter(k => typeof k === 'string');
 
 /** Cuenta los registros de cada colección de la base. */
 export function contarDb(db) {
@@ -68,7 +68,7 @@ export function contar(db, locales = {}) {
   };
 }
 
-const mesesEnBase = db => new Set((Array.isArray(db?.pmChecks) ? db.pmChecks : []).filter(x => x && x._syncKind === 'pmBoard').map(x => x.month));
+export const mesesEnBase = db => new Set((Array.isArray(db?.pmChecks) ? db.pmChecks : []).filter(x => x && x._syncKind === 'pmBoard').map(x => x.month));
 
 /**
  * Lo que la app guarda fuera de la base y no se puede volver a calcular.
@@ -163,7 +163,8 @@ function revisarLocales(locales) {
  */
 export function leerRespaldo(texto) {
   let r;
-  try { r = JSON.parse(String(texto).replace(/^\uFEFF/, '')); } catch { return { ok: false, error: DANADO }; }
+  try { r = JSON.parse(String(texto).replace(/^\uFEFF/, '')); }
+  catch { return { ok: false, error: String(texto).slice(0, 200).includes('"chiaplast-informes-respaldo"') ? AJENO : DANADO }; } // el de Informes trae un JSON por renglón
   if (!esObjeto(r)) return { ok: false, error: AJENO };
   const nuevo = 'formato' in r || 'suma' in r || 'locales' in r;
   if (!nuevo) {
@@ -180,7 +181,7 @@ export function leerRespaldo(texto) {
   return { ok: true, completo: true, ...base, locales, conteo: contar(base.db, locales), creado: String(r.creado || ''), version: String(r.version || '') };
 }
 
-const idDe = fila => {
+export const idDe = fila => {
   if (!Array.isArray(fila)) return fila?._supabaseId || fila?._cloudId || '';
   const marca = fila.slice(-2).find(x => typeof x === 'string' && x.startsWith('__cloudid:'));
   return marca ? marca.slice(10) : '';
@@ -194,11 +195,11 @@ function idsDe(db) {
   return ids;
 }
 
-const MARCAS = /^__cloud(id|ts):/;
-const listasDe = db => [...Object.entries(db || {}), ...Object.entries(db?.meal || {}).map(([k, v]) => ['meal.' + k, v])].filter(([, v]) => Array.isArray(v));
+export const MARCAS = /^__cloud(id|ts):/;
+export const listasDe = db => [...Object.entries(db || {}), ...Object.entries(db?.meal || {}).map(([k, v]) => ['meal.' + k, v])].filter(([, v]) => Array.isArray(v));
 
 /** Con qué se reconoce que dos filas son el mismo registro: código de máquina, nombre de persona o contenido completo. */
-function huella(coleccion, fila) {
+export function huella(coleccion, fila) {
   if (coleccion === 'machines') return String(fila.id);
   if (coleccion === 'meal.employees') return String(fila.nombre).trim().toUpperCase();
   if (Array.isArray(fila)) return JSON.stringify(fila.filter(x => !(typeof x === 'string' && MARCAS.test(x))));

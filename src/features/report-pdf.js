@@ -9,7 +9,7 @@ import { descargarArchivo, esc, toast } from '../core/ui.js';
 
 import { MACHINES, isAllAreas, iso } from '../domain/machines.js';
 
-import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes } from '../domain/production.js';
+import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes, textoFueraDeLista } from '../domain/production.js';
 
 import { mToDisplay } from './meals.js';
 
@@ -56,6 +56,7 @@ export async function descargarInforme(){
   let y=50;
   const ensureSpace=(need)=>{ if(y+need>780){ doc.addPage(); y=50; } };
   const areaTxt=isAllAreas()?'Toda la planta':state.currentArea;
+  const fuera=machine?'':textoFueraDeLista(period, ref);
   doc.setFontSize(16);doc.text('Informe de mantenimiento — '+(machine||('Área '+areaTxt)),40,y);
   doc.setFontSize(10);y+=16;doc.text('Fecha de referencia: '+ref+' · Periodo: '+period,40,y);
   y+=24;
@@ -73,7 +74,8 @@ export async function descargarInforme(){
     doc.setFontSize(13);doc.text('Dashboard — KPIs',40,y);y+=16;
     doc.setFontSize(10);
     doc.text('Disponibilidad promedio: '+avgAvail.toFixed(1)+'%',40,y);y+=14;
-    doc.text('Eventos en periodo: '+evs.length+' · Horas paro: '+(mins/60).toFixed(1)+' h · Máquinas en alcance: '+ms.length,40,y);y+=18;
+    doc.text('Eventos en periodo: '+evs.length+' · Horas paro: '+(mins/60).toFixed(1)+' h · Máquinas en alcance: '+ms.length,40,y);y+=fuera?14:18;
+    if(fuera){ doc.text(fuera+' (máquinas sin dar de alta; no se suma al total)',40,y);y+=18; }
   }
 
   if(incMach){
@@ -92,7 +94,7 @@ export async function descargarInforme(){
     const img=ch.toBase64Image();doc.addImage(img,'PNG',40,y,W-80,(W-80)*420/900);
     y+=(W-80)*420/900+16;
     doc.setFontSize(10);
-    doc.text('Eventos: '+evs.length+' · Horas paradas: '+(mins/60).toFixed(1)+' h',40,y);y+=14;
+    doc.text('Eventos: '+evs.length+' · Horas paradas: '+(mins/60).toFixed(1)+' h'+(fuera?' · '+fuera:''),40,y);y+=14;
     doc.text('Incidencias más recurrentes:',40,y);y+=14;
     top.forEach(([k,n])=>{ensureSpace(14);doc.text('• '+String(k).slice(0,70)+' ('+n+'x)',48,y);y+=13;});
     ch.destroy();cv.remove();

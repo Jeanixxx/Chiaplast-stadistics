@@ -116,13 +116,15 @@ export const MACHINE_DB = [
 
 // Catálogo editable (overrides en localStorage)
 
-state.LIVE_MACHINE_DB = (()=>{
+function leerCatalogo(){
   try{
     const raw=localStorage.getItem('SL_MACHINE_DB_CUSTOM');
     if(raw){ const arr=JSON.parse(raw); if(Array.isArray(arr)&&arr.length) return arr; }
   }catch{}
   return MACHINE_DB.map(r=>({area:r.area,code:r.code,dailyKg:Number(r.dailyKg)||0}));
-})();
+}
+
+state.LIVE_MACHINE_DB = leerCatalogo();
 
 export const AREAS = {};
 
@@ -178,10 +180,18 @@ export function syncMachines(opts){
   if(opts&&opts.render){ try{ services.render(); }catch{} }
 }
 
+/** Guarda el catálogo y la base. Devuelve false si no cupo: el catálogo vuelve a como estaba (save() ya avisó). */
 export function persistMachineDB(){
-  localStorage.setItem('SL_MACHINE_DB_CUSTOM', JSON.stringify(state.LIVE_MACHINE_DB));
+  const clave='SL_MACHINE_DB_CUSTOM', antes=localStorage.getItem(clave);
+  try{
+    localStorage.setItem(clave, JSON.stringify(state.LIVE_MACHINE_DB));
+    syncMachines();
+    if(services.save()!==false) return true;
+  }catch(error){ console.error('[Guardar]',error); services.avisarNoGuardo(error); }
+  try{ if(antes===null) localStorage.removeItem(clave); else localStorage.setItem(clave, antes); }catch{}
+  state.LIVE_MACHINE_DB=leerCatalogo();
   syncMachines();
-  if(typeof state.db!=='undefined' && state.db) try{ services.save(); }catch{}
+  return false;
 }
 
 state.currentArea = state.AREA_ORDER[0] || 'Cam';

@@ -98,7 +98,13 @@ async function equipo(nube, { sesion = false, guardado = {} } = {}) {
     const [descarga] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => { window.exportData(); })]);
     return readFile(await descarga.path(), 'utf8');
   };
-  e.importar = texto => page.setInputFiles('#importFile', { name: 'respaldo.json', mimeType: 'application/json', buffer: Buffer.from(texto) });
+  // Desde la etapa 2 el botón ⇧ enseña primero «Esto va a cambiar»; aquí se prueba su opción de dejar el equipo igual que el archivo.
+  e.elegir = texto => page.setInputFiles('#importFile', { name: 'respaldo.json', mimeType: 'application/json', buffer: Buffer.from(texto) });
+  e.importar = async texto => {
+    await e.elegir(texto);
+    await page.waitForFunction(() => document.querySelector('#modal.open #importarIgual'));
+    await page.evaluate(() => document.getElementById('importarIgual').click());
+  };
   e.aviso = texto => page.waitForFunction(t => document.getElementById('toast')?.textContent.includes(t), texto);
   e.persona = nombre => page.evaluate(n => { window.openModal('person'); document.getElementById('per_n').value = n; window.savePerson(); }, nombre);
   e.evento = desc => page.evaluate(d => { window.openModal('event'); document.getElementById('e_min').value = 30; document.getElementById('e_d').value = d; window.saveEvent(); }, desc);
@@ -126,7 +132,7 @@ async function equipo(nube, { sesion = false, guardado = {} } = {}) {
   const texto = await a.respaldo(), dbA = await a.db();
   const b = await equipo(new Nube());
   const antes = await b.todo();
-  await b.importar(texto.slice(0, Math.floor(texto.length / 2)));
+  await b.elegir(texto.slice(0, Math.floor(texto.length / 2)));
   await b.aviso('Archivo incompleto o dañado');
   check(await b.todo() === antes && b.preguntas.length === 0, 'archivo cortado: avisa y no cambia nada');
   const copia = b.page.waitForEvent('download');

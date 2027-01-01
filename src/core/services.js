@@ -4,7 +4,9 @@
  * que son capas superiores. src/bootstrap.js registra las implementaciones reales antes de arrancar.
  */
 export const services = {
-  save: () => {},
+  /** true si quedó guardado; false si no (ya se avisó a la persona). */
+  save: () => true,
+  avisarNoGuardo: () => {},
   navigateToView: () => {},
   closeModal: () => {},
   openModal: () => {},
@@ -12,6 +14,8 @@ export const services = {
   estadoSync: () => ({ sinNube: false, sesion: false, ocupada: false, pendientes: false }),
   /** Resuelve a true solo si la sincronización terminó completa. */
   sincronizarAhora: async () => false,
+  /** Identificadores que la nube tiene como borrados, según la última sincronización completa. */
+  borradosEnNube: () => new Set(),
   leerVersionPublicada: async () => null,
   enlaceInstalador: async () => null,
   /** Tras cada sincronización completa y tras cada guardado (features/actualizacion.js). */
@@ -20,6 +24,10 @@ export const services = {
   updateDashPeriodLabel: () => {},
   syncPeriodControls: () => {},
   render: () => {},
+  /** Si ya es otro día, pasa la fecha de trabajo a hoy (views/dashboard.js). */
+  revisarDia: () => {},
+  /** (antes, hoy): las herramientas de mantenimiento cambian las fechas propuestas que nadie ha tocado. */
+  pasarFechas: () => {},
   getDashPeriod: () => 'day',
   syncMaintenanceStorageFromDb: () => {},
   destroyCharts: () => {},
