@@ -23,6 +23,10 @@ import { convertirDb } from '../data/conversion.js';
 
 import { MACHINE_DB } from '../domain/machines.js';
 
+import { esArchivoPreventivos } from '../domain/preventivos.js';
+
+import { recibirPreventivos } from './recibir-preventivos.js';
+
 import { CLAVE_EN_CURSO, abrirBase, aplicarConDiario, leerCopiaPrevia } from '../data/diario.js';
 
 const CLAVE_ULTIMO = 'SL_ULTIMO_RESPALDO';
@@ -264,6 +268,7 @@ export async function importData(e) {
   await intentar(async () => {
     let texto;
     try { texto = await leerTexto(archivo); } catch { throw new Alto('No se pudo leer el archivo. No se cambió nada.'); }
+    if (esArchivoPreventivos(texto)) { recibirPreventivos(texto); return; } // no es un respaldo: tiene su propia ventana
     const respaldo = leerArchivo(texto);
     if (!respaldo.ok) throw new Alto(respaldo.error);
     await juntar(respaldo);

@@ -32,6 +32,7 @@ import { copiarFinanciero, exportarFinancieroPDF, onFinHorasChange, onFinMachine
 import { abrirLimpieza, aceptarSugeridas, bajarEnsayo, ensayarLimpieza, pasarLimpieza, responderDudoso, verTodosDudosos } from './features/limpieza.js';
 import { bajarCopiaLista, cerrarResumenLista, compartirLista, decidirMaquina, precisarDesdeFila, resolverChoque } from './features/lista-unica.js';
 import { abrirFichaDudosa, abrirPlano, cerrarPlano } from './features/plano.js';
+import { traerPreventivos } from './features/recibir-preventivos.js';
 import './bootstrap.js';
 import { mtAddNote, mtAddReminder, mtAddTask, mtCompleteReminder, mtDeleteNote, mtDeleteReminder, mtDeleteTask, mtMoveTask, mtPmAllOk, mtPmCsv, mtPmReset, mtPmSetDate, mtSaveDaily, mtSavePreventive, mtShiftMonth, mtUpdatePmChecklist } from './tools/maintenance-tools.js';
 import './sync/supabase-sync.js';
@@ -148,6 +149,7 @@ Object.assign(window, {
   toggleMobileMenu,
   toggleNavGroup,
   togglePreventiveMachine,
+  traerPreventivos,
   undoLastChange,
   updateMaquinaDB,
   usarHorasRealesFin,
