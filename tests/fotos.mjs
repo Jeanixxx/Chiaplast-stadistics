@@ -25,7 +25,7 @@ for (const [tam, ancho, alto] of [['tel', 412, 892], ['pc', 1280, 800]]) {
   if (tam === 'tel') { await e.page.evaluate(() => toggleMobileMenu()); await foto(e.page, 'tel-menu'); }
   if (tam === 'pc') { await e.ir('dashboard'); await e.page.evaluate(() => toggleDarkMode()); await foto(e.page, 'pc-oscuro'); }
   if (await e.page.evaluate(() => typeof verFormula === 'function')) { // Etapa 5
-    await e.ir('importar'); await e.poner({ weeklyPaste: PAROS }); await e.boton('Analizar tabla', '#importar'); await foto(e.page, tam + '-reporte-repetido');
+    await e.ir('importar'); await e.poner({ weeklyPaste: PAROS }); await e.boton('Analizar tabla', '#importar'); await e.page.evaluate(() => document.getElementById('weeklyPreview').scrollIntoView()); await foto(e.page, tam + '-reporte-repetido');
     const q = await equipo(undefined, { fecha: '2026-12-31T10:00', ancho, alto, guardado: { SL_CUENTA_NUEVA_DESDE: '2026-12-30', SL_CMMS_DB_v2: JSON.stringify({ machines: [], listaUnica: 1, catalogo: [], history: [], pmChecks: [],
       workOrders: [{ id: 'OT-1', date: '2026-12-22', machine: 'BK-3', fault: 'Sello abierto', priority: 'Alta', status: 'Cerrada', downtime: 4, technician: 'Técnico 1' }],
       events: [['02', 60, 'Cambio de balero'], ['02', 120, 'Banda rota'], ['12', 180, 'Motor trabado'], ['20', 240, 'Preventivo mensual', 'PREVENTIVO'], ['24', 60, 'Cuchilla', 'CORRECTIVO', 'BK-3'], ['24', 60, 'Cuchilla', 'CORRECTIVO', 'BK-3'], ['10', 90, 'Resistencia', 'CORRECTIVO', 'EXT-9'], ['17', 90, 'Resistencia', 'CORRECTIVO', 'EXT-9'], ['24', 90, 'Resistencia', 'CORRECTIVO', 'EXT-9']].map(([d, minutes, desc, type = 'CORRECTIVO', machine = 'BM-3']) => ({ date: '2026-12-' + d, machine, type, severity: 'Media', desc, minutes, start: '08:00' })) }) } });

@@ -237,7 +237,7 @@ function textoParecido(a, b) {
 export function compararParos(a, b) {
   if (fechaDe(a.date) !== fechaDe(b.date) || a.machine !== b.machine) return '';
   const ia = inicioDe(a.start), ib = inicioDe(b.start), mismosMin = Math.abs(numero(a.minutes) - numero(b.minutes)) < 0.01, mismoTexto = normal(a.desc) === normal(b.desc);
-  if (ia !== null && ib !== null) return ia !== ib ? '' : mismosMin && mismoTexto ? 'igual' : 'parecido';
+  if (ia !== null && ib !== null) return ia !== ib ? '' : mismosMin && mismoTexto ? 'igual' : mismosMin || textoParecido(a.desc, b.desc) ? 'parecido' : '';
   if (mismosMin && mismoTexto) return 'igual';
   return mismosMin && numero(a.minutes) > 0 && textoParecido(a.desc, b.desc) ? 'parecido' : '';
 }

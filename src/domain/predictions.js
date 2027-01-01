@@ -162,8 +162,8 @@ export function renderPrediccionesAvanzadas(){
 }
 
 export function renderPredictive(){
- document.getElementById('predictiveTable').innerHTML=state.db.predictive.filter(x=>!state.selectedMachine||x[1]===state.selectedMachine).map(x=>`<tr>${x.map((v,i)=>`<td>${i===6?badge(v):esc(v)}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="7" class="empty">Sin mediciones</td></tr>';
- const p=state.db.predictive.filter(x=>x[1]===(state.selectedMachine||MACHINES()[0]));
+ document.getElementById('predictiveTable').innerHTML=(state.db.predictive||[]).filter(x=>!state.selectedMachine||x[1]===state.selectedMachine).map(x=>`<tr>${x.map((v,i)=>`<td>${i===6?badge(v):esc(v)}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="7" class="empty">Sin mediciones</td></tr>';
+ const p=(state.db.predictive||[]).filter(x=>x[1]===(state.selectedMachine||MACHINES()[0]));
  document.getElementById('conditionCards').innerHTML=p.slice(0,3).map(x=>`<div class="card"><div class="muted" style="font-size:13px">${esc(x[2])}</div><div style="font-size:23px;font-weight:800;margin:5px 0">${esc(x[3])} ${esc(x[4])}</div>${badge(x[6])}<div class="muted mt" style="font-size:13px">Umbral: ${esc(x[5])}</div></div>`).join('')||'<div class="empty">Sin datos de condición</div>';
  const listEl=document.getElementById('predNextFailList');
  if(listEl){
@@ -199,7 +199,7 @@ export function renderAlertas(){
   const el=document.getElementById('activeAlerts');
   if(!el) return;
   const alcance=new Set(state.selectedMachine?[state.selectedMachine]:MACHINES()), pred=prediccionesActuales();
-  const avisos=avisosDe(pred, state.db.predictive.filter(x=>alcance.has(x[1])&&x[6]!=='Normal')), cuantos=f=>avisos.filter(f).length;
+  const avisos=avisosDe(pred, (state.db.predictive||[]).filter(x=>alcance.has(x[1])&&x[6]!=='Normal')), cuantos=f=>avisos.filter(f).length;
   const sinDatos=pred.revisadas?'':`<div class="notice">Sin datos para avisar: hacen falta ${MINIMO_FALLAS} fallas de una misma máquina${pred.mismoDia?', y no todas del mismo día':''}.</div>`;
   const revisadas=`${pred.revisadas===1?'Se revisó 1 máquina':'Se revisaron '+pred.revisadas+' máquinas'} con ${MINIMO_FALLAS} fallas o más.`;
   let html=sinDatos;

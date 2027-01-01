@@ -112,6 +112,7 @@ test('pegar lo mismo otra vez: ya estaban, aunque la hora venga escrita distinto
 });
 test('lo parecido se pregunta; otra hora, otro día u otra máquina es nuevo', () => {
   const g = guardado(fila());
+  assert.equal(M.compararPegado([fila({ minutes: 120, desc: 'Banda rota' })], g)[0].estado, 'nuevo', 'misma hora, pero ni la duración ni el texto se parecen');
   assert.deepEqual([fila({ minutes: 75 }), fila({ desc: 'Ajuste de banda' }), fila({ start: '', desc: 'Balero, cambio' }), fila({ start: '09:00' }), fila({ date: '2026-08-03' }), fila({ machine: 'BM-4' })].map(f => M.compararPegado([f], g)[0].estado), ['parecido', 'parecido', 'parecido', 'nuevo', 'nuevo', 'nuevo']);
 });
 test('juntar repetidos no borra: cuentan una vez y separarlos los regresa', () => {

@@ -55,7 +55,7 @@ Cada máquina, persona, ajuste y preventivo tiene un identificador que sale de s
 
 ### Limpiar duplicados y tabla nueva
 
-Lo que ya está repetido en la nube se junta en una tabla aparte; la de hoy no se borra ni se cambia. Los pasos, en este orden y con todos los equipos ya en 1.5.0 o más nueva y sincronizados (la 1.4.0 juntaría dos folios de la misma máquina y el mismo día si no traen nada distinto):
+Lo que ya está repetido en la nube se junta en una tabla aparte; la de hoy no se borra ni se cambia. Los pasos, en este orden y con todos los equipos ya en 1.6.0 o más nueva y sincronizados (la 1.5.0 no sabe qué paros ya se juntaron o se separaron, y la 1.4.0 juntaría dos folios de la misma máquina y el mismo día):
 
 1. En Supabase, editor de SQL: `supabase/etapa-3/1-tabla-nueva.sql` y después `supabase/etapa-3/2-cerrar-tabla-vieja.sql`. Desde el segundo, las versiones anteriores siguen abriendo y guardando en su equipo, pero ya no suben.
 2. En la app, Base de máquinas, botón **Limpiar duplicados**: «Ensayar» dice cuántos registros hay y cuántos quedarían, sin cambiar nada; «Revisar» pregunta lo que la app no puede decidir; «Pasar a la tabla nueva» comprueba que la de hoy ya esté cerrada, copia, vuelve a leer, compara y solo entonces marca la tabla como lista.
@@ -122,7 +122,7 @@ Un preventivo se escribe una vez, en `pmChecks`. El tablero del mes, el plano, l
 
 **Traer preventivos de Informes** (en Preventivo, junto a «Últimas ejecuciones») recibe el archivo `Preventivos-Informes-….json`. Primero enseña cuántos son nuevos, corregidos o ya estaban, y guarda todo o nada al confirmar. Traer el mismo archivo otra vez, o en otro equipo, no repite nada. Una corrección llega como revisión del mismo folio y la anterior se puede ver. Un folio que pasa a correctivo se queda en la lista como «Correctivo» y deja de contar. Las fotos y los dibujos de las firmas se quedan en la tablet.
 
-Las listas de puntos están en `src/domain/listas-preventivo.js`. Una lista que ya se usó no se cambia: se agrega otra, porque los registros guardados solo llevan una letra por punto. «Limpiar duplicados» se corre con todos los equipos en la 1.5.0 o más nueva (ver arriba).
+Las listas de puntos están en `src/domain/listas-preventivo.js`. Una lista que ya se usó no se cambia: se agrega otra, porque los registros guardados solo llevan una letra por punto. «Limpiar duplicados» se corre con todos los equipos en la 1.6.0 o más nueva (ver arriba).
 
 ### Plano de la planta
 
@@ -213,3 +213,16 @@ La rama `feature/supabase-schema-v1` incluye una pantalla de inicio de sesión d
 El indicador flotante de la esquina inferior derecha cambia de forma y animación para distinguir conexión, envío, recepción, sincronización completada, error y falta de internet. Al pulsarlo se muestran el detalle del estado, la acción de sincronizar manualmente y el cierre de sesión. Si no hay internet, la aplicación indica que los cambios se conservan localmente y vuelve a intentar sincronizar cuando se recupera la conexión.
 
 La interfaz no constituye por sí sola un control de autorización de base de datos: los permisos reales siguen dependiendo de Supabase Auth y las políticas RLS. Se debe validar la experiencia con una cuenta real antes de fusionar y desplegar.
+
+## Paros y números (1.6.0)
+
+Un paro es una sola fila de `events`. Su orden (`workOrders[].paro`) y su renglón del historial (`history[][6]`) llevan su clave, y Fallas y eventos, Órdenes e Historial enseñan el mismo registro. Lo guardado por versiones anteriores se reconoce al leer, sin escribir nada. Todo sale de `src/domain/paros.js`:
+
+- **Paro total:** la suma de todos los paros del periodo. Uno de varios días se reparte entre sus días.
+- **MTTR:** horas de las fallas entre el número de fallas con duración.
+- **MTBF:** promedio de días entre una falla y la siguiente de la misma máquina.
+- **Disponibilidad:** horas que trabaja menos horas de paro, entre horas que trabaja. El periodo en curso se cuenta hasta hoy.
+
+Falta que la planta confirme tres supuestos, que se contestan en la app, en «Cómo se cuentan los paros»: cuántas horas trabaja cada área al día (24), si un apagón es falla (no) y si dos fallas el mismo día son una o dos (dos). Un paro repetido que se junta sigue guardado con `repetidoDe` y se puede separar.
+
+`src/domain/numeros-anteriores.js` guarda las cuentas de la 1.5.0 para enseñarlas junto a las nuevas durante 31 días; después se puede quitar.

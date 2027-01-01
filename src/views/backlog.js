@@ -221,7 +221,7 @@ export function renderFichaMaquina(){
       <div class="item"><div class="flex"><span>Método A (reportado)</span><strong>${hybrid.reported.waste.toLocaleString('es-MX',{maximumFractionDigits:0})} kg desp.</strong></div></div>
       <div class="item"><div class="flex"><span>Método B (estimado)</span><strong>${kgEstimados(hybrid.estimated)==='sin dato'?'sin dato de kg por día':kgEstimados(hybrid.estimated)+' kg desp.'}</strong></div></div>
       <div class="muted" style="font-size:13px;margin-top:6px">Útil / obj A: ${hybrid.reported.actual.toLocaleString('es-MX',{maximumFractionDigits:0})} / ${hybrid.reported.target.toLocaleString('es-MX',{maximumFractionDigits:0})}</div>
-      ${pred?`<div class="notice mt">Por sus fallas anteriores ${cuandoFalla(pred)} · ${deDonde(pred)}</div>`:''}
+      ${pred?`<div class="notice mt">${pred.vieja?'Lleva':'Por sus fallas anteriores,'} ${cuandoFalla(pred).replace(/^lleva /,'')} · ${deDonde(pred)}</div>`:''}
     </div>
     <div class="card">
       <div class="section-title">Componentes más frecuentes</div>
