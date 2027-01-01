@@ -113,7 +113,7 @@ export function renderCharts(){
   const types={};areaEvents.forEach(x=>types[x.type]=(types[x.type]||0)+(Number(x.minutes)||0)/60);
   const causeCtx=document.getElementById('downtimeChart');
   if(causeCtx){
-    state.charts.downtime=new Chart(causeCtx,{type:'doughnut',data:{labels:Object.keys(types).length?Object.keys(types):['Sin paros'],datasets:[{data:Object.keys(types).length?Object.values(types):[1]}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:10,font:{size:10}}}}}});
+    state.charts.downtime=new Chart(causeCtx,{type:'doughnut',data:{labels:Object.keys(types).length?Object.keys(types):['Sin paros'],datasets:[{data:Object.keys(types).length?Object.values(types):[1]}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:10,font:{size:13}}}}}});
   }
 
   // Producción útil real frente al objetivo.
@@ -123,7 +123,7 @@ export function renderCharts(){
     state.charts.productionCompareChart=new Chart(prodCtx,{type:'bar',data:{labels:['Kg'],datasets:[
       {label:'Objetivo',data:[prod.target],backgroundColor:'#7a8a93',borderRadius:4},
       {label:'Real útil',data:[prod.actual],backgroundColor:'#4d8f26',borderRadius:4}
-    ]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:10,font:{size:10}}}},scales:{x:{beginAtZero:true,ticks:{font:{size:10}}},y:{grid:{display:false}}}}});
+    ]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:10,font:{size:13}}}},scales:{x:{beginAtZero:true,ticks:{font:{size:13}}},y:{grid:{display:false}}}}});
   }
   const kpi=document.getElementById('productionKpis');
   if(kpi)kpi.innerHTML=[

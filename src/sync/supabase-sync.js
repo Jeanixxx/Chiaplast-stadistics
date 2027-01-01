@@ -136,7 +136,7 @@ function showAuth(session) {
 
 async function signIn(event) {
     if(event) event.preventDefault();
-    if(!supabase) return status('No se pudo cargar Supabase. Comprueba tu conexión a internet.','error');
+    if(!supabase) return status('No se pudo preparar la conexión con la nube. Revisa tu internet.','error');
     const email=document.getElementById('supabaseEmail').value.trim(), password=document.getElementById('supabasePassword').value;
     const button=document.getElementById('supabaseSignIn');
     if(!email || !password) return status('Escribe tu correo y contraseña.','error');
@@ -476,7 +476,7 @@ async function leerNube(tabla = tablaEnUso()) {
         filas.set(fila.id, fila);
       });
       ultimo = data[data.length - 1].id;
-      if (esperadas > PAGINA) status('Recibiendo datos de Supabase… ' + miles(filas.size) + ' de ' + miles(esperadas), 'download');
+      if (esperadas > PAGINA) status('Recibiendo datos de la nube… ' + miles(filas.size) + ' de ' + miles(esperadas), 'download');
     }
     if (filas.size < esperadas) throw incompleto(filas.size, esperadas);
     // Un equipo nuevo guarda los registros en el orden en que llegan: se conserva el de antes, no el del identificador.
@@ -492,7 +492,7 @@ const sinPermiso = error => error?.code === '42501' || /permission denied|row-le
 /** Sube filas por tandas. Si una tanda falla, las anteriores ya están y las demás se vuelven a comparar en la siguiente vuelta. */
 async function subir(tabla, filas, soloNuevas = false) {
     for (let i = 0; i < filas.length; i += LOTE) {
-      if (filas.length > LOTE) status('Enviando cambios pendientes a Supabase… ' + miles(i) + ' de ' + miles(filas.length), 'upload');
+      if (filas.length > LOTE) status('Enviando cambios pendientes a la nube… ' + miles(i) + ' de ' + miles(filas.length), 'upload');
       const { error } = await supabase.from(tabla).upsert(filas.slice(i, i + LOTE), soloNuevas ? { onConflict: 'id', ignoreDuplicates: true } : { onConflict: 'id' });
       if (!error) continue;
       if (sinPermiso(error)) throw new Error('la nube ya no recibe cambios en la tabla que usa este equipo. Tus datos siguen guardados aquí y se envían después. Actualiza la app si hay una versión más nueva.');
@@ -552,14 +552,14 @@ async function syncAll() {
     busy = true;
     otraVuelta = false;
     try {
-      status('Recibiendo datos de Supabase…', 'download');
+      status('Recibiendo datos de la nube…', 'download');
       asegurarIds(state.db);
       const tabla = await elegirTabla(), cambiosAlEmpezar = cambios, revividos = readMeta(REVIVIDOS_KEY);
       const rows = await leerNube(tabla);
       if (estaBloqueado()) return; // se está restaurando un respaldo: la página va a recargar
 
       const merged = mergeRemote(rows);
-      status('Enviando cambios pendientes a Supabase…', 'upload');
+      status('Enviando cambios pendientes a la nube…', 'upload');
       const localEntries = collectionEntries();
       // Un registro que sigue en este equipo (volvió con Deshacer, u otro equipo lo cambió después) ya no se borra de la nube.
       const vivos = new Set(localEntries.map(item => item.id));
@@ -743,7 +743,7 @@ function installSaveHook() {
     }
     if (!supabase) {
       showAuth(null);
-      status('No se pudo cargar Supabase JS. Verifica internet o el CDN.', 'error');
+      status('No se pudo preparar la conexión con la nube. Cierra la app y vuelve a abrirla.', 'error');
       return;
     }
     asegurarIds(state.db);
@@ -767,7 +767,7 @@ function installSaveHook() {
       await startRealtime();
       await syncAll();
     } else {
-      status(navigator.onLine ? 'Supabase listo. Inicia sesión para sincronizar los datos operativos.' : 'Sin conexión a internet. Conéctate para iniciar sesión.', navigator.onLine ? 'info' : 'offline');
+      status(navigator.onLine ? 'Listo para entrar.' : 'Sin conexión a internet. Conéctate para iniciar sesión.', navigator.onLine ? 'info' : 'offline');
     }
   }
 

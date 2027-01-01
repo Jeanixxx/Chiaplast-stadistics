@@ -32,7 +32,7 @@ export function fillReportMachineSelect(){
 }
 
 function tempCanvas(w,h){
-  const c=document.createElement('canvas');c.width=w;c.height=h;c.style.position='fixed';c.style.left='-9999px';
+  const c=document.createElement('canvas');c.width=w;c.height=h;c.style.position='fixed';c.style.left='-9999px';c.dataset.papel='1';
   document.body.appendChild(c);return c;
 }
 

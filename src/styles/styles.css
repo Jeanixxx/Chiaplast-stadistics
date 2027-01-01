@@ -309,6 +309,7 @@ details[open]>summary .disclosure-chevron{transform:rotate(45deg)}
 @media(min-width:980px){.pm-plant{grid-template-columns:repeat(6,minmax(0,1fr))}.pm-zone[data-z=CAM],.pm-zone[data-z=DIM],.pm-zone[data-z=BSL]{grid-column:span 2}.pm-zone[data-z=EXT1],.pm-zone[data-z=EXT2]{grid-column:span 3}}
 @media(max-width:699px){.pm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.pm-panels{grid-template-columns:minmax(0,1fr)}.pm-actions{margin-left:0;width:100%}.pm-summary small{display:none}}
 
+
 /* ===== Etapa 3: uniforme Chiaplast (colores y letra de uniforme.css). Cada cosa sigue en su lugar. ===== */
 :root,html.dark{
   --bg:var(--u-fondo);--panel:var(--u-papel);--panel2:var(--u-papel2);--line:var(--u-linea);--text:var(--u-tinta);--muted:var(--u-gris);
@@ -394,3 +395,9 @@ table{font-size:14px}th{color:var(--u-gris);font-weight:600;background:var(--u-p
 #cpSyncManual{background:var(--u-azul)!important;color:var(--u-sobre-azul);border-color:var(--u-azul)!important}
 @media(max-width:760px){.main{padding:12px 12px 96px}.topbar .actions{gap:6px}.topbar .actions .btn{min-height:44px;min-width:44px;padding:6px 10px}.app{grid-template-columns:minmax(0,1fr)}.nav{padding-bottom:12px}}
 @media(max-width:1250px){.toast:not(.fijo){left:12px}}@media(min-width:1251px){.toast,.toast.fijo{left:286px}}
+.production-mini-kpis{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))!important}
+.machine-disclosure>summary,.preventive-checklist-card>summary{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;cursor:pointer;min-height:54px}.disclosure-chevron{margin-left:auto}
+.firma{padding:8px 0 0;font-size:13px;color:var(--u-menu-letra)}
+#historyTable td:nth-child(2){white-space:nowrap}
+.main input:not([type=checkbox]):not([type=radio]):not([type=file]),.main select,.main textarea{min-height:42px;padding:8px 10px;background:var(--u-papel);color:var(--u-tinta);border:1px solid var(--u-linea2);border-radius:var(--u-r-chico)}
+html.dark{color-scheme:dark}

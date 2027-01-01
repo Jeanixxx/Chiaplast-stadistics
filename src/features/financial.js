@@ -266,7 +266,7 @@ function renderAreaChart(perdidaHora, horas){
       },
       scales:{
         y:{beginAtZero:true,ticks:{callback:v=>'$'+Number(v).toLocaleString('es-MX')}},
-        x:{title:{display:true,text:'Horas de paro',font:{size:11}}}
+        x:{title:{display:true,text:'Horas de paro',font:{size:13}}}
       }
     }
   });
