@@ -1,5 +1,6 @@
 // Prueba en un Android simulado (emulador): lo que un navegador de escritorio no puede comprobar.
 // Uso: node tests/emulador.mjs statistics-prueba.apk   La corre .github/workflows/pruebas.yml.
+import { readFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 const apk = process.argv[2], P = 'com.chiaplast.gestion.prueba';
@@ -93,7 +94,7 @@ try {
 
   /* Traer los preventivos de Informes con el selector de Android */
   adb('push', 'tests/datos/preventivos-ejemplo.json', '/sdcard/Download/Chiaplast/Preventivos-Informes-20270108-1800.json');
-  const registros = DB + ".pmChecks.filter(r=>r.v===1).length", elegirPreventivos = async () => {
+  const TRAE = JSON.parse(readFileSync('tests/datos/preventivos-ejemplo.json', 'utf8')).total, registros = DB + ".pmChecks.filter(r=>r.v===1).length", elegirPreventivos = async () => {
     await a.ev("document.querySelector('.nav button[data-view=\"mtPreventive\"]').click();1"); await espera(500);
     await a.tocar('#mtPreventive .pv-cabeza .btn'); await espera(5000);
     return !!await tocarTexto(/^Preventivos-Informes/);
@@ -101,10 +102,10 @@ try {
   ok(await elegirPreventivos(), 'el selector de Android encuentra el archivo de Informes'); await espera(4000);
   ok(await a.ev("document.getElementById('modalTitle').textContent") === 'Preventivos de Informes' && await a.ev(registros) === 0, 'enseña qué trae y todavía no guarda');
   await a.ev("document.getElementById('recibirGuardar').click();document.getElementById('recibirListo').click();1");
-  const traidos = await a.ev(registros); ok(traidos === 7, 'quedan los 7 registros: ' + traidos);
+  const traidos = await a.ev(registros); ok(traidos === TRAE, 'quedan los ' + TRAE + ' registros: ' + traidos);
   ok(await elegirPreventivos(), 'se elige otra vez'); await espera(4000);
   ok(await a.ev("document.getElementById('recibirGuardar').disabled"), 'el mismo archivo no agrega nada');
-  intenta('shell', `run-as ${P} kill -9 $(pidof ${P})`); a.cerrar(); await espera(800); a = await abrir(); ok(await a.ev(registros) === 7, 'cerrada a la fuerza: los preventivos siguen');
+  intenta('shell', `run-as ${P} kill -9 $(pidof ${P})`); a.cerrar(); await espera(800); a = await abrir(); ok(await a.ev(registros) === TRAE, 'cerrada a la fuerza: los preventivos siguen');
   console.log('\n' + n + ' comprobaciones en Android OK'); process.exit(0);
 } catch (e) {
   console.error(e); info('pantalla: ' + textos(pantalla()));
