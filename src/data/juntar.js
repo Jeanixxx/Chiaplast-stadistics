@@ -20,7 +20,9 @@ import { canon, conMarcasDe, sinMarcas } from './registros.js';
 import { leerFinanzas } from '../domain/finanzas.js';
 import { numero } from '../domain/saneo.js';
 import { esTablero, juntarTableros } from '../domain/catalogo.js';
+import { TIPO } from '../domain/pendientes.js';
 import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
+import { regresarAvance } from './buzon.js';
 
 const marcasDe = t => [t.board?.done || {}, t.board?.quitadas || {}];
 const copia = x => JSON.parse(JSON.stringify(x));
@@ -122,6 +124,7 @@ function juntarBases(aqui, archivo, { borrados, codigos, conNube, ahora }) {
         cambiadas++;
       } else if (!igual && horaDe(f) > horaDe(mia)) {
         filas[i] = idDe(mia) ? conId(copia(f), idDe(mia)) : copia(f);
+        if (TIPO[k] && (f.envio || 0) < (mia.envio || 0)) regresarAvance(db, f.envio || 0); // lo que las tablets le cambiaron después se vuelve a leer
         if (k === 'meal.employees' && f.id !== mia.id) { // su número aquí no cambia: el del archivo puede ser de otra persona
           filas[i].id = mia.id;
           if (idDe(f) === idDe(mia)) filas[i]._cloudUpdatedAt = ahora; // la nube tiene el otro número con esa misma hora

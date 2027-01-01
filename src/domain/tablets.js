@@ -25,6 +25,13 @@ export function comoVa(t, ahora = new Date()) {
   };
 }
 
+/** Cuándo recogió los pendientes, solo si dice algo que no diga su última señal: todavía no los pide o lleva más de un día sin pedirlos. */
+export function comoRecibe(t, ahora = new Date()) {
+  const pidio = Date.parse(t.pendientes_en || '');
+  if (t.activa === false || !t.visto_en) return '';
+  return isNaN(pidio) ? 'todavía no recibe pendientes de Statistics' : ahora - pidio > DIA ? 'recibió pendientes ' + cuandoFue(pidio, ahora) : '';
+}
+
 const texto = v => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '').trim();
 
 /** Un renglón del buzón -> recorrido de una máquina, o null si no se entiende. Es texto de otra app: quien lo pinte lo escapa. */

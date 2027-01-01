@@ -1,18 +1,19 @@
 /**
- * Junta con los preventivos de este equipo lo que las tablets dejaron en el buzón de la nube. Puro (tests/etapa6-unit.mjs).
+ * Junta con los preventivos y los pendientes de este equipo lo que las tablets dejaron en el buzón de la nube. Puro (tests/etapa6-unit.mjs, etapa7-unit.mjs).
  *
- * db.buzon = { nube, hasta, danados, deshechos, omitidos } va dentro de la base, así que se guarda junto con los preventivos: o quedan los dos o
+ * db.buzon = { nube, hasta, pendientes, danados, deshechos, omitidos } va dentro de la base, así que se guarda junto con los preventivos: o quedan los dos o
  * ninguno. No viaja a la nube ni se junta con el de un respaldo; restaurar un respaldo viejo lo regresa y se vuelve a leer desde ahí.
  *  - nube: de cuál nube es el avance; con otra se empieza de cero;
- *  - hasta: número del último renglón leído;
+ *  - hasta: número del último renglón leído de los preventivos; pendientes: lo mismo de los pendientes, que llevan su propio avance;
  *  - danados: [[orden, llave, folio]] de los que no se pudieron leer;
  *  - omitidos: [id] de los deshechos que una tablet mandó y no entraron; se dicen hasta que entren;
  *  - deshechos: [[id, revisión, hora]] de los que se quitaron aquí con Deshacer. Hasta esa revisión no regresan solos; traer su archivo los
  *    regresa, y una corrección o una marca posterior entra normal.
  */
 import { compactarEnvio, esMarca, prever } from '../domain/preventivos.js';
+import { COLECCION, aplicar, idDeTablet, leerEnvio } from '../domain/pendientes.js';
 import { idFijo } from '../domain/uuid.js';
-import { horaDe } from './registros.js';
+import { conMarcas, horaDe, idDe, sinMarcas } from './registros.js';
 
 const TOPE_DESHECHOS = 500, TOPE_DANADOS = 200;
 const ms = t => Date.parse(t || '') || 0;
@@ -27,8 +28,8 @@ function unir(...listas) {
 
 /** El avance de este equipo para esa nube. */
 export function avanceDe(db, nube) {
-  const b = db?.buzon || {}, misma = b.nube === nube;
-  return { nube, hasta: misma && Number.isSafeInteger(b.hasta) && b.hasta > 0 ? b.hasta : 0, danados: misma ? lista(b.danados).filter(Array.isArray) : [], deshechos: unir(b.deshechos), omitidos: misma ? lista(b.omitidos).filter(x => typeof x === 'string') : [] };
+  const b = db?.buzon || {}, misma = b.nube === nube, numero = n => (misma && Number.isSafeInteger(n) && n > 0 ? n : 0);
+  return { nube, hasta: numero(b.hasta), pendientes: numero(b.pendientes), danados: misma ? lista(b.danados).filter(Array.isArray) : [], deshechos: unir(b.deshechos), omitidos: misma ? lista(b.omitidos).filter(x => typeof x === 'string') : [] };
 }
 
 /** Anota los preventivos que se quitaron aquí con Deshacer: [[id, revisión, hora]]. */
@@ -40,7 +41,7 @@ export function anotarDeshechos(db, suyos) {
 export function juntarAvances(mio, suyo) {
   if (!mio || !suyo) return mio || suyo;
   const menor = mio.nube !== suyo.nube || mio.hasta <= suyo.hasta ? mio : suyo;
-  return { ...menor, deshechos: unir(suyo.deshechos, mio.deshechos) };
+  return { ...menor, pendientes: mio.nube !== suyo.nube ? 0 : Math.min(mio.pendientes || 0, suyo.pendientes || 0), deshechos: unir(suyo.deshechos, mio.deshechos) };
 }
 
 /** 'preventivo|<id>|<revision>|<modificado>' -> [id, revision]. */
@@ -83,4 +84,51 @@ export function juntarBuzon({ checks, buzon, filas, todo = false, lista: maquina
   const faltan = [...danados.values()].filter(d => { const [id, n] = partesDe(d[1]); return !(revision.get(id) >= n); });
   const estan = new Set(conHora.map(f => f?.id)), entraron = new Set(entran.map(f => f.id)), omitidos = [...new Set([...(todo ? [] : buzon.omitidos || []), ...[...por.keys()].filter(id => !entraron.has(id))])].filter(id => !estan.has(id)).slice(-TOPE_DANADOS);
   return { checks: conHora, buzon: { ...buzon, hasta, danados: faltan.slice(-TOPE_DANADOS), deshechos, omitidos }, tocados: [...tocados], ids: [...por.keys()], nuevos };
+}
+
+// ---------- Pendientes y recordatorios ----------
+
+/** Un registro cambió por otro que trae menos envíos (una versión anterior, un respaldo): se vuelve a leer desde ahí. Releer no repite nada. */
+export function regresarAvance(db, envio) {
+  if (db.buzon?.pendientes > envio) db.buzon = { ...db.buzon, pendientes: envio };
+}
+
+/**
+ * filas: renglones leídos, por número. borrados: identificadores que la nube tiene como borrados o que aquí están por borrarse. horas: con qué
+ * hora tiene la nube cada registro. Devuelve { kanban, reminders, hasta, tocados: [{ ruta, id }], quitados: [{ ruta, id, hora }],
+ * ids: [{ ruta, id }] de los que venían, nuevos: de formato más nuevo, danados: [renglón] }. No cambia nada de lo que recibe.
+ */
+export function juntarPendientes({ kanban = [], reminders = [], filas, borrados = new Set(), horas = new Map() }) {
+  const listas = { kanban: new Map(), reminders: new Map() }, porId = { kanban: new Map(), reminders: new Map() }, ids = new Map(), recibido = new Map(), danados = [];
+  Object.entries({ kanban, reminders }).forEach(([ruta, suyas]) => suyas.forEach((f, i) => { const id = idDe(f) || 'sin ' + i; listas[ruta].set(id, f); if (!porId[ruta].has(f?.id)) porId[ruta].set(f?.id, id); }));
+  const antes = { kanban: new Map(listas.kanban), reminders: new Map(listas.reminders) };
+  let hasta = 0, nuevos = 0;
+  filas.forEach(fila => {
+    if (Number(fila.registro?.v) > 1) { nuevos++; return; } // como con los preventivos: de uno más nuevo no se pasa
+    if (!nuevos) hasta = Number(fila.orden);
+    const envio = leerEnvio(fila);
+    if (!envio) { console.warn('[Tablets] Pendiente dañado:', fila.llave); danados.push(fila); return; }
+    const ruta = COLECCION[envio.tipo], suyos = listas[ruta], fijo = idDeTablet(envio.tipo, envio.id);
+    const id = [envio.nube, fijo, porId[ruta].get(envio.id)].find(x => suyos.has(x)) || fijo, actual = suyos.get(id) || null;
+    const queda = aplicar(actual, envio, !actual && (borrados.has(envio.nube) || borrados.has(fijo)));
+    ids.set(ruta + '\n' + id, { ruta, id });
+    if (queda === actual) return;
+    recibido.set(id, Math.max(recibido.get(id) || 0, ms(fila.recibido_en)));
+    if (queda) suyos.set(id, queda); else suyos.delete(id);
+  });
+  // La hora sale de la nube, no de este equipo: los que leen el mismo buzón a la vez suben exactamente lo mismo.
+  const horaNueva = (id, mia) => new Date(Math.max(recibido.get(id) || Date.now(), ...[horaDe(mia), horas.get(id)].map(h => (ms(h) ? ms(h) + 1 : 0)))).toISOString();
+  const tocados = [], quitados = [], sale = {};
+  Object.keys(listas).forEach(ruta => {
+    const nacen = [], siguen = [];
+    listas[ruta].forEach((f, id) => {
+      const mia = antes[ruta].get(id);
+      if (f === mia) { siguen.push(f); return; }
+      tocados.push({ ruta, id });
+      (mia ? siguen : nacen).push(conMarcas(sinMarcas(f), id, horaNueva(id, mia)));
+    });
+    antes[ruta].forEach((mia, id) => { if (!listas[ruta].has(id)) quitados.push({ ruta, id, hora: horaNueva(id, mia) }); });
+    sale[ruta] = [...nacen.reverse(), ...siguen]; // lo nuevo, arriba
+  });
+  return { ...sale, hasta, tocados, quitados, ids: [...ids.values()], nuevos, danados };
 }

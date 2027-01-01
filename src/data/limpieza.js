@@ -43,7 +43,7 @@ function parecidos(a, b) {
  * decisiones: { [clave de la duda]: respuesta }. Devuelve:
  *  filas       lo que iría a la tabla nueva: [{ id, collection, record, updatedAt, de_antes }]
  *  crudas      filas que la app no reconoce; se copian igual
- *  marcas      preventivos borrados: su marca se copia igual, para que lo que mandó una tablet no los regrese
+ *  marcas      preventivos, tareas y recordatorios borrados: su marca se copia igual, para que lo que mandó una tablet no los regrese
  *  dudas       [{ clave, tipo, titulo, detalle: [texto], opciones: [[valor, texto]], respuesta, sugerida }]; respuesta null = falta decidir
  *  avisos      [texto] para enseñar, sin nada que decidir
  *  conteo      [{ coleccion, antes, despues }]; borrados, las marcas de borrado que no pasan
@@ -52,7 +52,7 @@ function parecidos(a, b) {
 export function ensayar(filas, decisiones = {}) {
   const todos = [], crudas = [], marcas = [], dudas = [], avisos = [];
   let borrados = 0;
-  filas.forEach(f => { const r = leerFilaNube(f); if (!r || (!r.deleted && !(r.collection in NOMBRES))) crudas.push(f); else if (r.deleted && r.collection === 'pmChecks') marcas.push(f); else if (r.deleted) borrados++; else if (r.record) todos.push(r); });
+  filas.forEach(f => { const r = leerFilaNube(f); if (!r || (!r.deleted && !(r.collection in NOMBRES))) crudas.push(f); else if (r.deleted && ['pmChecks', 'kanban', 'reminders'].includes(r.collection)) marcas.push(f); else if (r.deleted) borrados++; else if (r.record) todos.push(r); });
   const de = k => todos.filter(r => r.collection === k), out = [];
   const pasar = (r, grupo = [r], cambios = {}) => { const fila = { id: r.id, collection: r.collection, record: r.record, updatedAt: r.updatedAt, de_antes: [...new Set(grupo.map(x => x.id))], ...cambios }; out.push(fila); return fila; };
   const preguntar = (tipo, grupo, titulo, detalle, opciones, sugerida = null) => {

@@ -27,7 +27,9 @@ import { anotarQuitadas, enEspera, esTablero, filaParaTodos, juntarTableros, zon
 
 import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
 
-import { anotarDeshechos, avanceDe, juntarBuzon } from '../data/buzon.js';
+import { TIPO, loQueSuena } from '../domain/pendientes.js';
+
+import { anotarDeshechos, avanceDe, juntarBuzon, juntarPendientes, regresarAvance } from '../data/buzon.js';
 
 import { idFijo } from '../domain/uuid.js';
 
@@ -35,7 +37,7 @@ import { VERSION } from '../core/version.js';
 
 import { deRed, pedir, sinPermiso } from './consultas.js';
 
-import { ENVIOS, MARGEN, esCuentaDeTablet, leerPreventivos, leerRecorridos, leerTablets, numerosDelBuzon } from './buzon.js';
+import { ENVIOS, MARGEN, esCuentaDeTablet, leerPendientes, leerPreventivos, leerRecorridos, leerTablets, numerosDelBuzon } from './buzon.js';
 
 import { leerNubeDePrueba, ponerNubeDePrueba } from './nube-prueba.js';
 
@@ -63,6 +65,9 @@ let memoriaNueva = tablaEnUso() === TABLA_NUEVA;
 
 /** Registros por envío: con miles de filas uno solo puede pasarse del límite de la nube y no entrar nada. */
 const LOTE = 500;
+
+/** Lo que puede tardar en subir un pendiente: una tablet que pidió la lista mientras tanto todavía no lo vio. */
+const MIENTRAS_SUBE = 10 * 1000;
 
 // Almacén PRIVADO con los instaladores y statistics.json (versión más reciente). Lo publica la persona dueña del proyecto.
 const VERSIONES = 'chiaplast-versiones';
@@ -418,7 +423,11 @@ function areaFor(machine) {
     return '';
   }
 
-function toCloudRow(item) {
+/**
+ * remota: lo que la nube tenía de ese registro, como se leyó. subidoEn dice desde cuándo están en la nube los datos con los que suena un
+ * pendiente: se compara con la hora en que cada tablet pidió la lista. Lo que viene de una tablet las demás lo ven desde que entró al buzón.
+ */
+function toCloudRow(item, remota) {
     const record = item.record;
     let machine = Array.isArray(record) ? '' : (record.machine || record.maquina || record.machineId || record.id || '');
     let date = Array.isArray(record) ? '' : String(record.date || record.fecha || record.date_created || '');
@@ -427,7 +436,9 @@ function toCloudRow(item) {
       else if (item.collection === 'parts') machine = String(record[4] || '');
       else if (item.collection === 'history') { date = String(record[0] || ''); machine = String(record[2] || ''); }
     }
-    const updatedAt = item.updatedAt || new Date(0).toISOString();
+    const updatedAt = item.updatedAt || new Date(0).toISOString(), antes = remota?.datos;
+    const subidoEn = !TIPO[item.collection] ? {} : { subidoEn: antes?.record && loQueSuena(item.collection, antes.record) === loQueSuena(item.collection, record) ? antes.subidoEn || antes.clientUpdatedAt
+      : deTabletEnEstaVuelta.has(item.id) ? updatedAt : despuesDe(new Date(Date.now() + MIENTRAS_SUBE).toISOString(), ...tablets.filas.flatMap(t => [t.visto_en, t.pendientes_en])) };
     return {
       id: item.id,
       // El esquema existente puede limitar tipo a falla/diario/mensual.
@@ -436,7 +447,7 @@ function toCloudRow(item) {
       fecha_reporte: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10),
       area: (Array.isArray(record) ? '' : (record.area || '')) || areaFor(machine),
       maquina: machine,
-      datos: { _syncVersion: 1, collection: item.collection, record: record, deleted: false, clientUpdatedAt: updatedAt },
+      datos: { _syncVersion: 1, collection: item.collection, record: record, deleted: false, clientUpdatedAt: updatedAt, ...subidoEn },
       actualizado_en: updatedAt
     };
   }
@@ -675,12 +686,13 @@ async function syncAll() {
       status('Recibiendo datos de la nube…', 'download');
       asegurarIds(state.db);
       const tabla = await elegirTabla(), cambiosAlEmpezar = cambios, revividos = readMeta(REVIVIDOS_KEY);
-      const rows = await leerNube(tabla), enBuzon = await leerPreventivos(supabase, avanceDe(state.db, nubeEnUso()).hasta);
+      const rows = await leerNube(tabla), avance = avanceDe(state.db, nubeEnUso());
+      const enBuzon = await leerPreventivos(supabase, avance.hasta), dePendientes = await leerPendientes(supabase, avance.pendientes);
       if (estaBloqueado()) return; // se está restaurando un respaldo: la página va a recargar
       if (tabla !== tablaEnUso()) { otraVuelta = true; return; } // otra ventana pasó el equipo a la tabla nueva mientras esta leía
       juntarOtraVentana();
 
-      const habia = comoEstan(), merged = mergeRemote(rows), llegaron = recibirBuzon(enBuzon, merged.remoteById, habia);
+      const habia = comoEstan(), traian = enviosDe(), merged = mergeRemote(rows), llegaron = recibirBuzon(enBuzon, merged.remoteById, habia), cambiaron = recibirPendientes(dePendientes, avance.pendientes, merged.remoteById, traian);
       status('Enviando cambios pendientes a la nube…', 'upload');
       const todos = collectionEntries(), localEntries = todos.filter(item => !item.falta);
       // Un registro que sigue en este equipo (volvió con Deshacer, u otro equipo lo cambió después) ya no se borra de la nube.
@@ -707,17 +719,18 @@ async function syncAll() {
         }
         if (item.collection === 'machines' && remote && localTime <= remoteTime) return;
         if (!remote || remote.deleted) {
-          writes.push(toCloudRow(item));
+          writes.push(toCloudRow(item, remoteRow));
           return;
         }
         const sameRecord = remote.collection === item.collection && firma(item.collection, remote.record) === firma(item.collection, item.record);
-        if (!sameRecord && localTime >= remoteTime) writes.push(toCloudRow(item));
+        if (!sameRecord && localTime >= remoteTime) writes.push(toCloudRow(item, remoteRow));
       });
 
       pendingByKey.forEach(item => writes.push(tombstoneRow(item)));
       await subir(tabla, writes);
       // Lo que no se vio en la nube solo se agrega: si mientras tanto apareció, se queda el de la nube y se compara en la siguiente vuelta.
       await subir(tabla, nuevos, true);
+      anotarSubidos([...rows, ...writes, ...nuevos]);
       try { localStorage.setItem(TABLEROS_KEY, JSON.stringify(Object.fromEntries(localEntries.filter(item => esTablero(item.record)).map(item => [item.id, item.updatedAt])))); } catch {}
       // Lo que se cambió mientras subía: la nube lo tiene con la hora con la que se acaba de comparar.
       const horaAhora = new Map((Array.isArray(state.db.pmChecks) ? state.db.pmChecks : []).map(fila => [idDe(fila), horaDe(fila)]));
@@ -736,7 +749,7 @@ async function syncAll() {
       try {
         // Si no cabe, la memoria vuelve a lo guardado y lo recibido se baja otra vez en la siguiente vuelta.
         const guardado = save({ sola: true });
-        if (merged.changed || llegaron.cambio) services.render();
+        if (merged.changed || llegaron.cambio || cambiaron.cambio) services.render();
         if (!guardado) throw new Error('no se guardó en este equipo lo que llegó de la nube.');
       } finally {
         syncingRemote = false;
@@ -745,7 +758,9 @@ async function syncAll() {
       lastSnapshot = snapshotNow();
       status('Sincronización completada: ' + miles(localEntries.length) + ' registros operativos compartidos.', 'ok');
       services.trasSincronizar();
-      if (llegaron.cuantos) toast(llegaron.cuantos === 1 ? 'Llegó 1 preventivo de las tablets' : 'Llegaron ' + miles(llegaron.cuantos) + ' preventivos de las tablets');
+      const avisos = [llegaron.cuantos && (llegaron.cuantos === 1 ? 'Llegó 1 preventivo de las tablets' : 'Llegaron ' + miles(llegaron.cuantos) + ' preventivos de las tablets'),
+        cambiaron.cuantos && 'Las tablets cambiaron ' + miles(cambiaron.cuantos) + (cambiaron.cuantos === 1 ? ' pendiente' : ' pendientes')].filter(Boolean);
+      if (avisos.length) toast(avisos.join('. '));
       revisarTablets(enBuzon.estado).catch(error => console.warn('[Tablets]', error));
       return true;
     } catch (err) {
@@ -768,13 +783,21 @@ function programarSync(ms = 1200) {
 /** Identificador de la nube en uso: el avance de lectura y lo guardado de una no sirven para otra. */
 const nubeEnUso = () => (SUPABASE_URL ? idFijo('nube', SUPABASE_URL) : '');
 
-const CADA_REVISION = 2 * 60 * 1000;
+const CADA_REVISION = 2 * 60 * 1000, SEMANA = 7 * 24 * 60 * 60 * 1000;
 
-let tablets = { estado: 'cargando', filas: [], leido: 0 };
+const SIN_TABLETS = { estado: 'cargando', filas: [], conPendientes: false, leido: 0 };
 
-let deBuzon = { nuevos: 0 };
+let tablets = SIN_TABLETS;
 
-let vistos = new Set(); // números del buzón que ya se leyeron, del tramo que siempre se vuelve a leer
+let deBuzon = { nuevos: 0, pendientesNuevos: 0, pendientesDanados: 0 };
+
+const nadaVisto = () => ({ preventivo: new Set(), pendiente: new Set() });
+
+let vistos = nadaVisto(); // números del buzón que ya se leyeron, del tramo que siempre se vuelve a leer
+
+let deTabletEnEstaVuelta = new Set(); // pendientes que cambió un envío de tablet en la vuelta que corre
+
+let subidos = new Map(); // pendientes que la nube tiene: identificador -> { en: desde cuándo, suena: con qué datos }
 
 let canalBuzon = null;
 
@@ -798,8 +821,8 @@ function recibirBuzon({ estado, filas, todo }, remotos, habia) {
       const recibidos = r.tocados.map(id => ({ collection: 'pmChecks', id: idDe(r.checks.find(f => f?.id === id)) }));
       noSonMios(recibidos);
       anotarRecibido(state.db, recibidos.map(({ collection, id }) => ({ ruta: collection, id })));
-      deBuzon = { nuevos: r.nuevos };
-      vistos = new Set(filas.map(f => Number(f.orden)).filter(n => n > r.buzon.hasta - MARGEN));
+      deBuzon = { ...deBuzon, nuevos: r.nuevos };
+      vistos.preventivo = new Set(filas.map(f => Number(f.orden)).filter(n => n > r.buzon.hasta - MARGEN));
       // También cuenta lo que otro equipo leyó primero y llegó por la tabla de siempre en esta misma vuelta.
       const ahora = comoEstan(), vigentes = new Set((state.db.pmChecks || []).filter(f => esRegistro(f) && !f.baja).map(f => f.id));
       return { cambio: recibidos.length > 0, cuantos: r.ids.filter(id => vigentes.has(id) && ahora.get(id) !== habia.get(id)).length };
@@ -809,10 +832,47 @@ function recibirBuzon({ estado, filas, todo }, remotos, habia) {
     }
   }
 
+/** Último envío que trae cada pendiente de este equipo. */
+const enviosDe = () => new Map(Object.keys(TIPO).flatMap(ruta => (Array.isArray(state.db[ruta]) ? state.db[ruta] : []).map(f => [idDe(f), Number(f.envio) || 0])));
+
+/** Lo mismo con los pendientes: lo que las tablets pusieron, movieron, terminaron o eliminaron. hasta: el avance con el que se leyó. */
+function recibirPendientes({ estado, filas }, hasta, remotos, traian) {
+    deTabletEnEstaVuelta = new Set();
+    if (estado !== 'ok') return { cambio: false, cuantos: 0 };
+    try {
+      const borrados = new Set(getPendingDeletions().map(item => item.id)), horas = new Map(), ahora = enviosDe();
+      remotos.forEach(r => { horas.set(r.id, r.updatedAt); if (r.deleted) borrados.add(r.id); });
+      // Uno que llegó de un equipo atrasado trae menos envíos de los que aquí ya estaban: si no caben en el tramo leído, en la siguiente vuelta se lee desde ahí.
+      const atras = Math.min(Infinity, ...[...traian].filter(([id, n]) => ahora.has(id) && ahora.get(id) < n).map(([id]) => ahora.get(id)));
+      const r = juntarPendientes({ kanban: state.db.kanban, reminders: state.db.reminders, filas, borrados, horas });
+      if (r.tocados.length + r.quitados.length) Object.keys(TIPO).forEach(ruta => { state.db[ruta] = r[ruta]; });
+      state.db.buzon = { ...avanceDe(state.db, nubeEnUso()), pendientes: r.hasta };
+      if (atras < hasta - MARGEN) { regresarAvance(state.db, atras); otraVuelta = true; }
+      if (r.quitados.length) setPendingDeletions([...getPendingDeletions(), ...r.quitados.map(({ ruta, id, hora }) => ({ collection: ruta, id, deletedAt: hora }))]);
+      const recibidos = [...r.tocados, ...r.quitados];
+      noSonMios(recibidos.map(({ ruta, id }) => ({ collection: ruta, id })));
+      anotarRecibido(state.db, recibidos);
+      deTabletEnEstaVuelta = new Set(r.tocados.map(t => t.id));
+      deBuzon = { ...deBuzon, pendientesNuevos: r.nuevos, pendientesDanados: r.danados.filter(f => Date.now() - Date.parse(f.recibido_en) < SEMANA).length };
+      vistos.pendiente = new Set(filas.map(f => Number(f.orden)).filter(n => n > r.hasta - MARGEN));
+      const quedan = enviosDe();
+      return { cambio: recibidos.length > 0, cuantos: r.ids.filter(({ id }) => traian.get(id) !== quedan.get(id)).length };
+    } catch (error) {
+      console.error('[Tablets]', error);
+      return { cambio: false, cuantos: 0 };
+    }
+  }
+
+/** Desde cuándo tiene la nube cada pendiente tal como está. filas: las que se leyeron y, al final, las que se acaban de subir. */
+function anotarSubidos(filas) {
+    subidos = new Map(filas.filter(f => TIPO[f.datos?.collection] && f.datos.record && !f.datos.deleted)
+      .map(f => [f.id, { en: Date.parse(f.datos.subidoEn || f.datos.clientUpdatedAt || '') || 0, suena: loQueSuena(f.datos.collection, f.datos.record) }]));
+  }
+
 /** Cómo van las tablets. estado: el de la lectura del buzón, si se acaba de hacer. */
 async function revisarTablets(estado = 'ok') {
     ultimaRevision = Date.now();
-    const r = estado === 'sinBuzon' ? { estado, filas: [] } : await leerTablets(supabase);
+    const r = estado === 'sinBuzon' ? { estado, filas: [], conPendientes: false } : await leerTablets(supabase);
     if (!haySesion) return;
     // Sin red se sigue viendo lo último que se supo, diciendo de cuándo es.
     tablets = r.estado === 'sinRed' && tablets.leido ? { ...tablets, estado: 'sinRed' } : { ...r, leido: r.estado === 'ok' ? Date.now() : 0 };
@@ -832,16 +892,18 @@ function escucharBuzon() {
 
 function dejarBuzon() {
     if (canalBuzon) supabase.removeChannel(canalBuzon);
-    canalBuzon = null; vistos = new Set(); tablets = { estado: 'cargando', filas: [], leido: 0 };
+    canalBuzon = null; vistos = nadaVisto(); tablets = SIN_TABLETS; subidos = new Map();
     services.pintarTablets();
   }
 
 /** Cada 2 minutos con la app a la vista: cómo van las tablets y, si dejaron algo que no se ha leído, una vuelta completa. */
 async function revisarBuzon() {
+    if (!document.hidden) services.pintarLlegadas(); // pasa el tiempo aunque no haya red
     if (!supabase || !haySesion || busy || estaBloqueado() || document.hidden || !navigator.onLine || Date.now() - ultimaRevision < CADA_REVISION - 1000) return;
     if (!tablets.filas.length) return;
     await revisarTablets();
-    if ((await numerosDelBuzon(supabase, avanceDe(state.db, nubeEnUso()).hasta)).some(n => !vistos.has(n))) syncAll();
+    const avance = avanceDe(state.db, nubeEnUso()), faltan = async (clase, hasta) => (await numerosDelBuzon(supabase, clase, hasta)).some(n => !vistos[clase].has(n));
+    if (await faltan('preventivo', avance.hasta) || await faltan('pendiente', avance.pendientes)) syncAll();
   }
 
 async function startRealtime() {
@@ -905,6 +967,7 @@ Object.assign(services, {
     estado: () => ({ ...tablets, ...deBuzon, ...(({ danados, omitidos }) => ({ danados, omitidos: omitidos.length }))(avanceDe(state.db, nubeEnUso())), estado: !supabase ? 'sinNube' : !haySesion ? 'sinSesion' : tablets.estado }),
     recorridos: async dia => (!supabase ? { estado: 'sinNube', filas: [] } : !haySesion ? { estado: 'sinSesion', filas: [] } : leerRecorridos(supabase, dia)),
     nube: nubeEnUso,
+    subio: (ruta, fila) => { const s = subidos.get(idDe(fila)); return s && s.suena === loQueSuena(ruta, fila) ? s.en : 0; },
   },
 });
 

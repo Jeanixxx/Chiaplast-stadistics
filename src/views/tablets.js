@@ -11,7 +11,7 @@ import { guardarDia, leerDia } from '../data/dias-vistos.js';
 
 import { iso, parseLocalDate } from '../domain/dates.js';
 
-import { acomodarDia, comoVa, cuandoFue, esFalla } from '../domain/tablets.js';
+import { acomodarDia, comoRecibe, comoVa, cuandoFue, esFalla } from '../domain/tablets.js';
 
 import { fechaCorta } from './preventivo-detalle.js';
 
@@ -42,9 +42,11 @@ function tarjeta(t) {
     notas.push(aviso(`${cuantos(t.danados.length, 'preventivo llegó dañado y no se guardó', 'preventivos llegaron dañados y no se guardaron')}${folios.length ? ': ' + esc(folios.slice(0, 3).join(', ')) + (folios.length > 3 ? '…' : '') : ''}. Corrígelo en Informes con el mismo folio, o trae su archivo.`));
   }
   if (t.omitidos) notas.push(aviso(`${cuantos(t.omitidos, 'preventivo se quitó', 'preventivos se quitaron')} antes con Deshacer y no regresa${t.omitidos === 1 ? '' : 'n'} solo${t.omitidos === 1 ? '' : 's'}. Para ponerlo otra vez, trae el archivo de Informes.`));
+  if (t.pendientesNuevos) notas.push(aviso(`${cuantos(t.pendientesNuevos, 'pendiente llegó', 'pendientes llegaron')} de una versión más nueva de Informes. Actualiza Statistics: ${t.pendientesNuevos === 1 ? 'entra solo' : 'entran solos'} después.`));
+  if (t.pendientesDanados) notas.push(aviso(`${cuantos(t.pendientesDanados, 'cambio de Kanban o Recordatorios llegó dañado y no se guardó', 'cambios de Kanban o Recordatorios llegaron dañados y no se guardaron')}. Revisa en la tablet que estén como los dejaron.`));
   const filas = (t.filas || []).map(x => {
     const v = comoVa(x);
-    return `<div class="item tablet"><div class="flex"><strong>${esc(x.nombre)}</strong><span class="badge ${v.clase}">${esc(v.estado)}</span></div><div class="muted">${[v.senal, x.activa === false ? '' : v.faltan ? 'dijo que le faltan ' + v.faltan + ' por enviar' : x.visto_en ? 'sin pendientes' : '', x.version ? 'Informes ' + esc(x.version) : ''].filter(Boolean).join(' · ')}</div></div>`;
+    return `<div class="item tablet"><div class="flex"><strong>${esc(x.nombre)}</strong><span class="badge ${v.clase}">${esc(v.estado)}</span></div><div class="muted">${[v.senal, x.activa === false ? '' : v.faltan ? 'dijo que le faltan ' + v.faltan + ' por enviar' : x.visto_en ? (t.conPendientes ? 'nada por enviar' : 'sin pendientes') : '', t.conPendientes ? comoRecibe(x) : '', x.version ? 'Informes ' + esc(x.version) : ''].filter(Boolean).join(' · ')}</div></div>`;
   }).join('');
   const vieja = t.estado === 'sinRed' && t.leido ? aviso('Sin internet. Así estaban ' + esc(cuandoFue(t.leido)) + '.') : '';
   return `<div class="section-title">Tablets</div>${vieja}${filas ? `<div class="item-list mt">${filas}</div>` : `<p class="muted">${esc(SIN_LISTA[t.estado] || NINGUNA)}</p>`}${notas.join('')}`;
@@ -155,7 +157,7 @@ export function pintarTablets() {
 
 let porLlegar = null;
 services.pintarTablets = fecha => {
-  if (!fecha) { if (aLaVista() || state.currentView === 'mtPreventive') pintarTablets(); else pintarTarjetas(); return; }
+  if (!fecha) { services.pintarLlegadas(); if (aLaVista() || state.currentView === 'mtPreventive') pintarTablets(); else pintarTarjetas(); return; }
   if (!aLaVista() || fecha !== dia()) return;
   clearTimeout(porLlegar); // un recorrido llega máquina por máquina: se lee una vez
   porLlegar = setTimeout(cargar, 1500);

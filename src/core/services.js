@@ -44,10 +44,13 @@ export const services = {
   /**
    * Las tablets de Informes (sync/supabase-sync.js). estado(): { estado, filas, leido, nuevos, danados, omitidos }; estado: 'cargando', 'ok', 'sinSesion', 'sinNube',
    * 'sinBuzon', 'sinPermiso', 'sinRed' o 'error'. recorridos(dia): { estado, filas }. nube(): identificador de la nube en uso.
+   * subio(ruta, fila): desde cuándo tiene la nube ese pendiente tal como está; 0 = todavía no.
    */
-  tablets: { estado: () => ({ estado: 'cargando', filas: [] }), recorridos: async () => ({ estado: 'sinNube', filas: [] }), nube: () => '' },
+  tablets: { estado: () => ({ estado: 'cargando', filas: [] }), recorridos: async () => ({ estado: 'sinNube', filas: [] }), nube: () => '', subio: () => 0 },
   /** Cambió lo que se sabe de las tablets; dia: llegó un recorrido de esa fecha (views/tablets.js). */
   pintarTablets: () => {},
+  /** En qué tablets está cada pendiente a la vista (views/pendientes.js). */
+  pintarLlegadas: () => {},
   fillAreaSelectUI: () => {},
   fillReportMachineSelect: () => {},
   fillFinMachineSelect: () => {},

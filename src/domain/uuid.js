@@ -36,7 +36,7 @@ export function uuid5(espacio, texto) {
 
 const hechos = new Map(); // se piden muchas veces los mismos
 
-/** tipo: 'maquina', 'lista', 'persona', 'ajuste', 'tablero', 'marca' o 'preventivo'. */
+/** tipo: 'maquina', 'lista', 'persona', 'ajuste', 'tablero', 'marca', 'preventivo' o 'pendiente'. */
 export function idFijo(tipo, clave) {
   const texto = tipo + ':' + clave;
   if (!hechos.has(texto)) hechos.set(texto, uuid5(ESPACIO, texto));
