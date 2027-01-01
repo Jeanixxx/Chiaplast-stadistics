@@ -8,7 +8,9 @@ import { argJs, badge, emptyState, esc, escAttr, flashLastTableRow, save, toast 
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
-import { MACHINES, MACHINE_DB, MACHINE_TARGETS, isAllAreas, iso, parseLocalDate, persistMachineDB } from '../domain/machines.js';
+import { MACHINE_DB, enAlcance, guardarEnLista, isAllAreas, iso, nombreArea, parseLocalDate } from '../domain/machines.js';
+
+import { areaDe, idPropia, kgDe } from '../domain/catalogo.js';
 
 import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes, periodRange, productionFromEvents, textoKg } from '../domain/production.js';
 
@@ -27,12 +29,12 @@ export function renderMachineTiles(){
     const minutes=downtimeMinutes(events);
     const stopPct=Math.min(100,minutes/totalMin*100);
     const production=productionFromEvents(events);
-    const target=Number(machine.dailyTarget??MACHINE_TARGETS[machine.id])||0;
+    const target=kgDe(machine.dailyTarget);
     return `<button type="button" class="machine-tile" data-machine="${escAttr(machine.id)}" aria-label="Abrir detalle de ${escAttr(machine.id)}">
       <span class="machine-title"><strong>${esc(machine.id)}</strong>${badge(machine.status)}</span>
       <span class="machine-metric">${events.length} eventos · ${(minutes/60).toFixed(1)} h de paro</span>
       <span class="machine-metric">Real ${Math.round(production.actual).toLocaleString('es-MX')} / ${Math.round(production.target).toLocaleString('es-MX')} kg</span>
-      <span class="machine-metric">Desperdicio ${Math.round(production.waste).toLocaleString('es-MX')} kg · Objetivo diario ${target.toLocaleString('es-MX')} kg</span>
+      <span class="machine-metric">Desperdicio ${Math.round(production.waste).toLocaleString('es-MX')} kg · Objetivo diario ${target===null?'sin dato':target.toLocaleString('es-MX')+' kg'}</span>
       <span class="machine-progress"><span class="flex" style="font-size:10px"><span>Tiempo de paro</span><strong>${stopPct.toFixed(1)}%</strong></span>
         <span class="progress"><span style="width:${stopPct}%;background:${stopPct>15?'var(--red)':stopPct>5?'var(--yellow)':'var(--green)'}"></span></span>
       </span>
@@ -49,7 +51,7 @@ export function renderMachineTiles(){
 }
 
 export function renderPm(){
- const scopeIds=new Set(MACHINES());
+ const scopeIds=enAlcance();
  const rows=state.db.pm.map((r,i)=>({r,i})).filter(({r})=>{
    if(state.selectedMachine && r[0]!==state.selectedMachine) return false;
    if(!scopeIds.has(r[0])) return false;
@@ -64,7 +66,7 @@ export function completePm(i){
 }
 
 export function renderWO(){
- const scopeIds=new Set(MACHINES());
+ const scopeIds=enAlcance();
  const period=services.getDashPeriod();
  const {start,end}=periodRange(period, state.dashRefDate);
  const rows=state.db.workOrders.filter(x=>{
@@ -76,7 +78,7 @@ export function renderWO(){
  });
  const lbl=document.getElementById('woFilterLabel');
  if(lbl){
-   const areaTxt=isAllAreas()?'Toda la planta':state.currentArea;
+   const areaTxt=isAllAreas()?'Toda la planta':nombreArea(state.currentArea);
    const machTxt=state.selectedMachine||'todas las máquinas';
    lbl.textContent=`Filtro: ${areaTxt} · ${machTxt} · ${iso(start)}${period==='day'?'':' → '+iso(end)} · ${rows.length} OT`;
  }
@@ -96,7 +98,7 @@ export function closeWO(id){
 }
 
 export function renderEvents(){
- const scopeIds=new Set(MACHINES());
+ const scopeIds=enAlcance();
  const period=services.getDashPeriod();
  const {start,end}=periodRange(period, state.dashRefDate);
  const list=state.db.events.filter(x=>{
@@ -216,7 +218,7 @@ function renderKeywordChart(scopedEvents){
 export function renderMachineDB(){
   const af=document.getElementById('mdbAreaFilter');
   if(af && !af.dataset.filled){
-    af.innerHTML='<option value="">Todas las áreas</option>'+state.AREA_ORDER.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
+    af.innerHTML='<option value="">Todas las áreas</option>'+state.AREA_ORDER.map(a=>`<option value="${esc(a)}">${esc(nombreArea(a))}</option>`).join('');
     af.dataset.filled='1';
   }
   const areaF=af?.value||'';
@@ -229,56 +231,62 @@ export function renderMachineDB(){
   const tb=document.getElementById('machineDbTable');
   if(!tb) return;
   tb.innerHTML=rows.map(({r,i})=>`<tr>
-    <td><input value="${esc(r.area)}" style="width:120px" onchange="updateMaquinaDB(${i},'area',this.value)"></td>
-    <td><input value="${esc(r.code)}" style="width:140px" onchange="updateMaquinaDB(${i},'code',this.value)"></td>
-    <td><input type="number" value="${Number(r.dailyKg)||0}" style="width:110px" onchange="updateMaquinaDB(${i},'dailyKg',this.value)"></td>
+    <td><input value="${esc(nombreArea(r.area))}" style="width:120px" onchange="updateMaquinaDB(${i},'area',this.value)"></td>
+    <td><input value="${esc(r.code)}" style="width:140px" onchange="updateMaquinaDB(${i},'code',this.value)">${r.porConfirmar?` <span class="badge b-warn" title="${esc(r.porConfirmar)}">Por confirmar</span><div class="muted" style="font-size:11px">${esc(r.porConfirmar)}${r.fuera?'. No cuenta en el total de máquinas':''}</div>`:''}</td>
+    <td><input type="number" value="${kgDe(r.dailyKg)??''}" placeholder="sin dato" style="width:110px" onchange="updateMaquinaDB(${i},'dailyKg',this.value)"></td>
     <td><button class="btn red" onclick="eliminarMaquinaDB(${i})">✕</button></td>
   </tr>`).join('')||'<tr><td colspan="4" class="empty">Sin máquinas en el catálogo</td></tr>';
+  services.renderAvisosLista();
+}
+
+const mismoNombre=(a,b)=>String(a).trim().toUpperCase().replace(/\s+/g,' ')===String(b).trim().toUpperCase().replace(/\s+/g,' ');
+
+/** Guarda, vuelve a pintar y avisa. Los cambios de la lista llegan a los demás equipos al sincronizar. */
+function guardarLista(cambios,aviso){
+  const guardado=guardarEnLista(cambios);
+  renderMachineDB();
+  services.render();
+  if(guardado) toast(aviso);
 }
 
 export function updateMaquinaDB(i,field,val){
-  if(!state.LIVE_MACHINE_DB[i]) return;
-  if(field==='dailyKg') state.LIVE_MACHINE_DB[i].dailyKg=Number(val)||0;
-  else state.LIVE_MACHINE_DB[i][field]=String(val||'').trim();
-  if(persistMachineDB()) toast('Máquina actualizada');
-  renderMachineDB();
-  services.render();
+  const r=state.LIVE_MACHINE_DB[i], texto=String(val??'').trim();
+  if(!r) return;
+  if(field==='code'){
+    if(!texto || state.LIVE_MACHINE_DB.some(x=>x!==r && mismoNombre(x.code,texto))){ toast(texto?'Ya hay una máquina con ese nombre':'La máquina necesita un nombre','err'); renderMachineDB(); return; }
+  }
+  guardarLista([{...r,[field]:field==='dailyKg'?kgDe(texto):field==='area'?areaDe(texto)||r.area:texto}],'Máquina actualizada');
 }
 
 export function eliminarMaquinaDB(i){
-  if(!state.LIVE_MACHINE_DB[i]) return;
-  if(!confirm('¿Quitar '+state.LIVE_MACHINE_DB[i].code+' del catálogo?')) return;
-  state.LIVE_MACHINE_DB.splice(i,1);
-  const guardado=persistMachineDB();
-  renderMachineDB();
-  services.render();
-  if(guardado) toast('Máquina eliminada del catálogo');
+  const r=state.LIVE_MACHINE_DB[i];
+  if(!r) return;
+  if(!confirm('¿Quitar '+r.code+' del catálogo? Se quita en todos los equipos. Sus paros no se borran: se cuentan aparte como «Fuera de lista».')) return;
+  guardarLista([{...r,baja:true}],'Máquina eliminada del catálogo');
 }
 
 export function agregarMaquinaDB(){
-  const area=prompt('Área (ej. Cam, Bsl, Dim):', state.currentArea==='__ALL__'?(state.AREA_ORDER[0]||'Cam'):state.currentArea);
+  const area=prompt('Área (ej. CAM, DIM, BSL):', nombreArea(state.currentArea==='__ALL__'?(state.AREA_ORDER[0]||'Cam'):state.currentArea));
   if(area===null) return;
   const code=prompt('Código de máquina (ej. BK-9):','');
   if(!code||!code.trim()) return;
-  const kg=prompt('Capacidad kg/día:','0');
-  state.LIVE_MACHINE_DB.push({area:area.trim()||'Sin área', code:code.trim(), dailyKg:Number(kg)||0});
-  const guardado=persistMachineDB();
-  const af=document.getElementById('mdbAreaFilter');
-  if(af){ af.dataset.filled=''; }
-  renderMachineDB();
-  services.render();
-  if(guardado) toast('Máquina agregada');
+  if(state.LIVE_MACHINE_DB.some(x=>mismoNombre(x.code,code))){ toast('Ya hay una máquina con ese nombre','err'); return; }
+  const kg=prompt('Capacidad kg/día (déjalo vacío si no se sabe):','');
+  // Si es una de la lista que se había quitado, vuelve la misma, con sus datos del tablero.
+  const suya=MACHINE_DB.find(m=>mismoNombre(m.code,code));
+  guardarLista([{id:suya?.id||idPropia(code), area:areaDe(area)||'Sin área', code:suya?.code||code.trim(), dailyKg:kgDe(kg)}],'Máquina agregada');
+}
+
+/** Regresa una máquina quitada a como viene en la lista. */
+export function regresarMaquinaDB(id){
+  const c=(state.db.catalogo||[]).find(x=>x.id===id);
+  if(c) guardarLista([MACHINE_DB.find(m=>m.id===id)||{id,area:c.area,code:c.code,dailyKg:c.kg}],'Máquina agregada');
 }
 
 export function resetMachineDB(){
-  if(!confirm('¿Restaurar el catálogo original de máquinas? Se perderán altas/bajas locales.')) return;
-  state.LIVE_MACHINE_DB=MACHINE_DB.map(r=>({area:r.area,code:r.code,dailyKg:Number(r.dailyKg)||0}));
-  const guardado=persistMachineDB();
-  const af=document.getElementById('mdbAreaFilter');
-  if(af){ af.dataset.filled=''; }
-  renderMachineDB();
-  services.render();
-  if(guardado) toast('Catálogo restaurado');
+  if(!confirm('¿Restaurar el catálogo original de máquinas? Se quitan las altas, bajas y cambios que se hayan hecho, en todos los equipos.')) return;
+  const fabrica=new Map(MACHINE_DB.map(m=>[m.id,m]));
+  guardarLista((state.db.catalogo||[]).map(c=>fabrica.get(c.id)||{id:c.id,area:c.area,code:c.code,dailyKg:c.kg,baja:true}),'Catálogo restaurado');
 }
 
 export function renderCards(){ renderMachineDB(); }

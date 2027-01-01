@@ -11,19 +11,47 @@ const DIST = resolve('dist');
 const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 export const espera = ms => new Promise(r => setTimeout(r, ms));
 
-/** Tabla de la nube en memoria. */
+/** jsonb devuelve los campos en otro orden (por longitud del nombre). */
+const comoJsonb = v => (Array.isArray(v) ? v.map(comoJsonb) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)).map(k => [k, comoJsonb(v[k])])) : v);
+
+/** La nube en memoria: la tabla de siempre (filas) y, si se crea, la nueva (nuevas). */
 export class Nube {
   filas = new Map();
-  sinSubida = false; // true: la red falla al subir
-  leer(texto) {
-    const { desde, orden, limite } = JSON.parse(texto);
-    let filas = [...this.filas.values()];
+  nuevas = null;       // new Map() al «correr» 1-tabla-nueva.sql
+  tope = 1000;         // filas por respuesta, como la API real
+  sinSubida = false;   // true: la red falla al subir
+  soloLectura = false; // true: 2-cerrar-tabla-vieja.sql
+  jsonb = false;
+  cortarEn = 0;        // la red se corta en esa lectura, contando desde ahora
+  alLeer = null;       // se llama antes de cada lectura: (tabla, desde)
+  lecturas = 0;
+  envios = [];         // [{ tabla, n }]
+  tabla(nombre) { return nombre === 'chiaplast_registros' ? this.nuevas : this.filas; }
+  async leer(texto) {
+    const { tabla, desde, orden, limite, id } = JSON.parse(texto), filasTabla = this.tabla(tabla);
+    this.lecturas++;
+    await this.alLeer?.(tabla, desde);
+    if (this.cortarEn && --this.cortarEn === 0) return JSON.stringify({ error: 'Failed to fetch' });
+    if (!filasTabla) return JSON.stringify({ error: { code: 'PGRST205', message: 'Could not find the table' } });
+    let filas = [...filasTabla.values()];
+    if (id !== null) filas = filas.filter(f => f.id === id);
+    const total = filas.length;
     if (orden) filas.sort((a, b) => (a.id < b.id ? -1 : 1));
     if (desde !== null) filas = filas.filter(f => f.id > desde);
-    return JSON.stringify({ total: this.filas.size, filas: filas.slice(0, Math.min(1000, limite ?? Infinity)) });
+    return JSON.stringify({ total, filas: filas.slice(0, Math.min(this.tope, limite ?? Infinity)) });
   }
-  escribir(texto, soloNuevas) { if (this.sinSubida) throw new Error('Failed to fetch'); JSON.parse(texto).forEach(f => { if (!soloNuevas || !this.filas.has(f.id)) this.filas.set(f.id, f); }); }
-  de(coleccion, borrados = false) { return [...this.filas.values()].filter(f => f.datos.collection === coleccion && !!f.datos.deleted === borrados); }
+  async escribir(texto, soloNuevas, tabla) {
+    if (this.sinSubida) throw new Error('Failed to fetch');
+    const destino = this.tabla(tabla), filas = JSON.parse(texto);
+    if (!destino) return { error: { code: 'PGRST205', message: 'Could not find the table' } };
+    if (this.soloLectura && destino === this.filas) return { error: { code: '42501', message: 'permission denied for table chiaplast_reportes' } };
+    if (new Set(filas.map(f => f.id)).size < filas.length) return { error: { code: '21000', message: 'ON CONFLICT DO UPDATE command cannot affect row a second time' } };
+    this.envios.push({ tabla, n: filas.length });
+    await this.alEscribir?.(filas, tabla);
+    filas.forEach(f => { if (soloNuevas && destino.has(f.id)) return; destino.set(f.id, { ...destino.get(f.id), ...f, datos: this.jsonb ? comoJsonb(f.datos) : f.datos }); });
+  }
+  de(coleccion, borrados = false, tabla = this.filas) { return [...tabla.values()].filter(f => f.datos.collection === coleccion && !!f.datos.deleted === borrados); }
+  nueva(coleccion, borrados = false) { return this.de(coleccion, borrados, this.nuevas); }
 }
 
 /** Corre antes que la app: reloj corrido según localStorage['prueba-salto'] y memoria llena si window.__lleno. */
@@ -79,7 +107,8 @@ export async function preparar(nombre) {
     page.on('pageerror', err => e.errores.push(err.message));
     page.on('dialog', d => { e.preguntas.push(d.message()); d.accept().catch(() => {}); });
     await page.exposeFunction('nubeLeer', t => nube.leer(t));
-    await page.exposeFunction('nubeEscribir', (t, soloNuevas) => nube.escribir(t, soloNuevas));
+    await page.exposeFunction('nubeEscribir', (t, soloNuevas, tabla) => nube.escribir(t, soloNuevas, tabla));
+    await page.exposeFunction('nubeNueva', () => true); // la falsa pregunta a la nube de la prueba si la tabla nueva existe
     await page.exposeFunction('nubeVersion', () => null);
     e.abrir = async () => {
       await page.goto(base + '/index.html', { waitUntil: 'load' });
@@ -135,8 +164,8 @@ export async function preparar(nombre) {
 
   const failures = [];
   const check = (ok, msg) => { if (!ok) failures.push(msg); console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); };
-  /** Un grupo de pruebas: si se rompe a la mitad cuenta como falla y sigue con el siguiente. */
-  const caso = async (titulo, hacer) => { console.log('\n' + titulo); try { await hacer(); } catch (error) { check(false, titulo + ': ' + (error?.message || error)); } };
+  /** Un grupo de pruebas: si se rompe a la mitad cuenta como falla y sigue con el siguiente. CASOS='^(1|2)\\)' corre solo esos. */
+  const caso = async (titulo, hacer) => { if (process.env.CASOS && !new RegExp(process.env.CASOS).test(titulo)) return; console.log('\n' + titulo); try { await hacer(); } catch (error) { check(false, titulo + ': ' + (error?.message || error)); } };
   const terminar = async () => {
     await browser.close();
     server.close();

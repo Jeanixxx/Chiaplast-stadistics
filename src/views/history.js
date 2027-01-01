@@ -7,7 +7,7 @@ import { badge, descargarArchivo, esc, save, toast } from '../core/ui.js';
 
 import { idDe } from '../data/respaldo.js';
 
-import { MACHINES, isAllAreas, iso, parseLocalDate } from '../domain/machines.js';
+import { enAlcance, isAllAreas, iso, nombreArea, parseLocalDate } from '../domain/machines.js';
 
 import { eventsInPeriod, periodRange } from '../domain/production.js';
 
@@ -24,7 +24,7 @@ export function invalidateHistoryCache(){ state._histFilterCache={key:'', rows:n
 
 function historyFilteredRows(){
  const q=(document.getElementById('historyFilter')?.value||'').toLowerCase();
- const scopeIds=new Set(MACHINES());
+ const scopeIds=enAlcance();
  const period=services.getDashPeriod();
  const {start,end}=periodRange(period, state.dashRefDate);
  const key=[q,state.selectedMachine||'',state.currentArea||'',period,state.dashRefDate,iso(start),iso(end),state.db.history.length].join('|');
@@ -103,7 +103,7 @@ export function renderHistory(){
  const {start,end}=periodRange(period, state.dashRefDate);
  const hl=document.getElementById('historyFilterLabel');
  if(hl){
-   const areaTxt=isAllAreas()?'Toda la planta':state.currentArea;
+   const areaTxt=isAllAreas()?'Toda la planta':nombreArea(state.currentArea);
    const machTxt=state.selectedMachine||'todas las máquinas';
    hl.textContent=`Filtro: ${areaTxt} · ${machTxt} · ${iso(start)}${period==='day'?'':' → '+iso(end)} · ${total} registros`;
  }

@@ -8,12 +8,12 @@ import { badge, esc } from '../core/ui.js';
 
 import { camposClasificacion, normTxt } from './failure-classifier.js';
 
-import { MACHINES, iso, parseLocalDate } from './machines.js';
+import { MACHINES, enAlcance, iso, parseLocalDate } from './machines.js';
 
 const EARLY_SIGNAL_WORDS=['ruido','vibracion','vibración','calentando','calienta','falseaba','falseo','intermitente','chispa','humo','olor','extraño','anomal','prealarm','pre-alarm','sobrecorriente','sobretemperatura'];
 
 function _predEventPool(histDays, onlyCorrectivo){
-  const scopeIds=new Set(MACHINES());
+  const scopeIds=enAlcance();
   const cutoff=new Date();
   cutoff.setDate(cutoff.getDate()-(Number(histDays)||60));
   cutoff.setHours(0,0,0,0);

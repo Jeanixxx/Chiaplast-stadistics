@@ -2,7 +2,9 @@
 
 import { state } from '../core/state.js';
 
-import { MACHINES, MACHINE_TARGETS, allMachineIds, isAllAreas, iso, parseKg, parseLocalDate } from './machines.js';
+import { MACHINE_TARGETS, allMachineIds, enAlcance, isAllAreas, iso, parseKg, parseLocalDate } from './machines.js';
+
+import { SIN_PRECISAR, kgDe } from './catalogo.js';
 
 state.finData = {
   machine:'',
@@ -48,7 +50,7 @@ export function eventDate(ev){
 
 export function eventsInPeriod(machineId, period, areaOnly, refDate){
   const {start,end}=periodRange(period, refDate||state.dashRefDate);
-  const scopeIds = new Set(MACHINES());
+  const scopeIds = enAlcance();
   return state.db.events.filter(x=>{
     if(machineId && x.machine!==machineId) return false;
     if(!machineId && state.selectedMachine && x.machine!==state.selectedMachine) return false;
@@ -63,7 +65,7 @@ export function downtimeMinutes(evs){ return evs.reduce((a,x)=>a+(Number(x.minut
 /** Paros del periodo que no entran en ningún total: su máquina no está en la Base de máquinas, o no traen máquina. */
 export function fueraDeLista(period, refDate){
   const {start,end}=periodRange(period, refDate||state.dashRefDate);
-  const lista=new Set(allMachineIds());
+  const lista=new Set([...allMachineIds(),SIN_PRECISAR]);
   const evs=(state.db.events||[]).filter(x=>{ if(lista.has(x.machine)) return false; const d=eventDate(x); return d>=start && d<=end; });
   return {minutes:downtimeMinutes(evs), paros:evs.length, maquinas:[...new Set(evs.map(x=>x.machine||'SIN ASIGNAR'))]};
 }
@@ -74,6 +76,13 @@ export function textoFueraDeLista(period, refDate){
   const {minutes}=fueraDeLista(period, refDate), horas=(minutes/60).toFixed(1)+' h';
   if(!(minutes>0)) return '';
   return isAllAreas()?'Fuera de lista: '+horas:'Hay '+horas+' fuera de lista en la planta';
+}
+
+/** Paros de una FLEJADORA que no se sabe cuál era. Suman en el total de la planta, no en el de un área. */
+export function sinPrecisar(period, refDate){
+  const {start,end}=periodRange(period, refDate||state.dashRefDate);
+  const evs=(state.db.events||[]).filter(x=>{ if(x.machine!==SIN_PRECISAR) return false; const d=eventDate(x); return d>=start && d<=end; });
+  return {minutes:downtimeMinutes(evs), paros:evs.length};
 }
 
 /** Kg de un evento: Dato 1 es el objetivo y Dato 2 el desperdicio; lo real es la resta. '' si no trae kg. */
@@ -115,6 +124,7 @@ export function productionFromEvents(evs){
 }
 
 /** Método B: kg estimados a partir de capacidad diaria (base de máquinas) × fracción de paro.
+ *  sinKg: máquinas con paro que no tienen kg capturados; no entran en la cuenta.
  *  Fórmula por evento: dailyKg * (minutes / 1440). Suma por máquina/día.
  *  Puede diferir del Método A (reporte diario) — es esperado. */
 
@@ -127,15 +137,14 @@ function productionFromCapacityAndDowntime(evs){
     const day=iso(eventDate(x));
     const key=machine+'|'+day;
     if(!map[key]){
-      const cap=Number(MACHINE_TARGETS[machine]);
-      const fromDb=state.db.machines?.find(m=>m.id===machine);
-      const dailyKg=(fromDb&&fromDb.dailyTarget!=null)?Number(fromDb.dailyTarget):(isNaN(cap)?0:cap);
-      map[key]={machine,day,dailyKg:Math.max(0,dailyKg||0),minutes:0};
+      map[key]={machine,day,dailyKg:kgDe(MACHINE_TARGETS[machine]),minutes:0};
     }
     map[key].minutes+=Number(x.minutes)||0;
   });
   let estWaste=0, estTarget=0, estActual=0;
-  const rows=Object.values(map).map(v=>{
+  // Una máquina sin dato de kg no se cuenta como si produjera 0: se aparta y se dice cuáles son.
+  const sinKg=[...new Set(Object.values(map).filter(v=>v.dailyKg===null && v.minutes>0).map(v=>v.machine))];
+  const rows=Object.values(map).filter(v=>v.dailyKg!==null).map(v=>{
     const frac=Math.min(1, Math.max(0, v.minutes/MINUTES_PER_DAY));
     const waste=v.dailyKg*frac;
     const target=v.dailyKg; // capacidad del día
@@ -153,7 +162,7 @@ function productionFromCapacityAndDowntime(evs){
   return {
     target:estTarget, actual:estActual, waste:estWaste, dead:estWaste,
     days:Object.values(byDay).sort((a,b)=>a.day.localeCompare(b.day)),
-    rows, source:'estimated'
+    rows, sinKg, source:'estimated'
   };
 }
 

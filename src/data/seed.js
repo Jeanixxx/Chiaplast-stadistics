@@ -2,6 +2,8 @@
 
 export const seed={
  machines:[],
+ catalogo:[], // cambios de la persona a la lista de máquinas (domain/catalogo.js)
+ listaUnica:1, // ya usa la lista única: no hay nada que convertir (data/conversion.js)
  pm:[],
  workOrders:[],
  events:[],

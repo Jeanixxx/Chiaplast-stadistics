@@ -9,10 +9,12 @@ import { argJs, badge, esc, escAttr, save, toast } from '../core/ui.js';
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
-import { MACHINE_TARGETS, allMachineIds, isAllAreas, parseLocalDate } from '../domain/machines.js';
+import { MACHINE_TARGETS, allMachineIds, filaDe, isAllAreas, nombreArea, parseLocalDate } from '../domain/machines.js';
+
+import { kgDe } from '../domain/catalogo.js';
 import { numero } from '../domain/saneo.js';
 
-import { downtimeMinutes, eventsInPeriod, fueraDeLista, periodMinutes, productionHybrid, textoFueraDeLista } from '../domain/production.js';
+import { downtimeMinutes, eventsInPeriod, fueraDeLista, periodMinutes, productionHybrid, sinPrecisar, textoFueraDeLista } from '../domain/production.js';
 
 import { safeChartDestroy } from '../ui/charts.js';
 
@@ -49,6 +51,10 @@ function getBacklogStats(){
   return {abiertas,readyWork,netCapacity,ratio,criticas};
 }
 
+/** Kg estimados; si ninguna de las máquinas con paro tiene kg capturados, no hay nada que calcular. */
+const kgEstimados=est=>est.sinKg.length && !est.rows.length?'sin dato':est.waste.toLocaleString('es-MX',{maximumFractionDigits:0});
+const textoSinKg=est=>est.sinKg.length?' · sin dato de kg, no entran: '+est.sinKg.slice(0,6).join(', ')+(est.sinKg.length>6?'…':''):'';
+
 export function renderSemanaPlanta(){
   const period=services.getDashPeriod();
   const evs=eventsInPeriod(null, period, true, state.dashRefDate);
@@ -72,12 +78,13 @@ export function renderSemanaPlanta(){
   });
   const topC=Object.entries(byC).sort((a,b)=>b[1]-a[1]).slice(0,5);
 
-  const areaTxt=isAllAreas()?'Toda la planta':state.currentArea;
+  const areaTxt=isAllAreas()?'Toda la planta':nombreArea(state.currentArea);
   const fuera=textoFueraDeLista(period, state.dashRefDate);
   const avisoFuera=document.getElementById('spFuera');
   if(avisoFuera){
     const f=fuera?fueraDeLista(period, state.dashRefDate):null;
-    avisoFuera.innerHTML=f?`<div class="notice"><strong>${esc(fuera)}</strong> en ${f.paros} paro${f.paros===1?'':'s'} de ${esc(f.maquinas.slice(0,12).join(', '))}${f.maquinas.length>12?'…':''}. No se suma al paro total: esas máquinas no están dadas de alta en Base de máquinas.</div>`:'';
+    const s=state.selectedMachine?null:sinPrecisar(period, state.dashRefDate);
+    avisoFuera.innerHTML=(s?.paros?`<div class="notice"><strong>${(s.minutes/60).toFixed(1)} h</strong> en ${s.paros} paro${s.paros===1?'':'s'} de una FLEJADORA que no se sabe cuál era. ${isAllAreas()?'Sí suma en el total de la planta.':'No suma en ningún área, solo en el total de la planta.'} Di cuál era en Base de máquinas.</div>`:'')+(f?`<div class="notice"><strong>${esc(fuera)}</strong> en ${f.paros} paro${f.paros===1?'':'s'} de ${esc(f.maquinas.slice(0,12).join(', '))}${f.maquinas.length>12?'…':''}. No se suma al paro total: esas máquinas no están dadas de alta en Base de máquinas.</div>`:'');
   }
   const kpis=document.getElementById('spKpis');
   if(kpis){
@@ -85,7 +92,7 @@ export function renderSemanaPlanta(){
       ['Alcance',areaTxt,state.selectedMachine||'Todas las máquinas'],
       ['Paro total',(mins/60).toFixed(1)+' h',evs.length+' eventos'+(fuera?' · '+fuera:'')],
       ['Kg desperdiciados A (reportado)',hybrid.reported.waste.toLocaleString('es-MX',{maximumFractionDigits:0}),'Dato 2 del reporte diario'],
-      ['Kg desperdiciados B (estimado)',hybrid.estimated.waste.toLocaleString('es-MX',{maximumFractionDigits:0}),'Capacidad × paro'],
+      ['Kg desperdiciados B (estimado)',kgEstimados(hybrid.estimated),'Capacidad × paro'+textoSinKg(hybrid.estimated)],
       ['Backlog ratio',bk.ratio.toFixed(2)+' sem.',bk.ratio>=2&&bk.ratio<=4?'En meta 2–4':'Fuera de meta'],
       ['OT críticas',bk.criticas.length,bk.abiertas.length+' OT abiertas']
     ].map(x=>`<div class="card kpi"><div class="label">${esc(x[0])}</div><div class="value" style="font-size:22px">${esc(String(x[1]))}</div><div class="sub">${esc(x[2])}</div></div>`).join('');
@@ -119,7 +126,7 @@ export function renderSemanaPlanta(){
   const delta=est.waste-rep.waste;
   document.getElementById('spKgCompare').innerHTML=[
     ['Método A (reportado)',rep.waste.toLocaleString('es-MX',{maximumFractionDigits:0})+' kg','Objetivo: '+rep.target.toLocaleString('es-MX',{maximumFractionDigits:0})],
-    ['Método B (estimado)',est.waste.toLocaleString('es-MX',{maximumFractionDigits:0})+' kg','Capacidad×paro del periodo'],
+    ['Método B (estimado)',kgEstimados(est)+(kgEstimados(est)==='sin dato'?'':' kg'),'Capacidad×paro del periodo'+textoSinKg(est)],
     ['Diferencia B − A',delta.toLocaleString('es-MX',{maximumFractionDigits:0})+' kg',delta===0?'Coinciden':(delta>0?'Estimado mayor':'Reportado mayor')],
     ['Método activo en KPI',hybrid.useReported?'A':'B','Dashboard usa el que tenga datos de kg reportados si existen']
   ].map(x=>`<div class="card kpi"><div class="label">${esc(x[0])}</div><div class="value" style="font-size:20px">${esc(x[1])}</div><div class="sub">${esc(x[2])}</div></div>`).join('');
@@ -147,9 +154,10 @@ export function renderSemanaPlanta(){
     if(!map[r.machine]) map[r.machine]={machine:r.machine,repW:0,repT:0,estW:0,estT:0};
     map[r.machine].estW+=r.waste||0; map[r.machine].estT+=r.target||0;
   });
+  est.sinKg.forEach(m=>{ (map[m] ||= {machine:m,repW:0,repT:0,estW:0,estT:0}).sinKg=true; });
   const rows=Object.values(map).sort((a,b)=>(b.estW+b.repW)-(a.estW+a.repW)).slice(0,15);
   document.getElementById('spKgTable').innerHTML=rows.length?`<table><thead><tr><th>Máquina</th><th>Kg A desperdicio</th><th>Kg B desperdicio</th><th>Capacidad/obj A</th><th>Capacidad B</th></tr></thead>
-    <tbody>${rows.map(r=>`<tr><td><strong>${esc(r.machine)}</strong></td><td>${r.repW.toLocaleString('es-MX',{maximumFractionDigits:0})}</td><td>${r.estW.toLocaleString('es-MX',{maximumFractionDigits:0})}</td><td>${r.repT.toLocaleString('es-MX',{maximumFractionDigits:0})}</td><td>${r.estT.toLocaleString('es-MX',{maximumFractionDigits:0})}</td></tr>`).join('')}</tbody></table>`
+    <tbody>${rows.map(r=>`<tr><td><strong>${esc(r.machine)}</strong></td><td>${r.repW.toLocaleString('es-MX',{maximumFractionDigits:0})}</td><td>${r.sinKg?'sin dato':r.estW.toLocaleString('es-MX',{maximumFractionDigits:0})}</td><td>${r.repT.toLocaleString('es-MX',{maximumFractionDigits:0})}</td><td>${r.sinKg?'sin dato':r.estT.toLocaleString('es-MX',{maximumFractionDigits:0})}</td></tr>`).join('')}</tbody></table>`
     :'<div class="empty">Sin datos de kg ni de paro para comparar</div>';
 }
 
@@ -181,8 +189,7 @@ export function renderFichaMaquina(){
   const mins=downtimeMinutes(evs);
   const totalMin=periodMinutes(period, state.dashRefDate);
   const avail=Math.max(0,100-(mins/totalMin*100));
-  const m=state.db.machines.find(x=>x.id===mid)||{id:mid,dailyTarget:MACHINE_TARGETS[mid]||0};
-  const daily=m.dailyTarget!=null?m.dailyTarget:(MACHINE_TARGETS[mid]||0);
+  const daily=kgDe(MACHINE_TARGETS[mid]), fila=filaDe(mid);
   const hybrid=productionHybrid(evs);
   const pred=typeof predecirProximaFalla==='function'?predecirProximaFalla(mid):null;
   // MTBF / MTTR simple
@@ -205,12 +212,12 @@ export function renderFichaMaquina(){
   const topComp=Object.entries(comps).sort((a,b)=>b[1]-a[1]).slice(0,5);
   const ots=(state.db.workOrders||[]).filter(x=>x.machine===mid&&x.status!=='Cerrada');
   const pms=(state.db.pm||[]).filter(p=>p[0]===mid).slice(0,8);
-  const area=state.LIVE_MACHINE_DB.find(r=>r.code===mid)?.area||'—';
+  const area=nombreArea(fila?.area)||'—';
 
   box.innerHTML=`
   <div class="grid kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
-    <div class="card kpi"><div class="label">Máquina</div><div class="value" style="font-size:20px">${esc(mid)}</div><div class="sub">Área ${esc(area)}</div></div>
-    <div class="card kpi"><div class="label">Capacidad</div><div class="value" style="font-size:20px">${numero(daily).toLocaleString('es-MX')}</div><div class="sub">kg / día</div></div>
+    <div class="card kpi"><div class="label">Máquina</div><div class="value" style="font-size:20px">${esc(mid)}</div><div class="sub">Área ${esc(area)}${fila?.porConfirmar?' · Por confirmar':''}</div></div>
+    <div class="card kpi"><div class="label">Capacidad</div><div class="value" style="font-size:20px">${daily===null?'sin dato':daily.toLocaleString('es-MX')}</div><div class="sub">kg / día</div></div>
     <div class="card kpi"><div class="label">Disponibilidad</div><div class="value" style="font-size:20px">${avail.toFixed(1)}%</div><div class="sub">${(mins/60).toFixed(1)} h paro</div></div>
     <div class="card kpi"><div class="label">Eventos</div><div class="value" style="font-size:20px">${evs.length}</div><div class="sub">en el periodo</div></div>
     <div class="card kpi"><div class="label">MTBF</div><div class="value" style="font-size:20px">${mtbf!=null?mtbf.toFixed(1)+' d':'—'}</div><div class="sub">intervalo medio</div></div>
@@ -220,7 +227,7 @@ export function renderFichaMaquina(){
     <div class="card">
       <div class="section-title">Kg en el periodo</div>
       <div class="item"><div class="flex"><span>Método A (reportado)</span><strong>${hybrid.reported.waste.toLocaleString('es-MX',{maximumFractionDigits:0})} kg desp.</strong></div></div>
-      <div class="item"><div class="flex"><span>Método B (estimado)</span><strong>${hybrid.estimated.waste.toLocaleString('es-MX',{maximumFractionDigits:0})} kg desp.</strong></div></div>
+      <div class="item"><div class="flex"><span>Método B (estimado)</span><strong>${kgEstimados(hybrid.estimated)==='sin dato'?'sin dato de kg por día':kgEstimados(hybrid.estimated)+' kg desp.'}</strong></div></div>
       <div class="muted" style="font-size:11px;margin-top:6px">Útil / obj A: ${hybrid.reported.actual.toLocaleString('es-MX',{maximumFractionDigits:0})} / ${hybrid.reported.target.toLocaleString('es-MX',{maximumFractionDigits:0})}</div>
       ${pred?`<div class="notice mt">Próxima falla estimada ~ ${esc(pred.proxima)} (intervalo medio ${pred.promedio} d, n=${pred.n})</div>`:''}
     </div>

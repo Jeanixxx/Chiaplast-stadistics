@@ -1,0 +1,83 @@
+/**
+ * Deshacer registro por registro. Cada guardado de la persona anota qué registros agregó, cambió o quitó; deshacer repone solo
+ * esos, y solo si siguen como ella los dejó. Lo que llega de otros equipos no se anota ni se toca. No usa la pantalla (tests/etapa3-unit.mjs).
+ */
+import { AJUSTES, canon, conMarcas, horaDe, idDe, leer, poner, sinMarcas } from '../data/registros.js';
+
+const TOPE = 15;
+const pila = [];   // [{ cambios: [{ ruta, id, antes, despues, lugar }] }]; antes o despues null = no existía
+let base = null;   // foto de lo último guardado o recibido: clave -> { ruta, id, texto, lugar }
+
+// db.machines no: sale sola de la lista de máquinas.
+const RUTAS = ['events', 'workOrders', 'pm', 'catalogo', 'cards', 'chassis', 'parts', 'negligencia', 'history', 'kanban', 'reminders', 'technicalNotes', 'dailyChecks', 'pmChecks',
+  'meal.employees', 'meal.historial', 'meal.semanaActual'];
+const SUELTOS = Object.values(AJUSTES);
+
+function foto(db) {
+  const f = new Map();
+  RUTAS.forEach(ruta => {
+    const filas = leer(db, ruta);
+    if (!Array.isArray(filas)) return;
+    filas.forEach((fila, lugar) => { const id = idDe(fila); if (id) f.set(ruta + '\n' + id, { ruta, id, lugar, texto: JSON.stringify(sinMarcas(fila)) }); });
+  });
+  SUELTOS.forEach(ruta => { const v = leer(db, ruta); if (v !== undefined && v !== null) f.set(ruta, { ruta, id: '', lugar: 0, texto: JSON.stringify(v) }); });
+  return f;
+}
+
+/** Punto de partida: lo que hay ahora ya está guardado. */
+export function tomarBase(db) { base = foto(db); }
+
+/** Después de un guardado de la persona: anota lo que cambió desde el anterior. */
+export function anotarCambios(db) {
+  const ahora = foto(db), cambios = [];
+  if (base) {
+    ahora.forEach((x, k) => { const a = base.get(k); if (a?.texto !== x.texto) cambios.push({ ruta: x.ruta, id: x.id, lugar: x.lugar, antes: a ? a.texto : null, despues: x.texto }); });
+    base.forEach((a, k) => { if (!ahora.has(k)) cambios.push({ ruta: a.ruta, id: a.id, lugar: a.lugar, antes: a.texto, despues: null }); });
+  }
+  base = ahora;
+  if (!cambios.length) return;
+  pila.push({ cambios });
+  if (pila.length > TOPE) pila.shift();
+}
+
+/** Lo recibido de otro equipo ([{ruta, id}]) no es un cambio de la persona: el siguiente guardado no debe anotarlo como suyo. */
+export function anotarRecibido(db, recibidos) {
+  if (!base || !recibidos.length) return;
+  const ahora = foto(db);
+  recibidos.forEach(({ ruta, id }) => { const k = id ? ruta + '\n' + id : ruta; if (ahora.has(k)) base.set(k, ahora.get(k)); else base.delete(k); });
+}
+
+/** Los registros cambiaron de identificador (paso a la tabla nueva): viejo -> nuevo. */
+export function cambiarIds(db, mapa) {
+  pila.forEach(p => p.cambios.forEach(c => { c.id = mapa.get(c.id) || c.id; }));
+  tomarBase(db);
+}
+
+export const hayParaDeshacer = () => pila.length > 0;
+/** Quita el último paso, ya deshecho y guardado. */
+export function olvidarUltimo(db) { pila.pop(); tomarBase(db); }
+
+/** Deshace el último paso sobre la base (la modifica). Devuelve cuántos registros repuso y cuántos no, porque ya no están como la persona los dejó. */
+export function deshacerUltimo(db) {
+  const { cambios } = pila[pila.length - 1];
+  let hechos = 0, ajenos = 0;
+  const igual = (actual, esperado) => (actual === undefined || actual === null ? null : canon(actual)) === (esperado === null ? null : canon(JSON.parse(esperado)));
+  // Primero lo que sobra, al final lo que falta: cada cosa vuelve a su lugar.
+  const orden = c => (c.antes === null ? 0 : c.despues === null ? 2 : 1);
+  [...cambios].sort((a, b) => orden(a) - orden(b) || a.lugar - b.lugar).forEach(c => {
+    if (!c.id) {
+      if (!igual(leer(db, c.ruta), c.despues)) { ajenos++; return; }
+      poner(db, c.ruta, c.antes === null ? undefined : JSON.parse(c.antes));
+      hechos++;
+      return;
+    }
+    const filas = Array.isArray(leer(db, c.ruta)) ? leer(db, c.ruta) : [], i = filas.findIndex(f => idDe(f) === c.id);
+    if (!igual(i < 0 ? null : sinMarcas(filas[i]), c.despues)) { ajenos++; return; }
+    if (c.antes === null) filas.splice(i, 1);
+    else if (i < 0) filas.splice(Math.min(c.lugar, filas.length), 0, conMarcas(JSON.parse(c.antes), c.id, ''));
+    else filas[i] = conMarcas(JSON.parse(c.antes), c.id, horaDe(filas[i]));
+    poner(db, c.ruta, filas);
+    hechos++;
+  });
+  return { hechos, ajenos };
+}

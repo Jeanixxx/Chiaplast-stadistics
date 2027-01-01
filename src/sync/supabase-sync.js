@@ -5,15 +5,29 @@ import { createClient } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
-import { loadFinConfig, save, saveHooks, vaciarDeshacer } from '../core/ui.js';
+import { loadFinConfig, save, saveHooks, toast } from '../core/ui.js';
 
 import { estaBloqueado } from '../core/bloqueo.js';
 
 import { recuperacion } from '../core/recuperacion.js';
 
-import '../domain/machines.js';
+import { anotarRecibido, cambiarIds } from '../core/deshacer.js';
 
-import { sanearFila } from '../domain/saneo.js';
+import { CLAVE_CHOQUES, juntarChoques, pasarATablaNueva } from '../data/cambio-tabla.js';
+
+import { abrirBase } from '../data/diario.js';
+
+import { AJUSTES, COLECCIONES, asegurarIds, conMarcas, firma, ganaRemoto, horaDe, idAjuste, idDe, leer, leerFilaNube, poner, sinMarcas } from '../data/registros.js';
+
+import { crearRespaldo } from '../data/respaldo.js';
+
+import { filaDe, syncMachines } from '../domain/machines.js';
+
+import { zonaDe } from '../domain/catalogo.js';
+
+import { idFijo } from '../domain/uuid.js';
+
+import { VERSION } from '../core/version.js';
 
 
 /* global __CHIAPLAST_PRUEBA__ */
@@ -24,7 +38,20 @@ const SUPABASE_URL = typeof __CHIAPLAST_PRUEBA__ === 'boolean' && __CHIAPLAST_PR
 
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_J-wKdhig_K5uHFlMqSzzfQ_8BOEVoKU';
 
-const TABLE = 'chiaplast_reportes';
+const TABLA_VIEJA = 'chiaplast_reportes';
+
+const TABLA_NUEVA = 'chiaplast_registros'; // se crea a mano con supabase/etapa-3/1-tabla-nueva.sql
+
+/** Fila que dice que la tabla nueva ya está completa (la pone features/limpieza.js después de comprobarla). */
+const MARCA = idFijo('marca', 'lista');
+
+/** Este equipo ya usa la tabla nueva. No se quita: regresar solo traería de vuelta lo que se limpió. */
+const CLAVE_TABLA = 'SL_SUPABASE_TABLA_NUEVA_V1';
+
+const tablaEnUso = () => { try { return localStorage.getItem(CLAVE_TABLA) ? TABLA_NUEVA : TABLA_VIEJA; } catch { return TABLA_VIEJA; } };
+
+/** Registros por envío: con miles de filas uno solo puede pasarse del límite de la nube y no entrar nada. */
+const LOTE = 500;
 
 // Almacén PRIVADO con los instaladores y statistics.json (versión más reciente). Lo publica la persona dueña del proyecto.
 const VERSIONES = 'chiaplast-versiones';
@@ -32,6 +59,9 @@ const VERSIONES = 'chiaplast-versiones';
 const PENDING_DELETIONS_KEY = 'SL_SUPABASE_PENDING_DELETIONS_V1';
 
 const TIMES_KEY = 'SL_SUPABASE_SINGLETON_TIMES_V1';
+
+/** Registros que volvieron después de borrarse (Deshacer, o una persona dada de alta otra vez): id -> hora. */
+const REVIVIDOS_KEY = 'SL_SUPABASE_REVIVIDOS_V1';
 
 const supabase = createClient && !PRUEBA
     ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -49,6 +79,8 @@ let syncingRemote = false;
 
 let lastSnapshot = null;
 
+let enviando = new Set(); // borrados que van en camino a la nube
+
 let borradosNube = new Set(); // identificadores borrados que se vieron en la última lectura completa (los usa «Juntar»)
 
 // Cambios guardados en este equipo contra los que ya confirmó la nube.
@@ -58,32 +90,11 @@ let cambiosSubidos = 0;
 
 const statusId = 'supabaseSyncStatus';
 
-const COLLECTIONS = [
-    { key: 'events', type: 'falla', get: () => state.db.events, set: v => { state.db.events = v; } },
-    { key: 'workOrders', type: 'orden_trabajo', get: () => state.db.workOrders, set: v => { state.db.workOrders = v; } },
-    { key: 'pm', type: 'preventivo', get: () => state.db.pm, set: v => { state.db.pm = v; } },
-    { key: 'machines', type: 'maquina', get: () => state.db.machines, set: v => { state.db.machines = v; } },
-    { key: 'cards', type: 'tarjeta_maquina', get: () => state.db.cards, set: v => { state.db.cards = v; } },
-    { key: 'chassis', type: 'chasis', get: () => state.db.chassis, set: v => { state.db.chassis = v; } },
-    { key: 'parts', type: 'refaccion', get: () => state.db.parts, set: v => { state.db.parts = v; } },
-    { key: 'negligencia', type: 'gestion_negligencia', get: () => state.db.negligencia, set: v => { state.db.negligencia = v; } },
-    { key: 'history', type: 'historial', get: () => state.db.history, set: v => { state.db.history = v; } },
-    // Herramientas operativas esenciales. Usan tipo diario para respetar la restricción existente de la tabla.
-    { key: 'kanban', type: 'diario', get: () => state.db.kanban, set: v => { state.db.kanban = v; } },
-    { key: 'reminders', type: 'diario', get: () => state.db.reminders, set: v => { state.db.reminders = v; } },
-    { key: 'technicalNotes', type: 'diario', get: () => state.db.technicalNotes, set: v => { state.db.technicalNotes = v; } },
-    { key: 'dailyChecks', type: 'diario', get: () => state.db.dailyChecks, set: v => { state.db.dailyChecks = v; } },
-    { key: 'pmChecks', type: 'diario', get: () => state.db.pmChecks, set: v => { state.db.pmChecks = v; } },
-    { key: 'meal.employees', type: 'personal', get: () => state.db.meal?.employees, set: v => { state.db.meal.employees = v; } },
-    { key: 'meal.historial', type: 'historial_comidas', get: () => state.db.meal?.historial, set: v => { state.db.meal.historial = v; } },
-    { key: 'meal.semanaActual', type: 'rol_comidas', get: () => state.db.meal?.semanaActual, set: v => { state.db.meal.semanaActual = v; } }
-  ];
+const COLLECTIONS = COLECCIONES.map(key => ({ key, get: () => leer(state.db, key), set: v => poner(state.db, key, v) }));
 
 const SINGLETONS = [
-    { key: 'config.keywords', type: 'configuracion', get: () => state.db.keywords, set: v => { state.db.keywords = v; } },
-    { key: 'config.crew', type: 'configuracion', get: () => state.db.crew, set: v => { state.db.crew = v; } },
-    { key: 'config.meal', type: 'configuracion', get: () => state.db.meal?.config, set: v => { if (!state.db.meal) state.db.meal = {}; state.db.meal.config = v; } },
-    { key: 'config.finanzas', type: 'configuracion_financiera',
+    ...Object.entries(AJUSTES).map(([key, ruta]) => ({ key, get: () => leer(state.db, ruta), set: v => { poner(state.db, ruta, v); } })),
+    { key: 'config.finanzas',
       get: () => { try { return JSON.parse(localStorage.getItem('SL_FIN_CONFIG') || 'null'); } catch { return null; } },
       // loadFinConfig pasa lo recibido a los campos; si no, el siguiente guardado escribiría los valores viejos encima.
       set: v => { try { localStorage.setItem('SL_FIN_CONFIG', JSON.stringify(v)); loadFinConfig(); } catch { return false; } } }
@@ -138,13 +149,15 @@ async function signIn(event) {
     await startRealtime(); await syncAll();
   }
 
+/** Resuelve a true si la sesión se cerró. */
 async function signOut() {
     const {error}=await supabase.auth.signOut();
-    if(error) return status('No se pudo cerrar sesión: '+error.message,'error');
+    if(error){ status('No se pudo cerrar sesión: '+error.message,'error'); return false; }
     if(channel) await supabase.removeChannel(channel);
     channel=null; showAuth(null);
     const password=document.getElementById('supabasePassword'); if(password) password.value='';
     status('Sesión cerrada. Los datos locales se conservan.');
+    return true;
   }
 
 function installSyncDock() {
@@ -152,7 +165,7 @@ function installSyncDock() {
     const form=document.getElementById('cpLoginForm'), manual=document.getElementById('cpSyncManual'), logout=document.getElementById('supabaseSignOut');
     if(form) form.addEventListener('submit',signIn);
     if(manual) manual.addEventListener('click',syncAll);
-    if(logout) logout.addEventListener('click',signOut);
+    if(logout) logout.addEventListener('click',()=>services.pedirCierre(signOut));
     if(orb && dock){
       orb.addEventListener('click',()=>{const open=dock.dataset.open!=='true';dock.dataset.open=open?'true':'false';orb.setAttribute('aria-expanded',String(open));});
       document.addEventListener('click',event=>{if(!dock.contains(event.target)){dock.dataset.open='false';orb.setAttribute('aria-expanded','false');}});
@@ -162,28 +175,9 @@ function installSyncDock() {
     window.addEventListener('online',()=>{status('Conexión recuperada. Preparando sincronización…','sync');if(supabase)syncAll();});
   }
 
-function uuid() {
-    if (window.crypto?.randomUUID) return window.crypto.randomUUID();
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-      const r = Math.random() * 16 | 0;
-      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
-    });
-  }
-
-function isTuple(row) { return Array.isArray(row); }
-
-function readMeta(key, fallback) {
+function readMeta(key) {
     try { return Object.assign({}, JSON.parse(localStorage.getItem(key) || '{}')); }
     catch { return {}; }
-  }
-
-function singletonId(key) {
-    const ids = readMeta('SL_SUPABASE_SINGLETON_IDS_V1');
-    if (!ids[key]) {
-      ids[key] = uuid();
-      try { localStorage.setItem('SL_SUPABASE_SINGLETON_IDS_V1', JSON.stringify(ids)); } catch {}
-    }
-    return ids[key];
   }
 
 // Horas de los ajustes recibidos de la nube que aún no quedan guardados en el equipo. Se anotan solo cuando save() termina bien:
@@ -207,51 +201,10 @@ function anotarHorasRecibidas() {
 
 function findSingleton(key) { return SINGLETONS.find(item => item.key === key); }
 
-function tupleId(row) {
-    const last = row[row.length - 1];
-    const prior = row[row.length - 2];
-    if (typeof last === 'string' && last.indexOf('__cloudid:') === 0) return last.slice(10);
-    return typeof prior === 'string' && prior.indexOf('__cloudid:') === 0 ? prior.slice(10) : '';
-  }
-
-function tupleTime(row) {
-    const item = row[row.length - 1];
-    const prior = row[row.length - 2];
-    return typeof item === 'string' && item.indexOf('__cloudts:') === 0 ? item.slice(10) :
-      (typeof prior === 'string' && prior.indexOf('__cloudts:') === 0 ? prior.slice(10) : '');
-  }
-
-function setTupleMeta(row, id, timestamp) {
-    const out = row.slice();
-    while (out.length && typeof out[out.length - 1] === 'string' &&
-      (out[out.length - 1].indexOf('__cloudid:') === 0 || out[out.length - 1].indexOf('__cloudts:') === 0)) out.pop();
-    out.push('__cloudid:' + id, '__cloudts:' + timestamp);
-    return out;
-  }
-
-function idOf(row) {
-    if (isTuple(row)) return tupleId(row);
-    return row && typeof row === 'object' ? (row._supabaseId || row._cloudId || '') : '';
-  }
-
-function timeOf(row) {
-    if (isTuple(row)) return tupleTime(row);
-    return row && typeof row === 'object' ? (row._cloudUpdatedAt || '') : '';
-  }
-
 function cleanRecord(row) {
-    if (isTuple(row)) {
-      const out = row.slice();
-      while (out.length && typeof out[out.length - 1] === 'string' &&
-        (out[out.length - 1].indexOf('__cloudid:') === 0 || out[out.length - 1].indexOf('__cloudts:') === 0)) out.pop();
-      return out;
-    }
-    const out = Object.assign({}, row || {});
-    delete out._supabaseId;
-    delete out._cloudId;
-    delete out._cloudUpdatedAt;
+    const out = sinMarcas(row);
     // These are dashboard/analysis outputs, not authoritative central records.
-    if (out && typeof out === 'object' && !Array.isArray(out) && out.id && out.name && 'dailyTarget' in out) {
+    if (!Array.isArray(out) && out.id && out.name && 'dailyTarget' in out) {
       delete out.runtime;
       delete out.cycles;
       delete out.availability;
@@ -261,24 +214,6 @@ function cleanRecord(row) {
     return out;
   }
 
-function ensureLocalIds() {
-    if (typeof state.db === 'undefined' || !state.db) return;
-    COLLECTIONS.forEach(col => {
-      const rows = col.get();
-      if (!Array.isArray(rows)) return;
-      rows.forEach(row => {
-        if (isTuple(row)) {
-          if (!tupleId(row)) {
-            const meta = setTupleMeta(row, uuid(), '');
-            row.splice(0, row.length, ...meta);
-          }
-        } else if (row && typeof row === 'object') {
-          if (!row._supabaseId) row._supabaseId = uuid();
-        }
-      });
-    });
-  }
-
 function collectionEntries() {
     const out = [];
     COLLECTIONS.forEach(col => {
@@ -286,23 +221,25 @@ function collectionEntries() {
       if (!Array.isArray(rows)) return;
       rows.forEach(row => {
         if (!row || typeof row !== 'object') return;
-        const id = idOf(row);
+        const id = idDe(row);
         if (!id) return;
-        out.push({ collection: col.key, type: col.type, id, row, record: cleanRecord(row), updatedAt: timeOf(row) || '' });
+        out.push({ collection: col.key, id, row, record: cleanRecord(row), updatedAt: horaDe(row) });
       });
     });
     SINGLETONS.forEach(item => {
       const value = item.get();
       if (value == null) return;
-      out.push({ collection: item.key, type: item.type, id: singletonId(item.key), row: null,
+      out.push({ collection: item.key, id: idAjuste(item.key), row: null,
         record: cleanRecord(value), updatedAt: singletonTimestamp(item.key), singleton: true });
     });
     return out;
   }
 
+const huella = item => (item.singleton ? firma(item.collection, item.record) : JSON.stringify(item.record));
+
 function snapshotNow() {
     const map = new Map();
-    collectionEntries().forEach(item => map.set(item.collection + ':' + item.id, JSON.stringify(item.record)));
+    collectionEntries().forEach(item => map.set(item.collection + ':' + item.id, huella(item)));
     return map;
   }
 
@@ -318,41 +255,53 @@ function setPendingDeletions(items) {
     try { localStorage.setItem(PENDING_DELETIONS_KEY, JSON.stringify(items)); borradosSinAnotar = null; } catch { borradosSinAnotar = items; }
   }
 
+const claveDe = item => item.collection + ':' + item.id;
+
+/** Un registro que vuelve después de borrado no debe borrarse otra vez con la marca que dejó en la nube. */
+function anotarRevividos(ids, ahora) {
+    if (!ids.length) return;
+    const r = readMeta(REVIVIDOS_KEY);
+    ids.forEach(id => { r[id] = ahora; });
+    try { localStorage.setItem(REVIVIDOS_KEY, JSON.stringify(r)); } catch {}
+  }
+
 function markLocalChanges() {
     if (syncingRemote || typeof state.db === 'undefined' || !state.db) return;
-    ensureLocalIds();
+    asegurarIds(state.db);
     const current = collectionEntries();
-    const next = new Map();
     const now = new Date().toISOString();
+    const pending = getPendingDeletions(), pendingKeys = new Set(pending.map(claveDe)), vuelven = [];
     current.forEach(item => {
-      const key = item.collection + ':' + item.id;
-      const serialized = JSON.stringify(item.record);
-      next.set(key, serialized);
-      const previous = lastSnapshot?.get(key);
-      if (lastSnapshot && previous !== serialized) {
-        if (item.singleton) {
-          singletonTimestamp(item.collection, now);
-        } else if (isTuple(item.row)) {
-          const tagged = setTupleMeta(item.row, item.id, now);
-          item.row.splice(0, item.row.length, ...tagged);
-        } else {
-          item.row._cloudUpdatedAt = now;
-        }
-      }
+      const previous = lastSnapshot?.get(claveDe(item));
+      if (!lastSnapshot || previous === huella(item)) return;
+      if (item.singleton) singletonTimestamp(item.collection, now);
+      else if (Array.isArray(item.row)) item.row.splice(0, item.row.length, ...conMarcas(item.row, item.id, now));
+      else item.row._cloudUpdatedAt = now;
+      // Las personas tienen identificador fijo: una que se dio de baja en otro equipo pudo dejar marca sin que este lo sepa.
+      if (previous === undefined && (item.collection === 'meal.employees' || pendingKeys.has(claveDe(item)) || borradosNube.has(item.id) || enviando.has(item.id))) vuelven.push(item.id);
     });
     if (lastSnapshot) {
-      const currentKeys = new Set(current.map(item => item.collection + ':' + item.id));
-      const pending = getPendingDeletions();
-      const pendingKeys = new Set(pending.map(item => item.collection + ':' + item.id));
+      const currentKeys = new Set(current.map(claveDe));
+      const quedan = pending.filter(item => !currentKeys.has(claveDe(item))); // volvió con Deshacer: ya no se borra
       lastSnapshot.forEach((_, key) => {
         if (currentKeys.has(key) || pendingKeys.has(key)) return;
         const split = key.indexOf(':');
-        pending.push({ collection: key.slice(0, split), id: key.slice(split + 1), deletedAt: now });
-        pendingKeys.add(key);
+        quedan.push({ collection: key.slice(0, split), id: key.slice(split + 1), deletedAt: now });
       });
-      setPendingDeletions(pending);
+      setPendingDeletions(quedan);
+      anotarRevividos(vuelven, now);
     }
     lastSnapshot = snapshotNow();
+  }
+
+/** Justificación de compras se guarda sola, sin pasar por save(): también cuenta como cambio de este equipo. */
+function marcarAjuste() {
+    const clave = 'config.finanzas:' + idAjuste('config.finanzas'), item = collectionEntries().find(x => claveDe(x) === clave);
+    if (!lastSnapshot || !item || lastSnapshot.get(clave) === huella(item)) return;
+    singletonTimestamp(item.collection, new Date().toISOString());
+    lastSnapshot.set(clave, huella(item));
+    cambios++;
+    programarSync();
   }
 
 function findCollection(key) { return COLLECTIONS.find(col => col.key === key); }
@@ -361,17 +310,15 @@ function removeLocalRecord(collection, id) {
     const singleton = findSingleton(collection);
     if (singleton) { if (singleton.set(null) !== false) horasRecibidas[collection] = ''; return; }
     const col = findCollection(collection);
-    if (!col) return;
-    const rows = col.get();
+    const rows = col?.get();
     if (!Array.isArray(rows)) return;
-    col.set(rows.filter(row => idOf(row) !== id));
+    col.set(rows.filter(row => idDe(row) !== id));
   }
 
 function putLocalRecord(collection, id, record, timestamp) {
     const singleton = findSingleton(collection);
     if (singleton) {
       if (singleton.set(record) === false) return; // no cupo: sin la hora nueva, se vuelve a recibir en la siguiente vuelta
-      singletonId(collection);
       horasRecibidas[collection] = timestamp || '';
       return;
     }
@@ -379,40 +326,27 @@ function putLocalRecord(collection, id, record, timestamp) {
     if (!col) return;
     let rows = col.get();
     if (!Array.isArray(rows)) rows = [];
-    const index = rows.findIndex(row => idOf(row) === id);
-    let replacement;
-    if (isTuple(record)) {
-      replacement = setTupleMeta(record, id, timestamp || '');
-    } else {
-      replacement = Object.assign({}, record || {}, { _supabaseId: id, _cloudUpdatedAt: timestamp || '' });
-      if (collection === 'machines') {
-        const existing = index >= 0 ? rows[index] : null;
-        replacement.runtime = existing?.runtime ?? 0;
-        replacement.cycles = existing?.cycles ?? 0;
-        replacement.availability = existing?.availability ?? 100;
-        replacement.powerKwh = existing?.powerKwh ?? 0;
-        replacement.lastPowerOutage = existing?.lastPowerOutage ?? '—';
-      }
-    }
+    const index = rows.findIndex(row => idDe(row) === id), replacement = conMarcas(record || {}, id, timestamp);
     if (index >= 0) rows[index] = replacement;
     else rows.push(replacement);
     col.set(rows);
   }
 
 function areaFor(machine) {
-    const value = String(machine || '').toUpperCase().trim();
+    const value = String(machine || '').toUpperCase().trim(), fila = filaDe(value);
+    if (fila && zonaDe(fila.area)) return zonaDe(fila.area);
     if (/^(BK-|BNG-|BC-|IMP-|CAM)/.test(value)) return 'CAM';
-    if (/^(BM-|BD-|SELLADORA|HORNO M|DIM)/.test(value)) return 'DIM';
-    if (/^(BW-|BN-|B-0|BSL-|ELEVADOR H)/.test(value)) return 'BSL';
+    if (/^(BM-|BD-|SELLADORA|HORNO|DIM)/.test(value)) return 'DIM';
+    if (/^(BW-|BN-|B-0|BSL-|ELEVADOR)/.test(value)) return 'BSL';
     if (/^(EXT-|ECB-|CRI-)/.test(value)) return value.indexOf('EXT-A') === 0 || value.indexOf('EXT-N') === 0 ? 'EXT2' : 'EXT1';
     return '';
   }
 
 function toCloudRow(item) {
     const record = item.record;
-    let machine = isTuple(record) ? '' : (record.machine || record.maquina || record.machineId || record.id || '');
-    let date = isTuple(record) ? '' : String(record.date || record.fecha || record.date_created || '');
-    if (isTuple(record)) {
+    let machine = Array.isArray(record) ? '' : (record.machine || record.maquina || record.machineId || record.id || '');
+    let date = Array.isArray(record) ? '' : String(record.date || record.fecha || record.date_created || '');
+    if (Array.isArray(record)) {
       if (item.collection === 'pm') { machine = String(record[0] || ''); date = String(record[3] || ''); }
       else if (item.collection === 'parts') machine = String(record[4] || '');
       else if (item.collection === 'history') { date = String(record[0] || ''); machine = String(record[2] || ''); }
@@ -424,72 +358,62 @@ function toCloudRow(item) {
       // La colección real se conserva en datos.collection; diario funciona como sobre genérico.
       tipo: 'diario',
       fecha_reporte: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10),
-      area: (isTuple(record) ? '' : (record.area || '')) || areaFor(machine),
+      area: (Array.isArray(record) ? '' : (record.area || '')) || areaFor(machine),
       maquina: machine,
       datos: { _syncVersion: 1, collection: item.collection, record: record, deleted: false, clientUpdatedAt: updatedAt },
       actualizado_en: updatedAt
     };
   }
 
-function decodeRemote(row) {
-    const data = row?.datos;
-    if (data && data._syncVersion === 1 && data.collection && data.deleted) {
-      return { id: row.id, collection: data.collection, deleted: true, updatedAt: data.clientUpdatedAt || row.actualizado_en || '' };
-    }
-    if (data && data._syncVersion === 1 && data.collection && Object.prototype.hasOwnProperty.call(data, 'record')) {
-      return { id: row.id, collection: data.collection, record: sanearFila(data.collection, data.record), deleted: false,
-        updatedAt: data.clientUpdatedAt || row.actualizado_en || '' };
-    }
-    // Backward compatibility with the first version, which stored events directly in datos.
-    if (row?.tipo === 'falla' && data && typeof data === 'object') {
-      const legacy = Object.assign({}, data, { _supabaseId: row.id });
-      return { id: row.id, collection: 'events', record: sanearFila('events', cleanRecord(legacy)), deleted: false,
-        updatedAt: row.actualizado_en || '' };
-    }
-    return null;
-  }
-
+/**
+ * Pone en este equipo lo más nuevo de la nube. Las máquinas no se reciben: salen de la lista (colección «catalogo»), y así
+ * los repetidos que dejaron las versiones anteriores no aparecen ni se reenvían.
+ */
 function mergeRemote(rows) {
     let changed = false;
-    const remoteById = new Map(), recibidos = [];
+    const remoteById = new Map(), recibidos = [], revividos = readMeta(REVIVIDOS_KEY);
+    const pendientes = new Map(getPendingDeletions().map(item => [item.id, item]));
     (rows || []).forEach(row => {
-      const item = decodeRemote(row);
-      if (item) remoteById.set(item.id, item);
+      const item = leerFilaNube(row);
+      if (item && item.collection !== 'machines') remoteById.set(item.id, item);
     });
+    const locales = new Map(COLLECTIONS.map(col => [col.key, new Map((Array.isArray(col.get()) ? col.get() : []).map(row => [idDe(row), row]))]));
+    const poner1 = remote => {
+      putLocalRecord(remote.collection, remote.id, remote.record, remote.updatedAt);
+      recibidos.push(remote);
+      changed = true;
+    };
+    const ms = t => Date.parse(t || '') || 0;
     remoteById.forEach(remote => {
+      const singleton = findSingleton(remote.collection);
+      if (!locales.has(remote.collection) && !singleton) return;
+      const local = singleton ? singleton.get() : locales.get(remote.collection).get(remote.id);
+      const remoteTime = ms(remote.updatedAt), localTime = ms(singleton ? singletonTimestamp(remote.collection) : horaDe(local));
       if (remote.deleted) {
+        if (local == null) return;
+        if (singleton ? remote.id !== idAjuste(remote.collection) || localTime >= remoteTime : ms(revividos[remote.id]) >= remoteTime && revividos[remote.id]) return;
         removeLocalRecord(remote.collection, remote.id);
         recibidos.push(remote);
         changed = true;
         return;
       }
-      const col = findCollection(remote.collection);
-      const singleton = findSingleton(remote.collection);
-      if (!col && !singleton) return;
-      const localRows = col ? (col.get() || []) : [];
-      const local = singleton ? singleton.get() : localRows.find(row => idOf(row) === remote.id);
       if (local == null) {
-        putLocalRecord(remote.collection, remote.id, remote.record, remote.updatedAt);
-        recibidos.push(remote);
-        changed = true;
+        // Se borró aquí mientras se leía la nube: no regresa, salvo que otro equipo lo haya cambiado después.
+        const borrado = pendientes.get(remote.id);
+        if (!borrado || ms(borrado.deletedAt) < remoteTime) poner1(remote);
         return;
       }
-      const localTime = Date.parse(singleton ? singletonTimestamp(remote.collection) : (timeOf(local) || '')) || 0;
-      const remoteTime = Date.parse(remote.updatedAt || '') || 0;
-      if (remoteTime > localTime) {
-        putLocalRecord(remote.collection, remote.id, remote.record, remote.updatedAt);
-        recibidos.push(remote);
-        changed = true;
-      }
+      if (remoteTime > localTime || (remoteTime === localTime && firma(remote.collection, remote.record) !== firma(remote.collection, cleanRecord(local))
+        && ganaRemoto(remote.collection, cleanRecord(local), remote.record))) poner1(remote);
     });
+    if (recibidos.some(r => r.collection === 'catalogo')) syncMachines();
     // Lo recibido no es un cambio de este equipo: si la subida falla, el siguiente guardado no debe ponerle la hora de ahora.
     if (lastSnapshot && recibidos.length) {
-      const foto = snapshotNow();
-      recibidos.forEach(({ collection, id }) => {
-        const key = collection + ':' + (findSingleton(collection) ? singletonId(collection) : id);
-        if (foto.has(key)) lastSnapshot.set(key, foto.get(key)); else lastSnapshot.delete(key);
-      });
+      const foto = snapshotNow(), claves = recibidos.map(({ collection, id }) => collection + ':' + (findSingleton(collection) ? idAjuste(collection) : id));
+      [...foto.keys(), ...lastSnapshot.keys()].forEach(key => { if (key.startsWith('machines:')) claves.push(key); });
+      claves.forEach(key => { if (foto.has(key)) lastSnapshot.set(key, foto.get(key)); else lastSnapshot.delete(key); });
     }
+    anotarRecibido(state.db, recibidos.map(({ collection, id }) => (findSingleton(collection) ? { ruta: AJUSTES[collection] || collection, id: '' } : { ruta: collection, id })));
     return { changed, remoteById };
   }
 
@@ -510,38 +434,51 @@ const COLUMNAS = 'id,tipo,fecha_reporte,area,maquina,datos,actualizado_en';
 
 const PAGINA = 1000;
 
-let porPaginas = false; // la tabla ya no cabe en una sola respuesta
+const porPaginas = {}; // tablas que ya no caben en una sola respuesta
+
+const miles = n => Number(n).toLocaleString('es-MX');
+
+/** La lectura no llegó completa. Nunca se sube nada después de esto: lo que no se leyó parecería que no existe. */
+const incompleto = (leidas, total, motivo) => new Error('Incompleto, no se subió nada' + (leidas ? ' (llegaron ' + miles(leidas) + (total ? ' de ' + miles(total) : '') + ' registros)' : '') + '. ' + (motivo || 'Se vuelve a intentar con el siguiente cambio o con «Sincronizar ahora».'));
+
+/** Hace una consulta: un corte de red puede llegar como error o como excepción. */
+const pedir = consulta => Promise.resolve(consulta).catch(error => ({ data: null, error }));
+
+/** Un corte de red se explica solo; otro motivo (permisos, tabla) sí se dice. */
+const motivoDe = error => (/fetch|network|load failed|timeout|aborted/i.test(error?.message || '') || !error?.message ? '' : 'La nube respondió: ' + error.message);
 
 /**
- * Lee TODAS las filas de la nube o lanza un error. La API entrega como máximo cierto número de filas por respuesta
+ * Lee TODAS las filas de una tabla o lanza un error. La API entrega como máximo cierto número de filas por respuesta
  * (1000 de fábrica, se puede bajar) y no avisa: una fila sin leer parecería que no existe y se subiría encima la de este equipo.
  */
-async function leerNube() {
+async function leerNube(tabla = tablaEnUso()) {
+    const columnas = tabla === TABLA_NUEVA ? COLUMNAS + ',de_antes' : COLUMNAS;
     let primeras = [];
-    if (!porPaginas) {
-      const { data, error, count } = await supabase.from(TABLE).select(COLUMNAS, { count: 'exact' });
-      if (error) throw error;
+    if (!porPaginas[tabla]) {
+      const { data, error, count } = await pedir(supabase.from(tabla).select(columnas, { count: 'exact' }));
+      if (error) { console.warn('[Chiaplast Supabase]', error); throw incompleto(0, 0, motivoDe(error)); }
       if (Array.isArray(data) && data.length === count) return data;
       primeras = data || [];
-      porPaginas = true;
+      porPaginas[tabla] = true;
     }
     // Por identificador a partir del último leído: no se salta filas aunque el tope sea menor que PAGINA o entren otras a la mitad.
     const filas = new Map();
     let ultimo = null, esperadas = 0;
     for (;;) {
-      let pagina = supabase.from(TABLE).select(COLUMNAS, ultimo === null ? { count: 'exact' } : {});
+      let pagina = supabase.from(tabla).select(columnas, ultimo === null ? { count: 'exact' } : {});
       if (ultimo !== null) pagina = pagina.gt('id', ultimo);
-      const { data, error, count } = await pagina.order('id', { ascending: true }).limit(PAGINA);
-      if (error) throw error;
+      const { data, error, count } = await pedir(pagina.order('id', { ascending: true }).limit(PAGINA));
+      if (error) { console.warn('[Chiaplast Supabase]', error); throw incompleto(filas.size, esperadas, motivoDe(error)); }
       if (ultimo === null) esperadas = count || 0;
       if (!data?.length) break;
       data.forEach(fila => {
-        if (!fila.id || filas.has(fila.id)) throw new Error('la nube repitió registros al leer. No se subió nada.');
+        if (!fila.id || filas.has(fila.id)) throw incompleto(filas.size, esperadas, 'La nube repitió registros al leer.');
         filas.set(fila.id, fila);
       });
       ultimo = data[data.length - 1].id;
+      if (esperadas > PAGINA) status('Recibiendo datos de Supabase… ' + miles(filas.size) + ' de ' + miles(esperadas), 'download');
     }
-    if (filas.size < esperadas) throw new Error('la nube entregó ' + filas.size + ' de ' + esperadas + ' registros. No se subió nada.');
+    if (filas.size < esperadas) throw incompleto(filas.size, esperadas);
     // Un equipo nuevo guarda los registros en el orden en que llegan: se conserva el de antes, no el del identificador.
     const lugar = new Map(primeras.map((fila, i) => [fila.id, i]));
     const clave = fila => [lugar.get(fila.id) ?? Infinity, String(fila.actualizado_en || ''), String(fila.fecha_reporte || '')];
@@ -550,66 +487,121 @@ async function leerNube() {
       .map(([, fila]) => fila);
   }
 
+const sinPermiso = error => error?.code === '42501' || /permission denied|row-level security/i.test(error?.message || '');
+
+/** Sube filas por tandas. Si una tanda falla, las anteriores ya están y las demás se vuelven a comparar en la siguiente vuelta. */
+async function subir(tabla, filas, soloNuevas = false) {
+    for (let i = 0; i < filas.length; i += LOTE) {
+      if (filas.length > LOTE) status('Enviando cambios pendientes a Supabase… ' + miles(i) + ' de ' + miles(filas.length), 'upload');
+      const { error } = await supabase.from(tabla).upsert(filas.slice(i, i + LOTE), soloNuevas ? { onConflict: 'id', ignoreDuplicates: true } : { onConflict: 'id' });
+      if (!error) continue;
+      if (sinPermiso(error)) throw new Error('la nube ya no recibe cambios en la tabla que usa este equipo. Tus datos siguen guardados aquí y se envían después. Actualiza la app si hay una versión más nueva.');
+      throw error;
+    }
+  }
+
+/**
+ * Tabla que toca usar. La nueva, solo si existe y tiene la marca de lista; la primera vez acomoda lo de este equipo.
+ * Mientras no exista no se nota nada: la nube responde que no la conoce y se sigue con la de hoy.
+ */
+async function elegirTabla() {
+    if (tablaEnUso() === TABLA_NUEVA) return TABLA_NUEVA;
+    const { data, error } = await pedir(supabase.from(TABLA_NUEVA).select('id,datos').eq('id', MARCA).limit(1));
+    if (error || !data?.some(fila => fila.id === MARCA && fila.datos?.lista)) return TABLA_VIEJA;
+    await cambiarDeTabla();
+    return TABLA_NUEVA;
+  }
+
+/** Una sola vez por equipo: reconoce sus registros en la tabla nueva y aparta lo que tenía sin subir y choca. */
+async function cambiarDeTabla() {
+    status('Pasando este equipo a la tabla nueva…', 'download');
+    const nuevas = await leerNube(TABLA_NUEVA), viejas = await leerNube(TABLA_VIEJA);
+    try { // copia de cómo estaba; si no se puede no pasa nada: la tabla vieja sigue completa en la nube
+      await abrirBase(window.indexedDB, 20000).cambiar([], () => [['copia_tabla_nueva', crearRespaldo(state.db, localStorage, VERSION)], ['copia_tabla_nueva_fecha', new Date().toISOString()]]);
+    } catch (error) { console.warn('[Tabla nueva] Sin copia en el equipo:', error); }
+    if (estaBloqueado()) throw new Error('se está restaurando un respaldo.');
+    asegurarIds(state.db);
+    const r = pasarATablaNueva({ db: state.db, nuevas: nuevas.filter(fila => fila.id !== MARCA), viejas, pendientes: getPendingDeletions(), ahora: new Date().toISOString() });
+    syncingRemote = true;
+    try {
+      state.db = r.db;
+      syncMachines();
+      if (!save({ sola: true })) throw new Error('no cupo en este equipo. Nada cambió.');
+      if (r.choques.length) localStorage.setItem(CLAVE_CHOQUES, JSON.stringify(juntarChoques(localStorage.getItem(CLAVE_CHOQUES), r.choques)));
+      localStorage.setItem(CLAVE_TABLA, new Date().toISOString());
+      setPendingDeletions(r.pendientes);
+    } finally { syncingRemote = false; }
+    cambiarIds(state.db, r.mapa);
+    lastSnapshot = snapshotNow();
+    escucharCambios();
+    services.render();
+    toast(r.choques.length ? r.choques.length + ' registro(s) sin subir de este equipo chocan con la nube. Revísalos en Base de máquinas.' : 'Este equipo ya usa la tabla nueva de la nube', r.choques.length ? 'err' : undefined);
+  }
+
+let otraVuelta = false; // alguien pidió sincronizar mientras corría una vuelta
+
 /** Resuelve a true solo si la vuelta terminó completa. */
 async function syncAll() {
     await recuperacion.revisada; // si hay que rehacer una restauración, la página recarga antes de sincronizar
+    if (busy) otraVuelta = true;
     if (!supabase || busy || estaBloqueado() || typeof state.db === 'undefined') return;
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
     if (sessionError) return status('No se pudo validar la sesión: ' + sessionError.message, 'error');
     if (!sessionData.session) return status('Inicia sesión para sincronizar.', 'error');
     if (busy || estaBloqueado()) return;
     busy = true;
-    const cambiosAlEmpezar = cambios;
+    otraVuelta = false;
     try {
       status('Recibiendo datos de Supabase…', 'download');
-      ensureLocalIds();
-      const rows = await leerNube();
+      asegurarIds(state.db);
+      const tabla = await elegirTabla(), cambiosAlEmpezar = cambios, revividos = readMeta(REVIVIDOS_KEY);
+      const rows = await leerNube(tabla);
       if (estaBloqueado()) return; // se está restaurando un respaldo: la página va a recargar
 
-      // Un registro que sigue en este equipo (o volvió con Deshacer) ya no se borra de la nube.
-      const vivos = new Set(collectionEntries().map(item => item.id));
-      const antesDeRecibir = JSON.stringify(state.db);
       const merged = mergeRemote(rows);
-      const llegoAlgo = JSON.stringify(state.db) !== antesDeRecibir;
       status('Enviando cambios pendientes a Supabase…', 'upload');
-      const pending = getPendingDeletions();
       const localEntries = collectionEntries();
-      const pendingByKey = new Map(pending.filter(item => !vivos.has(item.id)).map(item => [item.collection + ':' + item.id, item]));
+      // Un registro que sigue en este equipo (volvió con Deshacer, u otro equipo lo cambió después) ya no se borra de la nube.
+      const vivos = new Set(localEntries.map(item => item.id));
+      const pending = getPendingDeletions();
+      const pendingByKey = new Map(pending.filter(item => !vivos.has(item.id) && !(tabla === TABLA_VIEJA && item.collection === 'machines')).map(item => [claveDe(item), item]));
+      enviando = new Set([...pendingByKey.values()].map(item => item.id));
       const porId = new Map(rows.map(row => [row.id, row]));
+      // En la tabla vieja no se agrega lo que ya está con el identificador de otro equipo: en las versiones anteriores saldría repetido.
+      const leidas = tabla === TABLA_VIEJA ? rows.map(leerFilaNube).filter(r => r && !r.deleted) : [], hayMaquinas = leidas.some(r => r.collection === 'machines');
+      const yaEsta = item => (item.collection === 'machines' ? hayMaquinas : !!item.singleton && leidas.some(r => r.collection === item.collection && firma(item.collection, r.record) === firma(item.collection, item.record)));
       const writes = [];
       const nuevos = [];
 
       localEntries.forEach(item => {
         const remoteRow = porId.get(item.id);
-        const remote = remoteRow ? decodeRemote(remoteRow) : null;
+        const remote = remoteRow ? leerFilaNube(remoteRow) : null;
+        const localTime = Date.parse(item.updatedAt || '') || 0, remoteTime = Date.parse(remote?.updatedAt || '') || 0;
         if (!remoteRow) {
-          nuevos.push(toCloudRow(item));
+          if (!yaEsta(item)) nuevos.push(toCloudRow(item));
           return;
         }
+        if (item.collection === 'machines' && remote && localTime <= remoteTime) return;
         if (!remote || remote.deleted) {
           writes.push(toCloudRow(item));
           return;
         }
-        const localTime = Date.parse(item.updatedAt || '') || 0;
-        const remoteTime = Date.parse(remote.updatedAt || '') || 0;
-        const sameRecord = remote.collection === item.collection &&
-          JSON.stringify(remote.record) === JSON.stringify(item.record);
+        const sameRecord = remote.collection === item.collection && firma(item.collection, remote.record) === firma(item.collection, item.record);
         if (!sameRecord && localTime >= remoteTime) writes.push(toCloudRow(item));
       });
 
       pendingByKey.forEach(item => writes.push(tombstoneRow(item)));
-      if (writes.length) {
-        const { error: upsertError } = await supabase.from(TABLE).upsert(writes, { onConflict: 'id' });
-        if (upsertError) throw upsertError;
-      }
+      await subir(tabla, writes);
       // Lo que no se vio en la nube solo se agrega: si mientras tanto apareció, se queda el de la nube y se compara en la siguiente vuelta.
-      if (nuevos.length) {
-        const { error: insertError } = await supabase.from(TABLE).upsert(nuevos, { onConflict: 'id', ignoreDuplicates: true });
-        if (insertError) throw insertError;
-      }
+      await subir(tabla, nuevos, true);
       borradosNube = new Set(rows.filter(row => row?.datos?.deleted).map(row => row.id));
       pendingByKey.forEach(item => borradosNube.add(item.id));
-      if (pending.length) setPendingDeletions([]);
+      // Solo se quitan los borrados que se atendieron: lo que se borró mientras subía sigue en la lista para la siguiente vuelta.
+      const atendidos = new Set(pending.map(item => claveDe(item) + item.deletedAt));
+      if (pending.length) setPendingDeletions(getPendingDeletions().filter(item => !atendidos.has(claveDe(item) + item.deletedAt)));
+      const siguen = readMeta(REVIVIDOS_KEY);
+      Object.keys(revividos).forEach(id => { if (siguen[id] === revividos[id]) delete siguen[id]; });
+      try { if (Object.keys(revividos).length) localStorage.setItem(REVIVIDOS_KEY, JSON.stringify(siguen)); } catch {}
 
       syncingRemote = true;
       try {
@@ -620,10 +612,9 @@ async function syncAll() {
       } finally {
         syncingRemote = false;
       }
-      if (llegoAlgo) vaciarDeshacer();
       cambiosSubidos = cambiosAlEmpezar;
       lastSnapshot = snapshotNow();
-      status('Sincronización completada: ' + collectionEntries().length + ' registros operativos compartidos.', 'ok');
+      status('Sincronización completada: ' + miles(collectionEntries().length) + ' registros operativos compartidos.', 'ok');
       services.trasSincronizar();
       return true;
     } catch (err) {
@@ -631,20 +622,33 @@ async function syncAll() {
       console.error('[Chiaplast Supabase]', err);
     } finally {
       busy = false;
+      enviando = new Set();
+      if (otraVuelta) { otraVuelta = false; programarSync(300); }
     }
+  }
+
+function programarSync(ms = 1200) {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { if (supabase) syncAll(); }, ms);
   }
 
 async function startRealtime() {
     if (!supabase || channel) return;
     channel = supabase.channel('chiaplast-operational-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: TABLE }, () => {
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => { if (!syncingRemote) syncAll(); }, 700);
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: tablaEnUso() }, () => programarSync(700))
       .subscribe(state => {
         if (state === 'SUBSCRIBED') status('Conectado a cambios en tiempo real.', 'ok');
         else if (state === 'CHANNEL_ERROR' || state === 'TIMED_OUT') status('No se pudo mantener la conexión en tiempo real. Se reintentará al sincronizar.', 'error');
       });
+  }
+
+/** Cambió la tabla en uso: se escuchan los cambios de la nueva. */
+async function escucharCambios() {
+    if (!channel) return;
+    const antes = channel;
+    channel = null;
+    try { await supabase.removeChannel(antes); } catch {}
+    await startRealtime();
   }
 
 let haySesion = false;
@@ -654,6 +658,23 @@ Object.assign(services, {
   estadoSync: () => ({ sinNube: PRUEBA, sesion: haySesion, ocupada: busy, pendientes: haySesion && (cambios !== cambiosSubidos || getPendingDeletions().length > 0) }),
   sincronizarAhora: () => syncAll(),
   borradosEnNube: () => borradosNube,
+  nube: {
+    TABLA_VIEJA, TABLA_NUEVA, MARCA,
+    enUso: tablaEnUso,
+    leer: leerNube,
+    subir,
+    fila: toCloudRow,
+    marcarLista: datos => subir(TABLA_NUEVA, [{ id: MARCA, tipo: 'diario', fecha_reporte: new Date().toISOString().slice(0, 10), area: '', maquina: '',
+      datos: { _syncVersion: 1, collection: 'marca', lista: true, ...datos, clientUpdatedAt: new Date().toISOString() }, actualizado_en: new Date().toISOString() }]),
+    /** La tabla nueva: 'no' existe o no se pudo ver, 'vacia', 'aMedias' (tiene filas, sin marca) o 'lista'. */
+    estadoNueva: async () => {
+      const { data, error, count } = await pedir(supabase.from(TABLA_NUEVA).select('id,datos', { count: 'exact' }).order('id', { ascending: true }).limit(1));
+      if (error || !data) return 'no';
+      if (!count) return 'vacia';
+      const marca = await pedir(supabase.from(TABLA_NUEVA).select('id,datos').eq('id', MARCA).limit(1));
+      return marca.data?.some(fila => fila.datos?.lista) ? 'lista' : 'aMedias';
+    },
+  },
   leerVersionPublicada,
   enlaceInstalador,
 });
@@ -680,13 +701,14 @@ function installSaveHook() {
     // Si no se pudo guardar, tampoco cuenta lo que se marcó: un borrado que no quedó en el equipo no debe llegar a la nube.
     let previo = null;
     saveHooks.before.push(() => {
-      previo = syncingRemote ? null : { foto: lastSnapshot, claves: [PENDING_DELETIONS_KEY, TIMES_KEY].map(k => [k, localStorage.getItem(k)]) };
+      previo = syncingRemote ? null : { foto: lastSnapshot, claves: [PENDING_DELETIONS_KEY, TIMES_KEY, REVIVIDOS_KEY].map(k => [k, localStorage.getItem(k)]) };
       if (!syncingRemote) markLocalChanges();
     });
+    saveHooks.ajuste.push(marcarAjuste);
     saveHooks.fail.push(() => {
       horasRecibidas = {};
       // La memoria ya volvió a lo último guardado. Finanzas no vive en la base: si tenía un cambio sin marcar, lo sigue teniendo.
-      const antes = previo?.foto || lastSnapshot, finanzas = 'config.finanzas:' + singletonId('config.finanzas');
+      const antes = previo?.foto || lastSnapshot, finanzas = 'config.finanzas:' + idAjuste('config.finanzas');
       if (antes) {
         lastSnapshot = snapshotNow();
         if (antes.has(finanzas)) lastSnapshot.set(finanzas, antes.get(finanzas)); else lastSnapshot.delete(finanzas);
@@ -702,8 +724,7 @@ function installSaveHook() {
       if (!syncingRemote) markLocalChanges();
       if (!syncingRemote) {
         cambios++;
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => { if (supabase) syncAll(); }, 1200);
+        programarSync();
       }
     });
   }
@@ -711,7 +732,7 @@ function installSaveHook() {
   async function init() {
     installSyncDock();
     if (PRUEBA) {
-      ensureLocalIds();
+      asegurarIds(state.db);
       showAuth({});
       haySesion = false;
       ['cpSyncManual', 'supabaseSignOut'].forEach(id => { const b = document.getElementById(id); if (b) b.hidden = true; });
@@ -725,7 +746,7 @@ function installSaveHook() {
       status('No se pudo cargar Supabase JS. Verifica internet o el CDN.', 'error');
       return;
     }
-    ensureLocalIds();
+    asegurarIds(state.db);
     state._prevDbJson = JSON.stringify(state.db); // volver a lo último guardado no debe quitar los identificadores recién puestos
     lastSnapshot = snapshotNow();
     installSaveHook();

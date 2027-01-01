@@ -5,7 +5,9 @@ import { state } from '../core/state.js';
 
 import { argJs, avisarNoGuardo, descargarArchivo, esc, save, toast } from '../core/ui.js';
 
-import '../domain/machines.js';
+import { filaDe, nombreArea } from '../domain/machines.js';
+
+import { PM_ITEMS, PM_LAYOUT, marcaDe, quitarMarca, verEtiqueta, zonaDe } from '../domain/catalogo.js';
 
 
 import { VIEW_CONFIG } from '../core/services.js';
@@ -31,11 +33,11 @@ var uid=function(){return window.crypto&&crypto.randomUUID?crypto.randomUUID():'
 
 var machines=function(){return typeof state.LIVE_MACHINE_DB!=='undefined'?state.LIVE_MACHINE_DB:[];};
 
-var machineOptions=function(){return machines().map(function(m){return '<option value="'+escT(m.code)+'">'+escT(m.area)+' · '+escT(m.code)+'</option>';}).join('');};
+var machineOptions=function(){return machines().map(function(m){return '<option value="'+escT(m.code)+'">'+escT(nombreArea(m.area))+' · '+escT(m.code)+'</option>';}).join('');};
 
 var areas=function(){return Array.from(new Set(machines().map(function(m){return m.area;})));};
 
-var areaOptions=function(){return areas().map(function(a){return '<option>'+escT(a)+'</option>';}).join('');};
+var areaOptions=function(){return areas().map(function(a){return '<option value="'+escT(a)+'">'+escT(nombreArea(a))+'</option>';}).join('');};
 
 /** false = no se guardó y ya se avisó: no vaciar los campos ni decir que se guardó. */
 var persist=function(){return save();};
@@ -67,17 +69,17 @@ function installUI(){
  mtUpdatePmChecklist();
 }
 
-function renderKanban(){var h=$('mtKanbanBoard');if(!h)return;var states=[['todo','Por hacer'],['doing','En proceso'],['done','Terminado']];h.innerHTML=states.map(function(s){var rows=state.db.kanban.filter(function(t){return (t.status||'todo')===s[0];});return '<div class="card"><div class="section-title">'+s[1]+' <span class="badge">'+rows.length+'</span></div>'+(rows.length?rows.map(function(t){return '<div class="item mt"><strong>'+escT(t.title)+'</strong><p class="muted">'+escT(t.machineLabel||'General')+(t.due?' · '+escT(t.due):'')+(t.owner?' · '+escT(t.owner):'')+'</p><p>'+escT(t.details||'')+'</p><div class="actions">'+(s[0]!=='todo'?'<button class="btn" onclick="mtMoveTask('+argJs(t.id)+',\'todo\')">Por hacer</button>':'')+(s[0]!=='doing'?'<button class="btn" onclick="mtMoveTask('+argJs(t.id)+',\'doing\')">En proceso</button>':'')+(s[0]!=='done'?'<button class="btn" onclick="mtMoveTask('+argJs(t.id)+',\'done\')">Terminar</button>':'')+'<button class="btn" onclick="mtDeleteTask('+argJs(t.id)+')">Eliminar</button></div></div>';}).join(''):'<div class="empty">Sin tareas</div>')+'</div>';}).join('');}
+function renderKanban(){var h=$('mtKanbanBoard');if(!h)return;var states=[['todo','Por hacer'],['doing','En proceso'],['done','Terminado']];h.innerHTML=states.map(function(s){var rows=state.db.kanban.filter(function(t){return (t.status||'todo')===s[0];});return '<div class="card"><div class="section-title">'+s[1]+' <span class="badge">'+rows.length+'</span></div>'+(rows.length?rows.map(function(t){return '<div class="item mt"><strong>'+escT(t.title)+'</strong><p class="muted">'+escT(verEtiqueta(t.machineLabel)||'General')+(t.due?' · '+escT(t.due):'')+(t.owner?' · '+escT(t.owner):'')+'</p><p>'+escT(t.details||'')+'</p><div class="actions">'+(s[0]!=='todo'?'<button class="btn" onclick="mtMoveTask('+argJs(t.id)+',\'todo\')">Por hacer</button>':'')+(s[0]!=='doing'?'<button class="btn" onclick="mtMoveTask('+argJs(t.id)+',\'doing\')">En proceso</button>':'')+(s[0]!=='done'?'<button class="btn" onclick="mtMoveTask('+argJs(t.id)+',\'done\')">Terminar</button>':'')+'<button class="btn" onclick="mtDeleteTask('+argJs(t.id)+')">Eliminar</button></div></div>';}).join(''):'<div class="empty">Sin tareas</div>')+'</div>';}).join('');}
 
-export function mtAddTask(){var title=$('mtTaskTitle').value.trim();if(!title)return toastT('Escribe la tarea.');var code=$('mtTaskMachine').value,m=machines().find(function(x){return x.code===code;});state.db.kanban.unshift({id:uid(),title:title,machine:code,machineLabel:m?m.area+' · '+m.code:'General',due:$('mtTaskDue').value,owner:$('mtTaskOwner').value.trim(),details:$('mtTaskDetails').value.trim(),status:'todo',createdAt:new Date().toISOString()});if(!persist())return;['mtTaskTitle','mtTaskDue','mtTaskOwner','mtTaskDetails'].forEach(function(i){$(i).value='';});renderKanban();toastT('Tarea agregada');}
+export function mtAddTask(){var title=$('mtTaskTitle').value.trim();if(!title)return toastT('Escribe la tarea.');var code=$('mtTaskMachine').value,m=machines().find(function(x){return x.code===code;});state.db.kanban.unshift({id:uid(),title:title,machine:code,machineLabel:m?nombreArea(m.area)+' · '+m.code:'General',due:$('mtTaskDue').value,owner:$('mtTaskOwner').value.trim(),details:$('mtTaskDetails').value.trim(),status:'todo',createdAt:new Date().toISOString()});if(!persist())return;['mtTaskTitle','mtTaskDue','mtTaskOwner','mtTaskDetails'].forEach(function(i){$(i).value='';});renderKanban();toastT('Tarea agregada');}
 
 export function mtMoveTask(id,status){var t=state.db.kanban.find(function(x){return x.id===id;});if(t){t.status=status;t.updatedAt=new Date().toISOString();persist();renderKanban();}}
 
 export function mtDeleteTask(id){if(confirm('¿Eliminar esta tarea?')){state.db.kanban=state.db.kanban.filter(function(x){return x.id!==id;});persist();renderKanban();}}
 
-function renderReminders(){var h=$('mtReminderRows');if(!h)return;var rows=state.db.reminders.slice().sort(function(a,b){return a.date.localeCompare(b.date);});h.innerHTML=rows.length?rows.map(function(r){return '<tr><td>'+escT(r.date)+' '+escT(r.time||'')+'</td><td><strong>'+escT(r.title)+'</strong><div class="muted">'+escT(r.details||'')+'</div></td><td>'+escT(r.machineLabel||'General')+'</td><td>'+escT(r.owner||'—')+'</td><td>'+(r.done?'Atendido':r.date<today()?'Vencido':'Pendiente')+'</td><td>'+(r.done?'':'<button class="btn" onclick="mtCompleteReminder('+argJs(r.id)+')">Atender</button>')+' <button class="btn" onclick="mtDeleteReminder('+argJs(r.id)+')">Eliminar</button></td></tr>';}).join(''):'<tr><td colspan="6">No hay recordatorios.</td></tr>';}
+function renderReminders(){var h=$('mtReminderRows');if(!h)return;var rows=state.db.reminders.slice().sort(function(a,b){return a.date.localeCompare(b.date);});h.innerHTML=rows.length?rows.map(function(r){return '<tr><td>'+escT(r.date)+' '+escT(r.time||'')+'</td><td><strong>'+escT(r.title)+'</strong><div class="muted">'+escT(r.details||'')+'</div></td><td>'+escT(verEtiqueta(r.machineLabel)||'General')+'</td><td>'+escT(r.owner||'—')+'</td><td>'+(r.done?'Atendido':r.date<today()?'Vencido':'Pendiente')+'</td><td>'+(r.done?'':'<button class="btn" onclick="mtCompleteReminder('+argJs(r.id)+')">Atender</button>')+' <button class="btn" onclick="mtDeleteReminder('+argJs(r.id)+')">Eliminar</button></td></tr>';}).join(''):'<tr><td colspan="6">No hay recordatorios.</td></tr>';}
 
-export function mtAddReminder(){var title=$('mtReminderTitle').value.trim(),date=$('mtReminderDate').value;if(!title||!date)return toastT('Indica recordatorio y fecha.');var code=$('mtReminderMachine').value,m=machines().find(function(x){return x.code===code;});state.db.reminders.unshift({id:uid(),title:title,date:date,time:$('mtReminderTime').value,owner:$('mtReminderOwner').value.trim(),details:$('mtReminderDetails').value.trim(),machine:code,machineLabel:m?m.area+' · '+m.code:'General',done:false,createdAt:new Date().toISOString()});if(!persist())return;['mtReminderTitle','mtReminderTime','mtReminderOwner','mtReminderDetails'].forEach(function(i){$(i).value='';});services.revisarDia();renderReminders();toastT('Recordatorio guardado');}
+export function mtAddReminder(){var title=$('mtReminderTitle').value.trim(),date=$('mtReminderDate').value;if(!title||!date)return toastT('Indica recordatorio y fecha.');var code=$('mtReminderMachine').value,m=machines().find(function(x){return x.code===code;});state.db.reminders.unshift({id:uid(),title:title,date:date,time:$('mtReminderTime').value,owner:$('mtReminderOwner').value.trim(),details:$('mtReminderDetails').value.trim(),machine:code,machineLabel:m?nombreArea(m.area)+' · '+m.code:'General',done:false,createdAt:new Date().toISOString()});if(!persist())return;['mtReminderTitle','mtReminderTime','mtReminderOwner','mtReminderDetails'].forEach(function(i){$(i).value='';});services.revisarDia();renderReminders();toastT('Recordatorio guardado');}
 
 export function mtCompleteReminder(id){var r=state.db.reminders.find(function(x){return x.id===id;});if(r){r.done=true;persist();renderReminders();}}
 
@@ -85,18 +87,18 @@ export function mtDeleteReminder(id){if(confirm('¿Eliminar recordatorio?')){sta
 
 function compressPhoto(file){return new Promise(function(resolve,reject){var reader=new FileReader();reader.onerror=reject;reader.onload=function(){var img=new Image();img.onerror=reject;img.onload=function(){var scale=Math.min(1,1000/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);resolve(c.toDataURL('image/jpeg',.62));};img.src=reader.result;};reader.readAsDataURL(file);});}
 
-function renderNotes(){var h=$('mtNoteRows');if(!h)return;var ev=evidenceRead();h.innerHTML=state.db.technicalNotes.length?state.db.technicalNotes.map(function(n){return '<div class="card"><div class="flex"><div class="section-title">'+escT(n.title)+'</div><button class="btn" onclick="mtDeleteNote('+argJs(n.id)+')">Eliminar</button></div><div class="muted">'+escT(n.date)+' · '+escT(n.area)+' · '+escT(n.machineLabel||'General')+'</div><p style="white-space:pre-wrap">'+escT(n.body)+'</p>'+fotosDe(ev,n.id).map(function(src){return '<img src="'+escT(src)+'" alt="Evidencia" style="max-width:100%;max-height:220px;object-fit:contain">';}).join('')+'<small class="muted">Texto compartido; fotografías locales</small></div>';}).join(''):'<div class="card muted">No hay notas guardadas.</div>';}
+function renderNotes(){var h=$('mtNoteRows');if(!h)return;var ev=evidenceRead();h.innerHTML=state.db.technicalNotes.length?state.db.technicalNotes.map(function(n){return '<div class="card"><div class="flex"><div class="section-title">'+escT(n.title)+'</div><button class="btn" onclick="mtDeleteNote('+argJs(n.id)+')">Eliminar</button></div><div class="muted">'+escT(n.date)+' · '+escT(nombreArea(n.area))+' · '+escT(verEtiqueta(n.machineLabel)||'General')+'</div><p style="white-space:pre-wrap">'+escT(n.body)+'</p>'+fotosDe(ev,n.id).map(function(src){return '<img src="'+escT(src)+'" alt="Evidencia" style="max-width:100%;max-height:220px;object-fit:contain">';}).join('')+'<small class="muted">Texto compartido; fotografías locales</small></div>';}).join(''):'<div class="card muted">No hay notas guardadas.</div>';}
 
-export async function mtAddNote(){var title=$('mtNoteTitle').value.trim(),body=$('mtNoteBody').value.trim();if(!title||!body)return toastT('Completa título y nota.');var id=uid(),code=$('mtNoteMachine').value,m=machines().find(function(x){return x.code===code;}),photos=[],malas=0;for(var f of Array.from($('mtNotePhotos').files||[]).slice(0,4)){if(f.type.indexOf('image/')===0){try{photos.push(await compressPhoto(f));}catch{malas++;}}}state.db.technicalNotes.unshift({id:id,title:title,body:body,date:today(),area:$('mtNoteArea').value,machine:code,machineLabel:m?m.area+' · '+m.code:'General',createdAt:new Date().toISOString()});
+export async function mtAddNote(){var title=$('mtNoteTitle').value.trim(),body=$('mtNoteBody').value.trim();if(!title||!body)return toastT('Completa título y nota.');var id=uid(),code=$('mtNoteMachine').value,m=machines().find(function(x){return x.code===code;}),photos=[],malas=0;for(var f of Array.from($('mtNotePhotos').files||[]).slice(0,4)){if(f.type.indexOf('image/')===0){try{photos.push(await compressPhoto(f));}catch{malas++;}}}state.db.technicalNotes.unshift({id:id,title:title,body:body,date:today(),area:$('mtNoteArea').value,machine:code,machineLabel:m?nombreArea(m.area)+' · '+m.code:'General',createdAt:new Date().toISOString()});
  var ev=evidenceRead();if(photos.length){ev[id]=photos;if(!evidenceWrite(ev)){state.db.technicalNotes=state.db.technicalNotes.filter(function(n){return n.id!==id;});return;}}
  if(!persist()){if(photos.length){delete ev[id];evidenceWrite(ev);}return;}
  ['mtNoteTitle','mtNoteBody','mtNotePhotos'].forEach(function(i){$(i).value='';});renderNotes();toastT('Nota guardada'+(malas?', pero '+malas+' foto(s) no se pudieron leer':''));}
 
 export function mtDeleteNote(id){if(confirm('¿Eliminar esta nota?')){state.db.technicalNotes=state.db.technicalNotes.filter(function(n){return n.id!==id;});if(persist()){var ev=evidenceRead();delete ev[id];evidenceWrite(ev);}renderNotes();}}
 
-export function mtSaveDaily(){var code=$('mtDailyMachine').value,m=machines().find(function(x){return x.code===code;});var r={id:uid(),date:$('mtDailyDate').value||today(),machine:code,area:m?m.area:'',machineLabel:m?m.area+' · '+m.code:code,technician:$('mtDailyTech').value.trim(),status:$('mtDailyStatus').value,checks:[$('mtD1').checked,$('mtD2').checked,$('mtD3').checked,$('mtD4').checked,$('mtD5').checked,$('mtD6').checked],notes:$('mtDailyNotes').value.trim(),createdAt:new Date().toISOString()};state.db.dailyChecks.unshift(r);if(!persist())return;renderDaily();$('mtDailyNotes').value='';$('mtDaily').dataset.guardado='1';services.revisarDia();toastT('Chequeo diario guardado.');}
+export function mtSaveDaily(){var code=$('mtDailyMachine').value,m=machines().find(function(x){return x.code===code;});var r={id:uid(),date:$('mtDailyDate').value||today(),machine:code,area:m?m.area:'',machineLabel:m?nombreArea(m.area)+' · '+m.code:code,technician:$('mtDailyTech').value.trim(),status:$('mtDailyStatus').value,checks:[$('mtD1').checked,$('mtD2').checked,$('mtD3').checked,$('mtD4').checked,$('mtD5').checked,$('mtD6').checked],notes:$('mtDailyNotes').value.trim(),createdAt:new Date().toISOString()};state.db.dailyChecks.unshift(r);if(!persist())return;renderDaily();$('mtDailyNotes').value='';$('mtDaily').dataset.guardado='1';services.revisarDia();toastT('Chequeo diario guardado.');}
 
-function renderDaily(){var h=$('mtDailyRows');if(!h)return;h.innerHTML=state.db.dailyChecks.slice(0,100).map(function(r){return '<tr><td>'+escT(r.date)+'</td><td>'+escT(r.machineLabel||r.machine)+'</td><td>'+escT(r.technician||'—')+'</td><td>'+escT(r.status)+'</td><td>'+escT(r.notes||'—')+'</td></tr>';}).join('')||'<tr><td colspan="5">Sin registros.</td></tr>';}
+function renderDaily(){var h=$('mtDailyRows');if(!h)return;h.innerHTML=state.db.dailyChecks.slice(0,100).map(function(r){return '<tr><td>'+escT(r.date)+'</td><td>'+escT(verEtiqueta(r.machineLabel)||r.machine)+'</td><td>'+escT(r.technician||'—')+'</td><td>'+escT(r.status)+'</td><td>'+escT(r.notes||'—')+'</td></tr>';}).join('')||'<tr><td colspan="5">Sin registros.</td></tr>';}
 
 const ZONAS=['Zona 1','Zona 2','Zona 3','Zona 4 (Porta malla)','Zona 5 (Porta malla)','Zona 6 (Porta malla)','Codo Portamalla','Cabezal','Motor Principal'];
 
@@ -167,28 +169,6 @@ const DIM_CHECK=[
 
 const GREASE_N=47;
 
-const pmM=(name,key)=>({name,short:name,key:key||name});
-
-const pmList=names=>names.map(n=>pmM(n));
-
-const pmG=(name,span,count,cols)=>({group:name,span,cols:cols||count,subs:Array.from({length:count},(_,i)=>({name:name+' '+(i+1),short:String(i+1),key:name.replace(/\s+/g,'-')+'-'+(i+1)}))});
-
-const PM_LAYOUT=[
-  {code:'CAM',title:'CAM',cols:4,items:[
-    ...pmList(['BK-1','BK-2','BK-3','BK-4','BK-5','BK-6','BK-7','BK-8','BNG-1','BNG-2','BC-1']),pmM('BC-1','BC-1#2'),
-    ...pmList(['IMP-1','IMP-2','IMP-3','FLEJADORA'])]},
-  {code:'DIM',title:'DIM',cols:4,items:[
-    ...pmList(['BM-1','BM-2','BM-3','BM-4','BM-5','BD-1','BD-2','BD-3']),
-    pmG('SELLADORA',4,5),pmG('HORNO M',2,4,2),pmM('FLEJADORA','FLEJADORA-1'),pmM('FLEJADORA','FLEJADORA-2')]},
-  {code:'BSL',title:'BSL',cols:4,items:pmList(['BW-1','BN-1','BN-2','BN-3','BN-4','B-02','B-03','B-06','BSL-1','BSL-2','BSL-3','BSL-4','BSL-5','BSL-6','BD-4','ELEVADOR'])},
-  {code:'EXT1',title:'EXT1',cols:7,items:pmList(['EXT-19','ECB-1','CRI-3','CRI-4','CRI-5','EXT-6','EXT-8','EXT-9','EXT-10','EXT-11','EXT-12','EXT-13','EXT-14','EXT-15','EXT-16','EXT-17','EXT-20','EXT-21','EXT-22','EXT-A1','EXT-A2','RF','RF 2','EXT-N1','EXT-N2','FUELLADORA','FUELLADORA 2','EXT-A3'])},
-  {code:'EXT2',title:'EXT2',cols:7,items:pmList(['EXT-A4','EXT-A5','EXT-A6','EXT-A7','EXT-A8','EXT-A9','EXT-A10','EXT-A11','EXT-A12','EXT-A13','EXT-N3','EXT-N4','EXT-N5','EXT-N6','EXT-N7','CRI-1','CRI-2'])}
-];
-
-const PM_ITEMS=[];
-
-PM_LAYOUT.forEach(z=>z.items.forEach(it=>{if(it.group)it.subs.forEach(s=>PM_ITEMS.push({id:z.code+':'+s.key,name:s.name,zone:z.code}));else PM_ITEMS.push({id:z.code+':'+it.key,name:it.name,zone:z.code});}));
-
 var pad=function(n){return String(n).padStart(2,'0');};
 
 var fd=function(d){d=String(d||'');return d.length>=10?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):d;};
@@ -199,18 +179,22 @@ var monthName=function(m,short){var p=m.split('-').map(Number);return new Date(p
 
 var daysIn=function(m){var p=m.split('-').map(Number);return new Date(p[0],p[1],0).getDate();};
 
+/** Tablero de un mes. Dos equipos que empezaron el mes sin verse dejan dos: las marcas de los dos cuentan (pmDone). */
+function pmBoards(month){return state.db.pmChecks.filter(function(x){return x&&x._syncKind==='pmBoard'&&x.month===month;});}
+
 function pmRec(month,create){var r=state.db.pmChecks.find(function(x){return x&&x._syncKind==='pmBoard'&&x.month===month;});if(!r&&create){r={id:'board:'+month,_syncKind:'pmBoard',month:month,board:{v:1,month:month,savedAt:0,done:{}}};state.db.pmChecks.push(r);}if(r&&(!r.board||!r.board.done))r.board={v:1,month:month,savedAt:0,done:{}};return r;}
 
-function pmDone(month){var r=pmRec(month);return r?r.board.done:{};}
+function pmDone(month){return Object.assign.apply(null,[{}].concat(pmBoards(month).map(function(r){return r.board&&r.board.done;}).reverse()));}
 
 function pmTouch(r){r.board.savedAt=Date.now();r.updatedAt=new Date().toISOString();}
 
 function pmCommit(r){pmTouch(r);persist();}
 
-function pmZoneOf(area){return /cam/i.test(area)?'CAM':/dim/i.test(area)?'DIM':/bsl/i.test(area)?'BSL':/2/.test(area)?'EXT2':'EXT1';}
+/** Zona de un área; lo que no es CAM, DIM ni BSL usa la lista de puntos de extrusión, como siempre. */
+function pmZoneOf(area){return zonaDe(area)||(/2/.test(area)?'EXT2':'EXT1');}
 
-/** Solo marca: quien llama guarda una sola vez. */
-function pmMarkMachine(code,area,date){var z=pmZoneOf(area),it=PM_ITEMS.find(function(i){return i.zone===z&&(i.id===z+':'+code||i.name===code);});if(!it)return;var month=date.slice(0,7),r=pmRec(month,true);if(!r.board.done[it.id]){r.board.done[it.id]={d:date,t:Date.now()};pmTouch(r);}}
+/** Solo marca: quien llama guarda una sola vez. La casilla sale de la máquina misma; una agregada a mano no tiene casilla. */
+function pmMarkMachine(code,date){var m=filaDe(code),it=m&&PM_ITEMS.find(function(i){return i.id===m.id;});if(!it)return;var month=date.slice(0,7);if(marcaDe(pmDone(month),it))return;var r=pmRec(month,true);r.board.done[it.id]={d:date,t:Date.now()};pmTouch(r);}
 
 function pmPoints(area){var z=pmZoneOf(area);return z==='CAM'?CAM_CHECK:z==='DIM'?DIM_CHECK:z==='BSL'?MQ.filter(function(g){return g[1].length;}):EXT_CHECK;}
 
@@ -230,33 +214,35 @@ export function mtSavePreventive(){var code=$('mtPmMachine').value,m=machines().
  var measures=[],tests=[];ZONAS.forEach(function(n,i){if($('mtPmT'+i))measures.push({point:n,temp:$('mtPmT'+i).value.trim(),amp:$('mtPmA'+i).value.trim()});});SOPL.forEach(function(n,i){var c=document.querySelector('input[name="mtPmS'+i+'"]:checked');if(c)tests.push({item:n,v:c.value});});
  var grease=Array.from(document.querySelectorAll('.mtPmG:checked')).map(function(i){return Number(i.value);});
  var ok=checks.filter(function(x){return x.v==='OK';}).length,fails=checks.filter(function(x){return x.v==='Falla';}).length;
- state.db.pmChecks.unshift({id:uid(),date:date,machine:code,area:area,machineLabel:m?m.area+' · '+m.code:code,technician:$('mtPmTech').value.trim(),checks:checks,measures:measures,tests:tests,grease:grease,completed:ok,fails:fails,total:checks.length,notes:$('mtPmNotes').value.trim(),createdAt:new Date().toISOString()});
- pmMarkMachine(code,area,date);if(!persist())return;renderPreventive();renderCalendar();mtUpdatePmChecklist();$('mtPmNotes').value='';services.revisarDia();toastT('Preventivo registrado'+(fails?' · '+fails+' falla(s)':'')+'.');}
+ state.db.pmChecks.unshift({id:uid(),date:date,machine:code,area:area,machineLabel:m?nombreArea(m.area)+' · '+m.code:code,technician:$('mtPmTech').value.trim(),checks:checks,measures:measures,tests:tests,grease:grease,completed:ok,fails:fails,total:checks.length,notes:$('mtPmNotes').value.trim(),createdAt:new Date().toISOString()});
+ pmMarkMachine(code,date);if(!persist())return;renderPreventive();renderCalendar();mtUpdatePmChecklist();$('mtPmNotes').value='';services.revisarDia();toastT('Preventivo registrado'+(fails?' · '+fails+' falla(s)':'')+'.');}
 
-function renderPreventive(){var h=$('mtPmRows');if(!h)return;h.innerHTML=state.db.pmChecks.filter(function(r){return r&&!r._syncKind;}).slice(0,100).map(function(r){var f=(r.checks||[]).filter(function(x){return x.v==='Falla';}).map(function(x){return x.item;});return '<tr><td>'+escT(r.date)+'</td><td>'+escT(r.area)+'</td><td>'+escT(r.machineLabel||r.machine)+'</td><td>'+escT(r.technician||'—')+'</td><td>'+(Number(r.completed)||0)+'/'+(Number(r.total)||0)+(f.length?' · ⚠'+f.length:'')+'</td><td>'+escT((f.length?'Fallas: '+f.join(', ')+'. ':'')+(r.notes||'')||'—')+'</td></tr>';}).join('')||'<tr><td colspan="6">Sin preventivos registrados.</td></tr>';}
+function renderPreventive(){var h=$('mtPmRows');if(!h)return;h.innerHTML=state.db.pmChecks.filter(function(r){return r&&!r._syncKind;}).slice(0,100).map(function(r){var f=(r.checks||[]).filter(function(x){return x.v==='Falla';}).map(function(x){return x.item;});return '<tr><td>'+escT(r.date)+'</td><td>'+escT(nombreArea(r.area))+'</td><td>'+escT(verEtiqueta(r.machineLabel)||r.machine)+'</td><td>'+escT(r.technician||'—')+'</td><td>'+(Number(r.completed)||0)+'/'+(Number(r.total)||0)+(f.length?' · ⚠'+f.length:'')+'</td><td>'+escT((f.length?'Fallas: '+f.join(', ')+'. ':'')+(r.notes||'')||'—')+'</td></tr>';}).join('')||'<tr><td colspan="6">Sin preventivos registrados.</td></tr>';}
 
 export function mtShiftMonth(delta){var p=pmMonth.split('-').map(Number),d=new Date(p[0],p[1]-1+delta,1);pmMonth=d.getFullYear()+'-'+pad(d.getMonth()+1);pmDate=pmMonth===today().slice(0,7)?today():pmMonth+'-01';pmElegida=today();renderCalendar();}
 
 export function mtPmSetDate(v){if(!v||v.slice(0,7)!==pmMonth){toastT('La fecha debe estar dentro de '+monthName(pmMonth)+'.');$('mtPmDateIn').value=pmDate;return;}pmDate=v;pmElegida=today();}
 
-export function mtPmToggle(id){var it=PM_ITEMS.find(function(i){return i.id===id;});if(!it)return;var r=pmRec(pmMonth,true);if(r.board.done[id]){if(!confirm('¿Quitar el check de '+it.name+'?'))return;delete r.board.done[id];}else r.board.done[id]={d:pmDate,t:Date.now()};pmCommit(r);renderCalendar();}
+export function mtPmToggle(id){var it=PM_ITEMS.find(function(i){return i.id===id;});if(!it)return;var r=pmRec(pmMonth,true);if(marcaDe(pmDone(pmMonth),it)){if(!confirm('¿Quitar el check de '+it.name+'?'))return;pmBoards(pmMonth).forEach(function(b){if(b.board&&marcaDe(b.board.done,it)){quitarMarca(b.board.done,it);pmTouch(b);}});}else r.board.done[id]={d:pmDate,t:Date.now()};pmCommit(r);renderCalendar();}
 
-export function mtPmReset(){var r=pmRec(pmMonth),n=r?Object.keys(r.board.done).length:0;if(!n){toastT('Este mes no tiene checks.');return;}if(!confirm('Se quitarán los '+n+' checks de '+monthName(pmMonth)+'. ¿Continuar?'))return;r.board.done={};pmCommit(r);renderCalendar();}
+export function mtPmReset(){var done=pmDone(pmMonth),n=PM_ITEMS.filter(function(i){return marcaDe(done,i);}).length;if(!n){toastT('Este mes no tiene checks.');return;}if(!confirm('Se quitarán los '+n+' checks de '+monthName(pmMonth)+'. ¿Continuar?'))return;PM_ITEMS.forEach(function(i){pmBoards(pmMonth).forEach(function(b){if(b.board&&b.board.done)quitarMarca(b.board.done,i);});});pmBoards(pmMonth).forEach(pmTouch);persist();renderCalendar();}
 
-export function mtPmCsv(){var done=pmDone(pmMonth),q=function(v){return '"'+String(v).replace(/"/g,'""')+'"';},rows=[['Zona','Máquina','Preventivo','Fecha']];PM_ITEMS.forEach(function(i){var r=done[i.id];rows.push([i.zone,i.name,r?'Hecho':'Pendiente',r?fd(r.d):'']);});descargarArchivo('PREVENTIVO_'+pmMonth.replace('-','')+'.csv',new Blob(['﻿'+rows.map(function(r){return r.map(q).join(',');}).join('\r\n')],{type:'text/csv;charset=utf-8'}),'CSV exportado');}
+export function mtPmCsv(){var done=pmDone(pmMonth),q=function(v){return '"'+String(v).replace(/"/g,'""')+'"';},rows=[['Zona','Máquina','Preventivo','Fecha']];PM_ITEMS.forEach(function(i){var r=marcaDe(done,i);rows.push([pmTitulo(i.zona),i.name,r?'Hecho':'Pendiente',r?fd(r.d):'']);});descargarArchivo('PREVENTIVO_'+pmMonth.replace('-','')+'.csv',new Blob(['﻿'+rows.map(function(r){return r.map(q).join(',');}).join('\r\n')],{type:'text/csv;charset=utf-8'}),'CSV exportado');}
 
-function pmCell(z,m,done){var id=z+':'+m.key,rec=done[id];return '<button type="button" class="pm-cell'+(rec?' is-done':'')+(m.short.length>=9&&m.short.indexOf(' ')<0?' is-long':'')+'" data-id="'+escT(id)+'" title="'+escT(m.name)+'">'+escT(m.short)+'<small>'+(rec?escT(fd(rec.d).slice(0,5)):'')+'</small></button>';}
+var pmTitulo=function(zona){return PM_LAYOUT.find(function(z){return z.code===zona;}).title;};
 
-function renderCalendar(){var h=$('mtPmPlant');if(!h)return;var month=pmMonth,days=daysIn(month),done=pmDone(month),total=PM_ITEMS.length,doneItems=PM_ITEMS.filter(function(i){return done[i.id];}),n=doneItems.length,pending=total-n,pct=total?Math.round(n*100/total):0,mlabel=monthName(month);
+function pmCell(m,done){var id=m.id,rec=marcaDe(done,m);return '<button type="button" class="pm-cell'+(rec?' is-done':'')+(m.short.length>=9&&m.short.indexOf(' ')<0?' is-long':'')+'" data-id="'+escT(id)+'" title="'+escT(m.name)+'">'+escT(m.short)+'<small>'+(rec?escT(fd(rec.d).slice(0,5)):'')+'</small></button>';}
+
+function renderCalendar(){var h=$('mtPmPlant');if(!h)return;var month=pmMonth,days=daysIn(month),done=pmDone(month),total=PM_ITEMS.length,doneItems=PM_ITEMS.filter(function(i){return marcaDe(done,i);}),n=doneItems.length,pending=total-n,pct=total?Math.round(n*100/total):0,mlabel=monthName(month);
  $('mtPmMonth').textContent=mlabel.charAt(0).toUpperCase()+mlabel.slice(1);var di=$('mtPmDateIn');di.min=month+'-01';di.max=month+'-'+pad(days);di.value=pmDate;
- var zs=function(c){var l=PM_ITEMS.filter(function(i){return i.zone===c;});return {total:l.length,done:l.filter(function(i){return done[i.id];}).length};};
- h.innerHTML=PM_LAYOUT.map(function(z){var s=zs(z.code);return '<section class="pm-zone" data-z="'+z.code+'"><div class="pm-zone-head"><h3>'+escT(z.title)+'</h3><span>'+s.done+'/'+s.total+'</span></div><div class="pm-scroll"><div class="pm-grid" style="--cols:'+z.cols+'">'+z.items.map(function(it){return it.group?'<div class="pm-group" style="--span:'+it.span+'"><b>'+escT(it.group)+'</b><div class="pm-subs" style="--n:'+it.cols+'">'+it.subs.map(function(sb){return pmCell(z.code,sb,done);}).join('')+'</div></div>':pmCell(z.code,it,done);}).join('')+'</div></div></section>';}).join('');
+ var zs=function(c){var l=PM_ITEMS.filter(function(i){return i.zona===c;});return {total:l.length,done:l.filter(function(i){return marcaDe(done,i);}).length};};
+ h.innerHTML=PM_LAYOUT.map(function(z){var s=zs(z.code);return '<section class="pm-zone" data-z="'+z.code+'"><div class="pm-zone-head"><h3>'+escT(z.title)+'</h3><span>'+s.done+'/'+s.total+'</span></div><div class="pm-scroll"><div class="pm-grid" style="--cols:'+z.cols+'">'+z.items.map(function(it){return it.group?'<div class="pm-group" style="--span:'+it.span+'"><b>'+escT(it.group)+'</b><div class="pm-subs" style="--n:'+it.cols+'">'+it.subs.map(function(sb){return pmCell(sb,done);}).join('')+'</div></div>':pmCell(it,done);}).join('')+'</div></div></section>';}).join('');
  var rec=pmRec(month),sv=rec&&rec.board.savedAt;$('mtPmSummaryText').textContent=n+' de '+total+' · '+pct+'%';$('mtPmFill').style.width=pct+'%';$('mtPmSaved').textContent=sv?'Guardado '+new Date(sv).toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'Sin cambios guardados';
  var now=today().slice(0,7),el=month===now?new Date().getDate():month<now?days:0,rate=el?n/el:0,rateTxt=el?(rate<10?rate.toFixed(1):Math.round(rate))+'':'—',rateNote=month===now&&el?'Proyección al cierre: '+Math.min(total,Math.round(rate*days)):month<now?'Mes cerrado':'Mes por iniciar',perDay=Array(days).fill(0);
- doneItems.forEach(function(i){var d=Number(String(done[i.id].d||'').slice(8,10));if(d>=1&&d<=days)perDay[d-1]++;});var mx=Math.max.apply(null,[1].concat(perDay));
+ doneItems.forEach(function(i){var d=Number(String(marcaDe(done,i).d||'').slice(8,10));if(d>=1&&d<=days)perDay[d-1]++;});var mx=Math.max.apply(null,[1].concat(perDay));
  var row=function(l,d,t){var p=t?Math.round(d*100/t):0;return '<div class="pm-row"><b>'+escT(l)+'</b><div class="pm-track"><div class="pm-fill" style="width:'+p+'%"></div></div><em>'+d+'/'+t+' · '+p+'%</em></div>';};
- var pend=pending?PM_LAYOUT.map(function(z){var l=PM_ITEMS.filter(function(i){return i.zone===z.code&&!done[i.id];});return l.length?'<div class="pm-pending-zone"><b>'+escT(z.title)+' · '+l.length+'</b><div class="pm-chips">'+l.map(function(i){return '<span class="pm-chip">'+escT(i.name)+'</span>';}).join('')+'</div></div>':'';}).join(''):'<p class="muted">Todas las máquinas ya tienen su preventivo de este mes.</p>';
- var hist=state.db.pmChecks.filter(function(r){return r&&r._syncKind==='pmBoard'&&r.board&&r.board.done;}).map(function(r){return {month:r.month,done:PM_ITEMS.filter(function(i){return r.board.done[i.id];}).length};}).sort(function(a,b){return b.month.localeCompare(a.month);}).slice(0,6);
+ var pend=pending?PM_LAYOUT.map(function(z){var l=PM_ITEMS.filter(function(i){return i.zona===z.code&&!marcaDe(done,i);});return l.length?'<div class="pm-pending-zone"><b>'+escT(z.title)+' · '+l.length+'</b><div class="pm-chips">'+l.map(function(i){return '<span class="pm-chip">'+escT(i.name)+'</span>';}).join('')+'</div></div>':'';}).join(''):'<p class="muted">Todas las máquinas ya tienen su preventivo de este mes.</p>';
+ var hist=Array.from(new Set(state.db.pmChecks.filter(function(r){return r&&r._syncKind==='pmBoard'&&r.board&&r.board.done;}).map(function(r){return r.month;}))).map(function(m){var d=pmDone(m);return {month:m,done:PM_ITEMS.filter(function(i){return marcaDe(d,i);}).length};}).sort(function(a,b){return b.month.localeCompare(a.month);}).slice(0,6);
  var kpi=function(a,b,c){return '<div class="pm-kpi"><span>'+a+'</span><b>'+b+'</b><small>'+escT(c)+'</small></div>';};
  $('mtPmStats').innerHTML='<div class="section-title">Estadísticas de '+escT(mlabel)+'</div><div class="pm-kpis">'+kpi('CON PREVENTIVO',n,'de '+total+' máquinas')+kpi('PENDIENTES',pending,'por atender')+kpi('AVANCE DEL MES',pct+'%','cumplimiento')+kpi('RITMO DIARIO',rateTxt,rateNote)+'</div><div class="pm-panels"><div class="pm-panel"><h3>Avance por área</h3>'+PM_LAYOUT.map(function(z){var s=zs(z.code);return row(z.title,s.done,s.total);}).join('')+'</div><div class="pm-panel"><h3>Preventivos por día</h3><div class="pm-days">'+perDay.map(function(v,i){return '<div class="pm-day" title="Día '+(i+1)+': '+v+'">'+(v?'<u>'+v+'</u>':'')+'<i style="height:'+Math.round(v*100/mx)+'%"></i></div>';}).join('')+'</div><div class="pm-axis">'+perDay.map(function(v,i){return '<span>'+((i===0||(i+1)%5===0)?i+1:'')+'</span>';}).join('')+'</div></div><div class="pm-panel"><h3>Máquinas pendientes</h3>'+pend+'</div><div class="pm-panel"><h3>Historial de meses</h3>'+(hist.length?hist.map(function(x){return row(monthName(x.month,true),x.done,total);}).join(''):'<p class="muted">Aún no hay meses guardados.</p>')+'</div></div>';}
 

@@ -7,7 +7,7 @@ import { state } from '../core/state.js';
 
 import { descargarArchivo, esc, toast } from '../core/ui.js';
 
-import { MACHINES, isAllAreas, iso } from '../domain/machines.js';
+import { MACHINES, filaDe, isAllAreas, iso, nombreArea } from '../domain/machines.js';
 
 import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes, textoFueraDeLista } from '../domain/production.js';
 
@@ -27,7 +27,7 @@ export function fillReportMachineSelect(){
   const sel=document.getElementById('reportMachine');
   if(!sel)return;
   const cur=sel.value;
-  sel.innerHTML='<option value="">Todas ('+state.currentArea+')</option>'+MACHINES().map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  sel.innerHTML='<option value="">Todas ('+(isAllAreas()?'toda la planta':nombreArea(state.currentArea))+')</option>'+MACHINES().map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('');
   if([...sel.options].some(o=>o.value===cur))sel.value=cur;
 }
 
@@ -55,7 +55,7 @@ export async function descargarInforme(){
   const W=doc.internal.pageSize.getWidth();
   let y=50;
   const ensureSpace=(need)=>{ if(y+need>780){ doc.addPage(); y=50; } };
-  const areaTxt=isAllAreas()?'Toda la planta':state.currentArea;
+  const areaTxt=isAllAreas()?'Toda la planta':nombreArea(state.currentArea);
   const fuera=machine?'':textoFueraDeLista(period, ref);
   doc.setFontSize(16);doc.text('Informe de mantenimiento — '+(machine||('Área '+areaTxt)),40,y);
   doc.setFontSize(10);y+=16;doc.text('Fecha de referencia: '+ref+' · Periodo: '+period,40,y);
@@ -65,7 +65,7 @@ export async function descargarInforme(){
     ensureSpace(80);
     const evs=eventsInPeriod(machine||null, period, !machine, ref);
     const mins=downtimeMinutes(evs);
-    const ms=machineFilter();
+    const ms=machineFilter().filter(m=>!filaDe(m.id)?.fuera); // las que están por confirmar no cuentan
     const totalMin=periodMinutes(period, ref);
     const avgAvail=ms.length?(ms.reduce((a,m)=>{
       const mm=downtimeMinutes(eventsInPeriod(m.id,period,false,ref));

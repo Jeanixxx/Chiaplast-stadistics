@@ -7,7 +7,7 @@ import { badge, esc, save, toast } from '../core/ui.js';
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
-import { MACHINE_TARGETS, iso } from '../domain/machines.js';
+import { iso } from '../domain/machines.js';
 
 import { ensurePerson } from './team.js';
 
@@ -41,7 +41,7 @@ function parseSpanishDate(str){
   return null;
 }
 
-function parseMonthlyRows(text){
+function parseMonthlyRows(text,area){
   return String(text||'')
     .split(/\r?\n/)
     .map(x=>x.trimEnd())
@@ -62,7 +62,7 @@ function parseMonthlyRows(text){
       const dateIso = parseSpanishDate(dateRaw) || '';
       const type = (c[1]||'').toUpperCase() || (c[3] ? 'EVENTO' : 'NOTA');
       const rawMachine = c[2]||'';
-      const machine = rawMachine ? maquinaDelCatalogo(rawMachine) : 'SIN ASIGNAR';
+      const machine = rawMachine ? maquinaDelCatalogo(rawMachine,area) : 'SIN ASIGNAR';
       // Si la descripción quedó vacía pero hay texto en columnas posteriores, juntar
       let description = c[3]||'';
       let start = c[4]||'', end = c[5]||'', duration = c[6]||'';
@@ -95,7 +95,7 @@ function parseMonthlyRows(text){
 }
 
 export function previewMonthlyImport(){
-  const rows=parseMonthlyRows(document.getElementById('monthlyPaste').value);
+  const rows=parseMonthlyRows(document.getElementById('monthlyPaste').value,document.getElementById('monthlyArea').value);
   const box=document.getElementById('monthlyPreview');
   if(!rows.length){
     box.innerHTML='<div class="notice">No se encontraron filas para analizar.</div>';
@@ -153,7 +153,7 @@ export function previewMonthlyImport(){
 }
 
 export function importMonthlyReport(){
-  const rows=parseMonthlyRows(document.getElementById('monthlyPaste').value);
+  const rows=parseMonthlyRows(document.getElementById('monthlyPaste').value,document.getElementById('monthlyArea').value);
   if(!rows.length){toast('No hay filas para importar');return;}
   if(!rows.some(r=>r.date)){ previewMonthlyImport(); toast('Ninguna fila tiene una fecha que se entienda: no se agregó nada','err'); return; }
 
@@ -167,11 +167,6 @@ export function importMonthlyReport(){
   rows.forEach(r=>{
     if(!r.date){ skipped++; return; }
     const machine=r.machine || 'SIN ASIGNAR';
-
-    // Asegura que la máquina exista en db (aunque no esté en el área actual)
-    if(machine!=='SIN ASIGNAR' && !state.db.machines.find(m=>m.id===machine)){
-      state.db.machines.push({id:machine,name:machine,status:'Operando',runtime:0,cycles:0,availability:100,powerKwh:0,lastPowerOutage:'—',dailyTarget:MACHINE_TARGETS[machine]||0});
-    }
 
     state.db.history.unshift([
       r.date,

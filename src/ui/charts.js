@@ -5,7 +5,7 @@ import { state } from '../core/state.js';
 
 import { esc } from '../core/ui.js';
 
-import { MACHINES } from '../domain/machines.js';
+import { MACHINES, enAlcance } from '../domain/machines.js';
 
 import { eventsInPeriod, productionFromEvents } from '../domain/production.js';
 
@@ -29,9 +29,10 @@ export function safeChartDestroy(bag, key){
 
 export function renderEventRankings(){
   const period=services.getDashPeriod();
-  const ids=MACHINES(), mapEv={}, mapMin={}, mapWaste={};
+  const evs=eventsInPeriod(null,period,true,state.dashRefDate), lista=MACHINES(), mapEv={}, mapMin={}, mapWaste={};
+  const ids=[...enAlcance()].filter(id=>lista.includes(id)||evs.some(e=>e.machine===id)); // la FLEJADORA sin precisar, solo si tiene paros
   ids.forEach(id=>{mapEv[id]=0;mapMin[id]=0;mapWaste[id]=0;});
-  eventsInPeriod(null,period,true,state.dashRefDate).forEach(e=>{
+  evs.forEach(e=>{
     if(mapEv[e.machine]===undefined)return;
     mapEv[e.machine]++;
     mapMin[e.machine]+=(Number(e.minutes)||0);

@@ -12,7 +12,7 @@ import { fillNegligenciaMachineSelect } from './features/purchases.js';
 Object.assign(services, {
   render, getDashPeriod, syncMaintenanceStorageFromDb, destroyCharts, destroyFinCharts, invalidateHistoryCache,
   fillAreaSelectUI, fillReportMachineSelect, fillFinMachineSelect, fillFichaMachineSelect, fillNegligenciaMachineSelect,
-  syncPeriodControls, updateDashPeriodLabel, revisarDia, closeModal, openModal, navigateToView, save, avisarNoGuardo,
+  syncPeriodControls, updateDashPeriodLabel, revisarDia, closeModal, openModal, navigateToView, save, avisarNoGuardo, pedirCierre,
 });
 // Arranque: sincroniza el almacenamiento de mantenimiento antes de renderizar (antes era una sentencia suelta en monthly-import).
 // Si una restauración quedó a medias y no se pudo deshacer, no se guarda nada encima: se reintenta al volver a abrir.
@@ -32,6 +32,10 @@ import { bloquearGuardado } from './core/bloqueo.js';
 import { iniciarCopiaPrevia, mostrarUltimoRespaldo } from './features/respaldo.js';
 
 import { iniciarActualizacion } from './features/actualizacion.js';
+
+import { iniciarListaUnica } from './features/lista-unica.js';
+
+import { pedirCierre } from './features/cerrar-sesion.js';
 
 import { avisarNoGuardo, closeMobileMenu, loadFinConfig, loadUiState, save, toast, undoLastChange } from './core/ui.js';
 
@@ -132,6 +136,8 @@ document.addEventListener('keydown',e=>{
 mostrarUltimoRespaldo();
 
 iniciarCopiaPrevia();
+
+iniciarListaUnica();
 
 if(recuperacion.estado==='revertida') toast('La restauración no terminó y se deshizo. Tus datos están como antes.','err');
 if(recuperacion.estado==='aplicada') toast('Respaldo restaurado');

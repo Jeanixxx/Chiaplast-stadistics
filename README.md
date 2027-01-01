@@ -24,16 +24,16 @@ El workflow **Build Android APK** genera una de dos cosas:
 
 ## Versión
 
-El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.3.0 es 10300.
+El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.4.0 es 10400.
 
 Para avisar de una versión nueva, la app lee `statistics.json` del almacén **privado** `chiaplast-versiones` de Supabase, solo con sesión iniciada. Si no existe, no dice nada. Formato:
 
 ```json
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "notas": "Qué cambia, en una línea",
-  "windows": { "archivo": "Chiaplast-1.3.0.exe", "sha256": "64 caracteres" },
-  "android": { "archivo": "chiaplast-1.3.0.apk", "sha256": "64 caracteres" }
+  "windows": { "archivo": "Chiaplast-1.4.0.exe", "sha256": "64 caracteres" },
+  "android": { "archivo": "chiaplast-1.4.0.apk", "sha256": "64 caracteres" }
 }
 ```
 
@@ -43,18 +43,34 @@ Para probar la versión web desde el código fuente: `npm run build` y después 
 
 ## Sincronización Supabase
 
-La aplicación utiliza la URL HTTPS del proyecto Supabase configurada en `supabase-sync.js`. Esa URL no debe reemplazarse por `localhost`: localhost es únicamente para el servidor de pruebas local.
+La aplicación utiliza la URL HTTPS del proyecto Supabase configurada en `src/sync/supabase-sync.js`. Esa URL no debe reemplazarse por `localhost`: localhost es únicamente para el servidor de pruebas local.
 
-La sincronización operativa de esta rama usa la tabla existente `public.chiaplast_reportes` y comparte entre sesiones autenticadas fallas/eventos, órdenes de trabajo, preventivos, máquinas, tarjetas, chasis, refacciones, historial, registros de personal y rol de comidas. Se conserva una copia local para trabajar sin conexión; los cambios se envían al recuperar internet e iniciar sesión. Los indicadores, gráficas, disponibilidad calculada, MTBF/MTTR, tendencias y predicciones se calculan en la aplicación y no se guardan como registros centrales. Las eliminaciones se sincronizan mediante marcadores de borrado. Esta ampliación requiere validar las políticas RLS existentes y probar con dos sesiones antes de considerarla lista para producción.
+La sincronización usa la tabla `public.chiaplast_reportes` y, cuando exista y esté marcada como lista, cambia sola a `public.chiaplast_registros` (ver «Limpiar duplicados y tabla nueva»). Comparte entre sesiones autenticadas fallas/eventos, órdenes de trabajo, preventivos, cambios a la lista de máquinas, tarjetas, chasis, refacciones, historial, registros de personal, rol de comidas, palabras clave, cuadrilla y los valores de Justificación de compras. Se conserva una copia local para trabajar sin conexión; los cambios se envían al recuperar internet e iniciar sesión. Los indicadores, gráficas, disponibilidad calculada, MTBF/MTTR, tendencias y predicciones se calculan en la aplicación y no se guardan como registros centrales. Las eliminaciones se sincronizan mediante marcadores de borrado. Antes de subir se baja todo, por páginas; si la bajada se corta dice «Incompleto, no se subió nada» y no sube. Esta ampliación requiere validar las políticas RLS existentes y probar con dos sesiones antes de considerarla lista para producción.
 
-La clave de cliente configurada es una publishable key. Nunca agregar una clave `service_role` o una clave secreta al HTML, JavaScript o APK. En esta etapa se solicita acceso compartido para todos los usuarios autenticados. Las políticas RLS de `chiaplast_reportes` deben permitirles leer y escribir los registros operativos compartidos; no se deben ejecutar aún las migraciones nuevas de `supabase/migrations/`, porque el sincronizador de esta rama todavía usa la tabla existente. Las migraciones son un diseño posterior y requieren revisión y pruebas por separado.
+La clave de cliente configurada es una publishable key. Nunca agregar una clave `service_role` o una clave secreta al HTML, JavaScript o APK. En esta etapa se solicita acceso compartido para todos los usuarios autenticados. Las políticas RLS de la tabla en uso deben permitirles leer y escribir los registros operativos compartidos; no se deben ejecutar aún las migraciones nuevas de `supabase/migrations/`, porque el sincronizador no las usa. Las migraciones son un diseño posterior y requieren revisión y pruebas por separado.
+
+### Identificadores
+
+Cada máquina, persona y ajuste tiene un identificador que sale de su nombre (`src/domain/uuid.js`), así que dos equipos que no se han visto no suben lo mismo dos veces. Lo demás recibe uno al azar. Lo que ya está en la nube conserva el suyo.
+
+### Limpiar duplicados y tabla nueva
+
+Lo que ya está repetido en la nube se junta en una tabla aparte; la de hoy no se borra ni se cambia. Los pasos, en este orden y con todos los equipos ya en 1.4.0 y sincronizados:
+
+1. En Supabase, editor de SQL: `supabase/etapa-3/1-tabla-nueva.sql` y después `supabase/etapa-3/2-cerrar-tabla-vieja.sql`. Desde el segundo, las versiones anteriores siguen abriendo y guardando en su equipo, pero ya no suben.
+2. En la app, Base de máquinas, botón **Limpiar duplicados**: «Ensayar» dice cuántos registros hay y cuántos quedarían, sin cambiar nada; «Revisar» pregunta lo que la app no puede decidir; «Pasar a la tabla nueva» copia, vuelve a leer, compara y solo entonces marca la tabla como lista.
+3. Los demás equipos cambian solos en su siguiente sincronización. Lo que un equipo no había subido se sube a la tabla nueva; si choca con algo de la nube, sale en Base de máquinas para elegir.
+
+Para regresar: `supabase/etapa-3/3-regresar.sql` abre otra vez la tabla de hoy. Un equipo que ya pasó a la nueva no regresa solo. Lo que se capturó en la nueva no se copia a la de antes.
+
+Con las reglas nuevas, cualquier cuenta con sesión puede leer y escribir. Por eso las inscripciones libres y las sesiones anónimas deben estar apagadas en Supabase.
 
 ## Compilación y pruebas
 
 ```bash
 npm ci          # dependencias exactas (lockfile)
 npm run build   # genera dist/: bundle JavaScript, HTML, CSS, manifest y service worker
-npm test        # unitarias, respaldo, humo y etapas 1 y 2 en Chromium sobre dist/ (requiere Playwright; ver abajo)
+npm test        # unitarias, respaldo, humo y etapas 1 a 3 en Chromium sobre dist/ (requiere Playwright; ver abajo)
 ```
 
 - Las librerías (Chart.js, jsPDF y Supabase) se empaquetan dentro de `dist/app.js`; ya no se cargan desde CDN.
@@ -86,6 +102,22 @@ Las personas del equipo no vienen en el código: un equipo nuevo empieza con la 
 
 Cuando la memoria del equipo está llena sale «No se guardó» y se queda a la vista hasta que la persona guarde algo o cierre el aviso; una sincronización no lo quita. En el Historial, una descripción que no se guardó queda marcada «Sin guardar» con lo que se escribió. La ventana sigue abierta con lo escrito, y tocar Guardar otra vez no repite el registro.
 
+### Lista única de máquinas
+
+La lista sale de `src/data/catalogo-maquinas.json`, el mismo archivo, byte por byte, que usa la app de tablet. Una prueba revisa su huella. Cada máquina tiene un nombre que no se repite en la planta; la app reconoce los nombres anteriores. Los kg por día que no se conocen quedan como «sin dato», que no es lo mismo que cero, y esa máquina no entra en las cuentas de producción estimada.
+
+Altas, cambios de kg o de área y bajas se guardan como diferencias con esa lista y llegan a los demás equipos.
+
+La primera vez que se abre la 1.4.0, los datos del equipo se pasan a esta lista: todo o nada y con copia de antes. Base de máquinas enseña las horas de paro por mes antes y después; pueden subir, porque entran máquinas que antes no se contaban. Un paro de «FLEJADORA» que no dice de qué área era cuenta en el total de la planta hasta que alguien diga cuál fue.
+
+### Deshacer
+
+Deshacer repone solo los registros que se cambiaron en ese equipo. Si otra persona los cambió después, los deja como están y lo dice.
+
+### Cerrar sesión
+
+Si falta algo por enviar, la app dice qué. Al cerrar sesión los datos se quedan en el equipo. Si ya no falta nada, también ofrece borrarlos del equipo, con un respaldo antes.
+
 ### Paros de máquinas sin dar de alta
 
 Los totales solo suman las máquinas de la Base de máquinas. Al pegar un reporte, la vista previa marca las que no están dadas de alta; sus paros se guardan y se enseñan aparte, junto al total de toda la planta, como «Fuera de lista: X h». Viendo un área dice «Hay X h fuera de lista en la planta».
@@ -99,6 +131,8 @@ src/
   app.js                 Orden de carga, handlers expuestos en window y service worker
   vendor.js              Chart.js, jsPDF y Supabase empaquetados (globales window.Chart, window.jspdf, window.supabase)
   core/version.js        Número de versión (lo pone el build) y lectura del aviso de versión nueva
+  core/convertir.js      Una sola vez: pasa los datos guardados a la lista única, con copia previa
+  core/deshacer.js       Deshacer registro por registro
   core/recuperacion.js   Primer módulo: termina o deshace una restauración a medias y avisa a otras ventanas
   core/bloqueo.js        Tapa la pantalla y detiene los guardados mientras se restaura
   core/descargas.js      Entrega de archivos (navegador, Windows y Android)
@@ -109,14 +143,21 @@ src/
   data/seed.js           Datos iniciales (semilla, sin personas)
   data/respaldo.js       Formato, revisión y plan de restauración de respaldos (puro)
   data/juntar.js         Junta un respaldo con lo que ya hay en el equipo (puro)
+  data/catalogo-maquinas.json  Lista única de máquinas (compartida con la app de tablet; no se edita aquí)
+  data/registros.js      Qué se comparte y cómo se compara cada registro (puro)
+  data/conversion.js     Plan para pasar lo guardado a la lista única (puro)
+  data/limpieza.js       Junta los repetidos de la nube y dice qué falta decidir (puro)
+  data/cambio-tabla.js   Paso de un equipo a la tabla nueva (puro)
   data/diario.js         Restauración a prueba de cierres: diario y copia previa en IndexedDB
+  domain/catalogo.js     Nombres, áreas, kg y casillas del tablero a partir de la lista única (puro)
+  domain/uuid.js         Identificador fijo de máquinas, personas y ajustes (puro)
   domain/dates.js        Fechas locales puras (iso, parseLocalDate, now) y qué hacer al cambiar de día
   domain/duracion.js     Lee la duración de un paro (puro)
   domain/finanzas.js     Cálculo de la justificación de compras (puro)
   domain/saneo.js        Limpieza de números en registros que llegan de fuera (puro)
   domain/proxima-falla.js  Cálculo puro de próxima falla (con pruebas unitarias)
   domain/                Reglas de negocio sin DOM: máquinas, clasificación de fallas, producción, predicciones
-  features/              Flujos: importación semanal/mensual, equipo, comidas, informes PDF, compras, financiero
+  features/              Flujos: importación semanal/mensual, equipo, comidas, informes PDF, compras, financiero, limpieza de repetidos, cierre de sesión
   ui/                    Navegación, modales, gráficas
   views/                 Una vista por módulo: dashboard, operaciones, preventivo, historial, backlog...
   tools/maintenance-tools.js  Kanban, recordatorios, notas técnicas, chequeos diarios y preventivo
@@ -131,6 +172,9 @@ tests/smoke.mjs          Prueba de humo end-to-end
 tests/etapa1.mjs         Pruebas en navegador con una nube falsa
 tests/etapa2-unit.mjs    Lógica de la etapa 2: duraciones, cambio de día, finanzas, juntar y botones en línea
 tests/etapa2.mjs         Pruebas en navegador de la etapa 2 (memoria llena, reloj, menú, importar)
+tests/etapa3-unit.mjs    Lógica de la etapa 3: lista única, identificadores, conversión, deshacer y limpieza
+tests/etapa3.mjs         Pruebas en navegador de la etapa 3 (sincronización, conversión, tabla nueva, cerrar sesión)
+supabase/etapa-3/        Pasos de SQL de la tabla nueva, para correr a mano
 ```
 
 Convenciones: los módulos se comunican por `import`/`export`; el estado compartido vive solo en `state`. Las capas bajas (núcleo, dominio, features) no importan vistas ni modales: llaman a `services`, que `bootstrap.js` completa. El grafo de imports no tiene ciclos. Solo los handlers que el HTML invoca (`onclick="..."`) se exponen en `window`.

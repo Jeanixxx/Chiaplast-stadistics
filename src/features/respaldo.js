@@ -15,9 +15,11 @@ import { esAndroid } from '../core/descargas.js';
 
 import { iso } from '../domain/dates.js';
 
-import { ETIQUETAS, adoptarIds, aplicarPlan, contar, crearRespaldo, leerLocales, leerRespaldo, planDeRestauracion, sinIdentificador } from '../data/respaldo.js';
+import { CLAVE_CATALOGO, ETIQUETAS, adoptarIds, aplicarPlan, contar, crearRespaldo, leerJson, leerLocales, leerRespaldo, planDeRestauracion, sinIdentificador } from '../data/respaldo.js';
 
 import { planDeJuntar } from '../data/juntar.js';
+
+import { convertirDb } from '../data/conversion.js';
 
 import { MACHINE_DB } from '../domain/machines.js';
 
@@ -66,6 +68,14 @@ function leerTexto(archivo) {
     r.onerror = () => reject(r.error);
     r.readAsText(archivo);
   });
+}
+
+/** Lee y comprueba un archivo; si es de antes de la lista única de máquinas, lo pasa a ella para poder compararlo con lo de aquí. */
+function leerArchivo(texto) {
+  const r = leerRespaldo(texto);
+  // Un archivo que solo trae la base no dice nada de la lista: vale la de este equipo.
+  if (r.ok) convertirDb(r.db, leerJson((r.completo ? r.locales[CLAVE_CATALOGO] : localStorage.getItem(CLAVE_CATALOGO)) || 'null', null));
+  return r;
 }
 
 function preguntaRestaurar(respaldo, nuevos, titulo) {
@@ -251,7 +261,7 @@ export async function importData(e) {
   await intentar(async () => {
     let texto;
     try { texto = await leerTexto(archivo); } catch { throw new Alto('No se pudo leer el archivo. No se cambió nada.'); }
-    const respaldo = leerRespaldo(texto);
+    const respaldo = leerArchivo(texto);
     if (!respaldo.ok) throw new Alto(respaldo.error);
     await juntar(respaldo);
   });
@@ -268,7 +278,7 @@ export async function iniciarCopiaPrevia() {
   boton.textContent = titulo;
   caja.hidden = false;
   boton.addEventListener('click', () => intentar(async () => {
-    const respaldo = leerRespaldo(await leerCopiaPrevia(abrirBase(window.indexedDB, 30000)));
+    const respaldo = leerArchivo(await leerCopiaPrevia(abrirBase(window.indexedDB, 30000)));
     if (!respaldo.ok) throw new Alto(respaldo.error);
     await restaurar(respaldo, titulo);
   }));

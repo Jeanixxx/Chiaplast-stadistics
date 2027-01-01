@@ -5,7 +5,7 @@ import { state } from '../core/state.js';
 
 import { esc, escAttr, saveUiState, toast } from '../core/ui.js';
 
-import { MACHINES, isAllAreas, iso, parseLocalDate } from '../domain/machines.js';
+import { MACHINES, isAllAreas, iso, nombreArea, parseLocalDate } from '../domain/machines.js';
 
 import { alCambiarDeDia } from '../domain/dates.js';
 
@@ -44,7 +44,7 @@ function updatePageContext(){
   const config=VIEW_CONFIG[state.currentView]||VIEW_CONFIG.dashboard;
   const title=document.getElementById('pageTitle');
   const subtitle=document.getElementById('pageSubtitle');
-  const area=isAllAreas()?'Toda la planta':state.currentArea;
+  const area=isAllAreas()?'Toda la planta':nombreArea(state.currentArea);
   const machine=state.selectedMachine||'Todas las máquinas';
   const period=services.getDashPeriod();
   const {start,end}=periodRange(period,state.dashRefDate);
@@ -194,7 +194,7 @@ export function updateDashPeriodLabel(){
     txt=fmt(start)+' → '+fmt(end);
     pillClass='ctx-month'; pillLabel='Mes';
   }
-  const areaTxt=isAllAreas()?'Toda la planta':state.currentArea;
+  const areaTxt=isAllAreas()?'Toda la planta':nombreArea(state.currentArea);
   const machTxt=state.selectedMachine||'Todas las máquinas';
   const ctx=document.getElementById('dashContextLabel');
   if(ctx) ctx.innerHTML=`<span class="ctx-pill ${pillClass}">📅 ${pillLabel}</span> <strong>${esc(areaTxt)}</strong> · ${esc(machTxt)} · ${esc(txt)}`+(state.dashRefDate===iso(new Date())?'':` <span class="ctx-pill ctx-month">No es hoy · hoy es ${iso(new Date())}</span>`);

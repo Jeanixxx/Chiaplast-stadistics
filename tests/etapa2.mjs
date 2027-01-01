@@ -329,22 +329,23 @@ await caso('9) Kg reales y desperdicio con su nombre', async () => {
   await e.context.close();
 });
 
+// Hasta la 1.3.0 los ejemplos eran EXT-20 y RF; con la lista única ya están dadas de alta.
 await caso('10) Máquinas que no están dadas de alta', async () => {
   const e = await equipo();
   await e.ir('importar');
-  await e.poner({ weeklyPaste: dia(['BM-2', '01:00'], ['EXT-20', '01:00'], ['BK-1', '01:00'], ['RF', '01:00'], ['BM-3', '01:00']) });
+  await e.poner({ weeklyPaste: dia(['BM-2', '01:00'], ['PRENSA-9', '01:00'], ['BK-1', '01:00'], ['ZZ-1', '01:00'], ['BM-3', '01:00']) });
   await e.boton('Analizar tabla', '#importar');
   const previa = await e.texto('weeklyPreview');
-  check(/2 fila\(s\): esta máquina no está dada de alta \(EXT-20, RF\)/.test(previa) && /3 correctas · 2 con observaciones/.test(previa), 'la vista previa avisa de 2');
+  check(/2 fila\(s\): esta máquina no está dada de alta \(PRENSA-9, ZZ-1\)/.test(previa) && /3 correctas · 2 con observaciones/.test(previa), 'la vista previa avisa de 2');
   await e.boton('Agregar al historial', '#importar');
   await e.ir('semanaPlanta');
-  check(/Paro total3\.0 h3 eventos · Fuera de lista: 2\.0 h/.test(await e.texto('spKpis')) && /EXT-20|RF/.test(await e.texto('spFuera')), 'Semana de la planta: 3.0 h y fuera de lista 2.0 h');
+  check(/Paro total3\.0 h3 eventos · Fuera de lista: 2\.0 h/.test(await e.texto('spKpis')) && /PRENSA-9|ZZ-1/.test(await e.texto('spFuera')), 'Semana de la planta: 3.0 h y fuera de lista 2.0 h');
   await e.ir('dashboard');
   check(/Fuera de lista: 2\.0 h/.test(await e.texto('downtimeNote')), 'Dashboard de toda la planta');
   await e.poner({ areaSelect: 'Cam' });
   check(/Hay 2\.0 h fuera de lista en la planta/.test(await e.texto('downtimeNote')), 'en un área dice que es de toda la planta');
   const d = await e.db();
-  check(d.events.length === 5 && !d.machines.some(m => ['EXT-20', 'RF'].includes(m.id)), 'los 5 paros están guardados y el catálogo no cambia');
+  check(d.events.length === 5 && !d.machines.some(m => ['PRENSA-9', 'ZZ-1'].includes(m.id)), 'los 5 paros están guardados y el catálogo no cambia');
   await e.context.close();
 });
 

@@ -24,7 +24,7 @@ export const ESPEJOS = ['mtto_kanban', 'mtto_reminders', 'mtto_hist', 'mtto_prev
 // Forma esperada de cada colección: filas como lista o como objeto.
 const FILAS = {
   machines: 'objeto', workOrders: 'objeto', events: 'objeto', negligencia: 'objeto', kanban: 'objeto', reminders: 'objeto',
-  technicalNotes: 'objeto', dailyChecks: 'objeto', pmChecks: 'objeto',
+  technicalNotes: 'objeto', dailyChecks: 'objeto', pmChecks: 'objeto', catalogo: 'objeto',
   pm: 'lista', parts: 'lista', history: 'lista', predictive: 'lista', team: 'lista',
   cards: 'cualquiera', chassis: 'cualquiera', keywords: 'texto',
 };

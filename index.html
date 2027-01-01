@@ -455,13 +455,16 @@
     <div class="flex" style="flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
       <div>
         <div class="section-title" style="margin:0">Base de datos de máquinas</div>
-        <p class="muted" style="font-size:11px;margin:4px 0 0">Edita área, código y capacidad diaria (kg). Los cambios se guardan en este navegador y actualizan filtros y dashboard.</p>
+        <p class="muted" style="font-size:11px;margin:4px 0 0">Edita área, código y capacidad diaria (kg). Los cambios llegan a los demás equipos al sincronizar.</p>
       </div>
       <div class="actions" style="margin:0">
         <button class="btn primary" onclick="agregarMaquinaDB()">+ Añadir máquina</button>
         <button class="btn" onclick="resetMachineDB()">Restaurar catálogo original</button>
+        <button class="btn" onclick="abrirLimpieza()">Limpiar duplicados</button>
       </div>
     </div>
+    <div id="limpieza" class="item mt" hidden></div>
+    <div id="mdbAvisos" class="mt"></div>
     <div class="formgrid mt" style="grid-template-columns:repeat(4,1fr)">
       <div class="field"><label>Filtrar por área</label><select id="mdbAreaFilter" onchange="renderMachineDB()"></select></div>
       <div class="field"><label>Buscar código</label><input id="mdbSearch" placeholder="BK-1, BSL..." oninput="renderMachineDB()"></div>
@@ -555,13 +558,13 @@ Ejemplo:
     <div class="card">
       <div class="section-title">Reglas de interpretación de máquinas</div>
       <div class="item-list">
-        <div class="item"><strong>Cam</strong><br><span class="muted">BK-1…BK-8, BNG-1, BNG-2, BC-1, IMP-1…IMP-3, FLEJADORA</span></div>
-        <div class="item"><strong>Dim</strong><br><span class="muted">BM-1…BM-5, BD-1…BD-3, SELLADORA M1…M5, HORNO M, FLEJADORA</span></div>
-        <div class="item"><strong>Bsl</strong><br><span class="muted">BW-1, BN-1…BN-4, B-02, B-03, B-06, BSL-1…BSL-6, BD-4, FLEJADORA, ELEVADOR H</span></div>
-        <div class="item"><strong>Extrusión 1</strong><br><span class="muted">EXT-19, ECB-1, CRI-3…CRI-5, EXT-6, EXT-8…EXT-17</span></div>
+        <div class="item"><strong>CAM</strong><br><span class="muted">BK-1…BK-8, BNG-1, BNG-2, BC-1, IMP-1…IMP-3, FLEJADORA CAM</span></div>
+        <div class="item"><strong>DIM</strong><br><span class="muted">BM-1…BM-5, BD-1…BD-3, SELLADORA M1…M5, HORNO-1…HORNO-5, FLEJADORA-1, FLEJADORA-2</span></div>
+        <div class="item"><strong>BSL</strong><br><span class="muted">BW-1, BN-1…BN-4, B-02, B-03, B-06, BSL-1…BSL-6, BD-4, FLEJADORA BSL, ELEVADOR</span></div>
+        <div class="item"><strong>Extrusión 1</strong><br><span class="muted">EXT-6…EXT-17, EXT-19…EXT-22, EXT-A1…EXT-A3, EXT-N1, EXT-N2, ECB-1, CRI-3…CRI-5, RF-1, RF-2, FUELLADORA 1, FUELLADORA 2, SILO 1…SILO 3</span></div>
         <div class="item"><strong>Extrusión 2</strong><br><span class="muted">EXT-A4…EXT-A13, EXT-N3…EXT-N7, CRI-1, CRI-2</span></div>
-        <div class="item"><strong>Alias aceptados</strong><br><span class="muted">SL1→BSL-1, BM1→BM-1, BK1→BK-1, EXT A4→EXT-A4, Selladora M2→SELLADORA M2, etc.</span></div>
-        <div class="item"><strong>Dato 1 → Kg objetivo</strong><br><span class="muted">Kilos que debería producir ese día / máquina (también definidos en MACHINE_DB como dailyKg).</span></div>
+        <div class="item"><strong>Alias aceptados</strong><br><span class="muted">SL1→BSL-1, BM1→BM-1, BK1→BK-1, EXT A4→EXT-A4, Selladora M2→SELLADORA M2, RF→RF-1, etc. FLEJADORA sola necesita el área del reporte.</span></div>
+        <div class="item"><strong>Dato 1 → Kg objetivo</strong><br><span class="muted">Kilos que debería producir ese día / máquina (también se capturan en Base de máquinas).</span></div>
         <div class="item"><strong>Dato 2 → Producción muerta</strong><br><span class="muted">Kilos desperdiciados o de producción muerta. Producción útil = Dato 1 − Dato 2.</span></div>
         <div class="item"><strong>Fecha del reporte</strong><br><span class="muted">Usa la fecha del día del reporte (arriba). Así el dashboard lo cuenta en “hoy” o el día que elijas.</span></div>
         <div class="item"><strong>Sin duplicados</strong><br><span class="muted">Cada importación agrega todas las filas al historial (no se omiten).</span></div>

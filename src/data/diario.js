@@ -83,9 +83,10 @@ async function regresar(almacen, base, meta, antes) {
 /**
  * Aplica [[clave, valor | null], ...] completo o nada. La señal ya debe estar puesta (la quita al terminar).
  * igual() se consulta justo antes de escribir: si algo cambió desde la copia, lanza error.cambio.
+ * guardarComo: con qué nombre queda la copia previa.
  * Errores: sinDiario = no hubo diario y no se tocó nada; pendiente = ni regresar se pudo, se corrige al volver a abrir.
  */
-export async function aplicarConDiario({ almacen, base, plan, copia, igual = () => true, ahora = Date.now() }) {
+export async function aplicarConDiario({ almacen, base, plan, copia, guardarComo = 'copia_previa', igual = () => true, ahora = Date.now() }) {
   const meta = { numero: ahora.toString(36) + Math.random().toString(36).slice(2, 8), estado: 'aplicando', fecha: ahora };
   const antes = plan.map(([k]) => [k, almacen.getItem(k)]);
   try {
@@ -98,7 +99,7 @@ export async function aplicarConDiario({ almacen, base, plan, copia, igual = () 
   }
   try {
     poner(almacen, plan, meta.numero + ':aplicado');
-    await base.cambiar([], () => [['diario', { ...meta, estado: 'aplicado' }], ['copia_previa', copia], ['copia_previa_fecha', new Date(ahora).toISOString()]]);
+    await base.cambiar([], () => [['diario', { ...meta, estado: 'aplicado' }], [guardarComo, copia], [guardarComo + '_fecha', new Date(ahora).toISOString()]]);
   } catch (error) {
     try { await regresar(almacen, base, meta, antes); } catch { error.pendiente = true; }
     throw error;
@@ -144,8 +145,16 @@ function olvidar(base, numero, enCualquierEstado = false) {
   return base.cambiar(['diario'], ([meta]) => (meta?.numero === numero && (enCualquierEstado || meta.estado !== 'aplicando') ? [['diario', null], ['diario_datos', null]] : []));
 }
 
+/** Borra el diario y todas las copias (al borrar los datos del equipo). */
+export const olvidarTodo = idb => new Promise((bien, mal) => {
+  const r = idb.deleteDatabase(BASE);
+  r.onsuccess = () => bien();
+  r.onerror = () => mal(r.error);
+  setTimeout(() => mal(new Error('El almacén del diario no respondió')), 5000); // otra ventana lo tiene abierto
+});
+
 /** La app abrió sin poder leer el diario. */
 export function anotarSinRevisar(almacen) { try { almacen.setItem(CLAVE_SIN_REVISAR, '1'); } catch {} }
 
-export const leerCopiaPrevia = async base => (await base.cambiar(['copia_previa']))[0] || '';
+export const leerCopiaPrevia = async (base, cual = 'copia_previa') => (await base.cambiar([cual]))[0] || '';
 export const leerFechaCopiaPrevia = async base => (await base.cambiar(['copia_previa_fecha']))[0] || '';

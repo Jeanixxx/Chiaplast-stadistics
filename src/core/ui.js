@@ -2,7 +2,7 @@
 
 import { state } from './state.js';
 
-import { AREAS, syncMachines } from '../domain/machines.js';
+import { AREAS, espejoDeLista, syncMachines } from '../domain/machines.js';
 import { iso } from '../domain/dates.js';
 import { EJEMPLO, escribirFinanzas, leerFinanzas } from '../domain/finanzas.js';
 import { esc } from './format.js';
@@ -10,6 +10,10 @@ import { esc } from './format.js';
 import { entregarArchivo } from './descargas.js';
 
 import { anotarGuardadoPendiente, estaBloqueado } from './bloqueo.js';
+
+import { anotarCambios, deshacerUltimo, hayParaDeshacer, olvidarUltimo, tomarBase } from './deshacer.js';
+
+import { asegurarIds } from '../data/registros.js';
 
 import { recuperacion } from './recuperacion.js';
 
@@ -41,32 +45,21 @@ export function toggleNavGroup(btn){
   if(sp) sp.textContent=g.classList.contains('open')?'▾':'▸';
 }
 
-const UNDO_STACK=[];
-
-const UNDO_MAX=15;
-
 state.historyPage = 0;
 
 state._prevDbJson = null;
 
-/**
- * Vacía "Deshacer". La sincronización la llama al recibir cambios de otro equipo: volver a la copia anterior
- * quitaría lo recién llegado y el siguiente guardado lo borraría de la nube para todos.
- */
-export function vaciarDeshacer(){ UNDO_STACK.length=0; }
-
+/** Deshace el último guardado de esta persona en este equipo. Lo que otro equipo ya cambió no se toca, y se dice. */
 export function undoLastChange(){
   if(estaBloqueado()) return;
-  if(!UNDO_STACK.length){ toast('No hay cambios para deshacer','err'); return; }
-  const last=UNDO_STACK.pop();
-  try{
-    const antes=JSON.parse(last.data);
-    localStorage.setItem('SL_CMMS_DB_v2', last.data); // si no cabe, la pantalla se queda como estaba
-    state.db=antes;
-    state._prevDbJson=last.data;
-    services.render();
-    toast('Cambio deshecho');
-  }catch{ toast('No se pudo deshacer','err'); }
+  if(!hayParaDeshacer()){ toast('No hay cambios para deshacer','err'); return; }
+  const {hechos,ajenos}=deshacerUltimo(state.db);
+  syncMachines();
+  if(!save({deshacer:true})){ syncMachines(); services.render(); return; } // ya se avisó; se puede volver a intentar
+  services.render();
+  const otros=ajenos===1?'1 registro que otro equipo ya cambió se quedó como está':ajenos+' registros que otro equipo ya cambió se quedaron como están';
+  if(!hechos) toast('No se deshizo: '+otros+'.','err');
+  else toast(ajenos?'Se deshizo lo tuyo. '+otros.charAt(0).toUpperCase()+otros.slice(1)+'.':'Cambio deshecho');
 }
 
 export function toggleFocusMode(){
@@ -75,15 +68,16 @@ export function toggleFocusMode(){
   toast(on?'Modo enfoque activado':'Modo enfoque desactivado');
 }
 
-/** Hooks de guardado: el sincronizador se registra aquí (antes se reemplazaba save() globalmente). */
-export const saveHooks = { before: [], after: [], fail: [] };
+/** Hooks de guardado: el sincronizador se registra aquí (antes se reemplazaba save() globalmente). ajuste: se guardó un ajuste sin pasar por save(). */
+export const saveHooks = { before: [], after: [], fail: [], ajuste: [] };
 
 /**
  * Guarda la base. Devuelve true si quedó en el equipo. Si devuelve false ya avisó «No se guardó» y la memoria volvió a lo
  * último que sí se guardó: quien llama no debe cerrar la ventana, vaciar los campos ni decir que se guardó.
  * sola: la app guarda por su cuenta (sincronización); eso no quita el aviso de algo que la persona no pudo guardar.
+ * deshacer: lo que se guarda es el último cambio ya deshecho.
  */
-export function save({sola=false}={}){
+export function save({sola=false,deshacer=false}={}){
   if(estaBloqueado()){
     // Restaurando: se guarda solo al terminar. Recuperación fallida: no se guarda nada hasta volver a abrir.
     if(recuperacion.estado!=='fallida'){ anotarGuardadoPendiente(); return true; }
@@ -92,8 +86,9 @@ export function save({sola=false}={}){
     return false;
   }
   try{
+    asegurarIds(state.db);
     saveHooks.before.forEach(fn=>fn());
-    persistDb(sola);
+    persistDb(sola,deshacer);
   }catch(error){
     console.error('[Guardar]',error);
     regresarALoGuardado();
@@ -107,22 +102,25 @@ export function save({sola=false}={}){
 
 function regresarALoGuardado(){
   if(!state._prevDbJson) return; // primer guardado al abrir: la memoria es lo que se acaba de leer
-  try{ state.db=JSON.parse(state._prevDbJson); }catch{}
+  const lista=JSON.stringify(state.db.catalogo);
+  try{ state.db=JSON.parse(state._prevDbJson); tomarBase(state.db); }catch{}
+  if(JSON.stringify(state.db.catalogo)!==lista) syncMachines();
   try{ services.invalidateHistoryCache(); }catch{}
 }
 
-function persistDb(sola){
+function persistDb(sola,deshacer){
   const json=JSON.stringify(state.db);
   localStorage.setItem('SL_CMMS_DB_v2',json);
   if(!sola) quitarAvisoNoGuardo();
-  if(state._prevDbJson){
-    UNDO_STACK.push({data:state._prevDbJson,t:Date.now()});
-    if(UNDO_STACK.length>UNDO_MAX) UNDO_STACK.shift();
-  }
+  // El primer guardado al abrir y los de la sincronización no son de la persona.
+  if(deshacer) olvidarUltimo(state.db);
+  else if(sola || !state._prevDbJson) tomarBase(state.db);
+  else anotarCambios(state.db);
   state._prevDbJson=json;
   recuperacion.otraGuardo=false;
   try{ services.syncMaintenanceStorageFromDb(); }catch{}
   try{ services.invalidateHistoryCache(); }catch{}
+  espejoDeLista();
   services.anotarConteo();
   saveFinConfig();
 }
@@ -150,7 +148,8 @@ export function saveFinConfig(conMaquina){
     finConfig.machine=document.getElementById('finMachine')?.value||'';
     localStorage.setItem('SL_FIN_CONFIG',JSON.stringify(finConfig));
     finGuardado=ahora;
-  }catch(error){ avisarNoGuardo(error); }
+  }catch(error){ avisarNoGuardo(error); return; }
+  saveHooks.ajuste.forEach(fn=>fn());
 }
 
 /** Campos que siguen con el valor que la versión anterior traía de ejemplo. */

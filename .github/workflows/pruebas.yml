@@ -1,11 +1,12 @@
 # Solo comprueba y arma archivos de prueba: no publica nada y no usa ningún secreto.
-name: Pruebas de la etapa 1
+name: Pruebas de las etapas
 
 on:
   push:
     branches:
       - etapa-1-respaldo-y-candados
       - etapa-2-detener-perdidas
+      - etapa-3-punto-medio
   workflow_dispatch:
 
 permissions:
@@ -44,7 +45,7 @@ jobs:
       - name: Install Chromium for the tests
         run: npx playwright install --with-deps chromium
 
-      # Incluye unitarias, respaldo, humo y etapas 1 y 2. Usan una nube falsa; no se conectan a Supabase.
+      # Incluye unitarias, respaldo, humo y etapas 1 a 3. Usan una nube falsa; no se conectan a Supabase.
       - name: Run tests
         run: npm test
 

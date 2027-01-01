@@ -14,6 +14,8 @@ export const services = {
   estadoSync: () => ({ sinNube: false, sesion: false, ocupada: false, pendientes: false }),
   /** Resuelve a true solo si la sincronización terminó completa. */
   sincronizarAhora: async () => false,
+  /** Pregunta antes de cerrar sesión (features/cerrar-sesion.js). salir() cierra la sesión. */
+  pedirCierre: salir => salir(),
   /** Identificadores que la nube tiene como borrados, según la última sincronización completa. */
   borradosEnNube: () => new Set(),
   leerVersionPublicada: async () => null,
@@ -33,6 +35,10 @@ export const services = {
   destroyCharts: () => {},
   destroyFinCharts: () => {},
   invalidateHistoryCache: () => {},
+  /** Avisos de la lista única en Base de máquinas (features/lista-unica.js). */
+  renderAvisosLista: () => {},
+  /** Lectura y escritura de la nube para la limpieza (sync/supabase-sync.js). */
+  nube: null,
   fillAreaSelectUI: () => {},
   fillReportMachineSelect: () => {},
   fillFinMachineSelect: () => {},

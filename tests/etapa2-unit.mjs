@@ -74,11 +74,12 @@ test('kg: lo real es objetivo menos desperdicio', () => {
   assert.equal(textoKg({ kgTarget: 0, kgActual: 0 }), ''); assert.equal(textoKg({}), '');
 });
 
+// Hasta la 1.3.0 los ejemplos eran EXT-20 y RF; con la lista única ya están dadas de alta.
 test('fuera de lista: solo lo que no está dado de alta en el periodo; en un área se dice que es de toda la planta', () => {
   const ev = (machine, date = '2026-12-15', minutes = 60) => ({ machine, date, minutes });
-  state.db.events = [ev('BM-2'), ev('EXT-20'), ev('BK-1'), ev('RF'), ev('BM-3'), ev('RF', '2026-12-14')];
+  state.db.events = [ev('BM-2'), ev('PRENSA-9'), ev('BK-1'), ev('ZZ-1'), ev('BM-3'), ev('ZZ-1', '2026-12-14')];
   state.currentArea = '__ALL__'; state.selectedMachine = '';
-  assert.deepEqual(fueraDeLista('day', '2026-12-15'), { minutes: 120, paros: 2, maquinas: ['EXT-20', 'RF'] });
+  assert.deepEqual(fueraDeLista('day', '2026-12-15'), { minutes: 120, paros: 2, maquinas: ['PRENSA-9', 'ZZ-1'] });
   assert.equal(textoFueraDeLista('day', '2026-12-15'), 'Fuera de lista: 2.0 h');
   assert.equal(textoFueraDeLista('day', '2026-12-13'), '');
   state.currentArea = 'Cam'; assert.equal(textoFueraDeLista('day', '2026-12-15'), 'Hay 2.0 h fuera de lista en la planta');

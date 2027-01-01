@@ -1,0 +1,110 @@
+/**
+ * Qué se comparte registro por registro, cómo se reconoce cada uno y cómo se compara. Puro: recibe la base (tests/etapa3-unit.mjs).
+ */
+import { actualizarFila } from '../domain/catalogo.js';
+import { VACIO } from '../domain/finanzas.js';
+import { sanearFila } from '../domain/saneo.js';
+import { idFijo, idPersona } from '../domain/uuid.js';
+
+/** Colecciones que viajan a la nube fila por fila. */
+export const COLECCIONES = ['events', 'workOrders', 'pm', 'machines', 'catalogo', 'cards', 'chassis', 'parts', 'negligencia', 'history',
+  'kanban', 'reminders', 'technicalNotes', 'dailyChecks', 'pmChecks', 'meal.employees', 'meal.historial', 'meal.semanaActual'];
+
+/** Ajustes que viajan como un solo registro. config.finanzas vive fuera de la base (SL_FIN_CONFIG). */
+export const AJUSTES = { 'config.keywords': 'keywords', 'config.crew': 'crew', 'config.meal': 'meal.config' };
+
+export const leer = (db, ruta) => (ruta.startsWith('meal.') ? db?.meal?.[ruta.slice(5)] : db?.[ruta]);
+export function poner(db, ruta, valor) {
+  if (!ruta.startsWith('meal.')) { db[ruta] = valor; return; }
+  if (!db.meal) db.meal = {};
+  db.meal[ruta.slice(5)] = valor;
+}
+
+// ---------- Marcas de sincronización: dos campos en un objeto, dos textos al final en una lista ----------
+const ID = '__cloudid:', HORA = '__cloudts:';
+const esMarca = x => typeof x === 'string' && (x.startsWith(ID) || x.startsWith(HORA));
+
+export function idDe(fila) {
+  if (!Array.isArray(fila)) return fila && typeof fila === 'object' ? fila._supabaseId || fila._cloudId || '' : '';
+  return fila.slice(-2).find(x => typeof x === 'string' && x.startsWith(ID))?.slice(ID.length) || '';
+}
+export function horaDe(fila) {
+  if (!Array.isArray(fila)) return fila && typeof fila === 'object' ? fila._cloudUpdatedAt || '' : '';
+  return fila.slice(-2).find(x => typeof x === 'string' && x.startsWith(HORA))?.slice(HORA.length) || '';
+}
+/** La fila sin marcas. */
+export function sinMarcas(fila) {
+  if (Array.isArray(fila)) { const out = fila.slice(); while (out.length && esMarca(out[out.length - 1])) out.pop(); return out; }
+  const out = { ...fila };
+  delete out._supabaseId; delete out._cloudId; delete out._cloudUpdatedAt;
+  return out;
+}
+/** Copia de la fila con ese identificador y esa hora. */
+export const conMarcas = (fila, id, hora) => (Array.isArray(fila) ? [...sinMarcas(fila), ID + id, HORA + (hora || '')] : { ...sinMarcas(fila), _supabaseId: id, _cloudUpdatedAt: hora || '' });
+
+/** Texto para comparar: no depende del orden de los campos (una columna jsonb los devuelve en otro orden). */
+export function canon(valor) {
+  const ordenar = v => (Array.isArray(v) ? v.map(ordenar) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenar(v[k])])) : v);
+  return JSON.stringify(ordenar(valor));
+}
+/** Huella de un registro (ya sin marcas). En Justificación de compras no cuenta la máquina que se está viendo ni las horas que salen de ella. */
+export function firma(coleccion, registro) {
+  if (coleccion !== 'config.finanzas' || !registro || typeof registro !== 'object') return canon(registro);
+  const { machine, horasDe, ...datos } = registro; // eslint-disable-line no-unused-vars
+  if (String(horasDe || '').startsWith('paros:') || ['', VACIO].includes(String(datos.horasHombre ?? ''))) delete datos.horasHombre; else datos.horasDe = horasDe;
+  return canon(datos);
+}
+
+/** Con la misma hora y distinto contenido todos los equipos deben elegir igual, o se lo pasarían uno a otro sin parar. */
+export function ganaRemoto(coleccion, local, remoto) {
+  if (coleccion === 'catalogo' && !!local?.baja !== !!remoto?.baja) return !!local?.baja; // ante la duda, la máquina se queda
+  const a = firma(coleccion, local), b = firma(coleccion, remoto);
+  return b.length !== a.length ? b.length > a.length : b > a;
+}
+
+const azar = () => {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); });
+};
+
+/** Identificador fijo de un ajuste: el mismo en todos los equipos. */
+export const idAjuste = clave => idFijo('ajuste', clave);
+
+/** Pone identificador a lo que no lo tenga. Máquinas y personas, siempre el mismo en todos los equipos; lo demás, uno al azar. */
+export function asegurarIds(db) {
+  if (!db) return;
+  COLECCIONES.forEach(k => {
+    const filas = leer(db, k);
+    if (!Array.isArray(filas)) return;
+    let usados = null;
+    filas.forEach(f => {
+      if (!f || typeof f !== 'object' || idDe(f)) return;
+      let id = '';
+      if (k === 'machines') id = idFijo('maquina', f.lista || f.id);
+      if (k === 'catalogo') id = idFijo('lista', f.id);
+      if (k === 'meal.employees') {
+        usados ||= new Set(filas.map(idDe));
+        id = idPersona(f.nombre);
+        if (usados.has(id)) id = ''; // dos personas con el mismo nombre: la segunda lleva uno propio
+        usados.add(id);
+      }
+      id ||= azar();
+      if (Array.isArray(f)) f.splice(0, f.length, ...conMarcas(f, id, '')); else f._supabaseId = id;
+    });
+  });
+}
+
+/** Lee una fila de la nube: {id, collection, record, deleted, updatedAt}, o null si no es de la app. Corrige números y nombres de máquina. */
+export function leerFilaNube(fila) {
+  const datos = fila?.datos, hora = datos?.clientUpdatedAt || fila?.actualizado_en || '';
+  const limpio = (coleccion, r) => actualizarFila(coleccion, sanearFila(coleccion, r));
+  if (datos && datos._syncVersion === 1 && datos.collection) {
+    if (datos.deleted) return { id: fila.id, collection: datos.collection, deleted: true, updatedAt: hora };
+    if ('record' in datos) return { id: fila.id, collection: datos.collection, record: limpio(datos.collection, datos.record), deleted: false, updatedAt: hora };
+  }
+  // Primera versión: el evento iba directo en datos.
+  if (fila?.tipo === 'falla' && datos && typeof datos === 'object') {
+    return { id: fila.id, collection: 'events', record: limpio('events', sinMarcas(datos)), deleted: false, updatedAt: fila.actualizado_en || '' };
+  }
+  return null;
+}

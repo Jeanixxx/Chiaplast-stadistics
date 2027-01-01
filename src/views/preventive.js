@@ -4,7 +4,7 @@ import { state } from '../core/state.js';
 
 import { avisarNoGuardo, esc, escAttr } from '../core/ui.js';
 
-import { MACHINE_DB, iso } from '../domain/machines.js';
+import { iso, nombreArea } from '../domain/machines.js';
 
 
 function preventiveChecklistKey(date){return 'chiaplast-preventive-checklist-v1:'+date;}
@@ -33,10 +33,10 @@ export function renderPreventiveChecklist(){
   const date=dateInput.value,checklist=readPreventiveChecklist(date),root=document.getElementById('preventiveAreaChecklist');
   if(!root)return;
   const grouped={};
-  (state.LIVE_MACHINE_DB||MACHINE_DB).forEach(row=>{if(!row||!row.code)return;const area=row.area||'Otras';(grouped[area]||(grouped[area]=[])).push(row.code);});
+  state.LIVE_MACHINE_DB.forEach(row=>{if(!row||!row.code)return;const area=row.area||'Otras';(grouped[area]||(grouped[area]=[])).push(row);});
   root.innerHTML=Object.entries(grouped).map(([area,machines])=>{
-    const done=machines.filter(m=>checklist[m]).length;
-    return `<section class="preventive-area-card"><div class="preventive-area-head"><span>${esc(area)}</span><span class="badge ${done===machines.length?'b-ok':'b-warn'}">${done}/${machines.length}</span></div><div class="preventive-machine-list">${machines.map(m=>`<label class="preventive-machine-item ${checklist[m]?'is-done':''}"><input type="checkbox" data-machine="${escAttr(m)}" ${checklist[m]?'checked':''} onchange="togglePreventiveMachine(this.dataset.machine,this.checked)"><span>${esc(m)}</span></label>`).join('')}</div></section>`;
+    const cuentan=machines.filter(m=>!m.fuera), done=cuentan.filter(m=>checklist[m.code]).length; // las que están por confirmar se enseñan, pero no cuentan
+    return `<section class="preventive-area-card"><div class="preventive-area-head"><span>${esc(nombreArea(area))}</span><span class="badge ${done===cuentan.length?'b-ok':'b-warn'}">${done}/${cuentan.length}</span></div><div class="preventive-machine-list">${machines.map(({code:m})=>`<label class="preventive-machine-item ${checklist[m]?'is-done':''}"><input type="checkbox" data-machine="${escAttr(m)}" ${checklist[m]?'checked':''} onchange="togglePreventiveMachine(this.dataset.machine,this.checked)"><span>${esc(m)}</span></label>`).join('')}</div></section>`;
   }).join('')||'<div class="empty">No hay máquinas en el área seleccionada.</div>';
   renderPreventiveChecklistSummary(date);
 }

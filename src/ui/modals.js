@@ -7,7 +7,7 @@ import { closeMobileMenu, esc, flashLastTableRow, save, saveUiState, toast } fro
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
-import { MACHINES, isAllAreas, iso } from '../domain/machines.js';
+import { MACHINES, isAllAreas, iso, nombreArea } from '../domain/machines.js';
 
 
 
@@ -21,7 +21,7 @@ export function fillAreaSelectUI(){
   if(!sel) return;
   const cur=isAllAreas()?'__ALL__':state.currentArea;
   sel.innerHTML='<option value="__ALL__">★ Toda la planta</option>'+
-    state.AREA_ORDER.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
+    state.AREA_ORDER.map(a=>`<option value="${esc(a)}">${esc(nombreArea(a))}</option>`).join('');
   sel.value=cur;
 }
 

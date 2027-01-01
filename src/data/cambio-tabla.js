@@ -1,0 +1,89 @@
+/**
+ * Paso de un equipo a la tabla nueva de la nube. Puro: no escribe nada (tests/etapa3-unit.mjs).
+ *
+ * Cada fila de la tabla nueva dice de cuáles viejas salió (de_antes). Con eso el equipo reconoce sus registros aunque la limpieza
+ * los haya juntado. Lo que este equipo tenía sin subir se sabe comparando con la tabla vieja, que sigue completa:
+ *  - nuevo: se queda y sube a la tabla nueva;
+ *  - cambiado aquí y distinto en la nube: queda el que se cambió más tarde y se enseñan los dos, para que la persona decida.
+ */
+import { clavePersona, idPersona } from '../domain/uuid.js';
+import { numero } from '../domain/saneo.js';
+import { COLECCIONES, asegurarIds, conMarcas, firma, horaDe, idDe, leer, leerFilaNube, poner, sinMarcas } from './registros.js';
+
+/** Registros sin subir que chocaron con la nube y faltan de revisar. */
+export const CLAVE_CHOQUES = 'SL_CHOQUES_TABLA_NUEVA_V1';
+
+const ms = t => Date.parse(t || '') || 0;
+
+/** nuevas y viejas: filas completas de cada tabla. Devuelve { db, mapa: viejo -> nuevo, pendientes, choques }. */
+export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], ahora }) {
+  const db = JSON.parse(JSON.stringify(actual)), mapa = new Map(), choques = [], directas = new Map(), origen = new Map(), antes = new Map();
+  nuevas.forEach(fila => {
+    const n = leerFilaNube(fila);
+    if (!n) return;
+    directas.set(fila.id, n);
+    (fila.de_antes || []).forEach(id => { if (id !== fila.id) origen.set(id, { n, juntos: fila.de_antes.length }); });
+  });
+  viejas.forEach(fila => { const v = leerFilaNube(fila); if (v) antes.set(v.id, v); });
+
+  COLECCIONES.filter(k => k !== 'machines').forEach(k => {
+    const filas = leer(db, k);
+    if (!Array.isArray(filas)) return;
+    const out = [], lugar = new Map();
+    const dejar = fila => {
+      const id = idDe(fila), i = lugar.get(id);
+      if (i === undefined) { lugar.set(id, out.length); out.push(fila); } else if (ms(horaDe(fila)) > ms(horaDe(out[i]))) out[i] = fila;
+    };
+    filas.forEach(f => {
+      if (!f || typeof f !== 'object') return;
+      const id = idDe(f), mio = sinMarcas(f), hora = ms(horaDe(f)), vieja = antes.get(id);
+      const sinSubir = !vieja || (vieja.deleted ? hora > ms(vieja.updatedAt) : hora > ms(vieja.updatedAt) && firma(k, vieja.record) !== firma(k, mio));
+      // Una persona sin subir puede estar ya en la nube con otro identificador.
+      const n = directas.get(id) || origen.get(id)?.n || (k === 'meal.employees' ? directas.get(idPersona(mio.nombre)) : undefined);
+      if (!n || n.collection !== k) {
+        if (vieja?.deleted && !sinSubir) return; // ya estaba borrado en la nube
+        const fijo = k === 'meal.employees' && clavePersona(mio.nombre) ? idPersona(mio.nombre) : '';
+        if (fijo && fijo !== id && !lugar.has(fijo)) { mapa.set(id, fijo); dejar(conMarcas(mio, fijo, horaDe(f))); } else dejar(f);
+        return;
+      }
+      if (n.id !== id) mapa.set(id, n.id);
+      if (n.deleted) { if (sinSubir && hora > ms(n.updatedAt)) dejar(f); return; }
+      const suya = conMarcas(n.record, n.id, n.updatedAt);
+      if (!sinSubir || firma(k, n.record) === firma(k, mio)) { dejar(suya); return; }
+      if (k === 'pmChecks' && mio._syncKind === 'pmBoard' && n.record._syncKind === 'pmBoard') { // el tablero del mes se suma
+        const suyas = n.record.board?.done || {}, mias = mio.board?.done || {};
+        const faltan = Object.keys(mias).some(c => !(c in suyas));
+        dejar(faltan ? conMarcas({ ...n.record, board: { ...n.record.board, done: { ...mias, ...suyas } }, updatedAt: ahora }, n.id, ahora) : suya);
+        return;
+      }
+      const aqui = k === 'meal.employees' ? { ...mio, id: numero(n.record.id) || mio.id } : mio, gana = hora > ms(n.updatedAt) ? 'aqui' : 'nube';
+      if (firma(k, aqui) === firma(k, n.record)) { dejar(suya); return; }
+      // Si la nube sigue como este equipo la conocía, es un cambio normal sin subir: no choca con nadie.
+      const choca = !vieja || vieja.deleted || firma(k, vieja.record) !== firma(k, n.record);
+      if (choca) choques.push({ coleccion: k, id: n.id, aqui, nube: n.record, gana });
+      dejar(!choca || gana === 'aqui' ? conMarcas(aqui, n.id, horaDe(f)) : suya);
+    });
+    poner(db, k, out);
+  });
+  asegurarIds(db);
+
+  // Un borrado sin subir vale si era justo ese registro. Si se juntó con otros, no se borra lo de los demás: se pregunta.
+  const quedan = [];
+  pendientes.forEach(p => {
+    if (!p || p.collection === 'machines') return;
+    const o = directas.has(p.id) ? null : origen.get(p.id);
+    if (!o) { quedan.push(p); return; }
+    if (o.juntos <= 1) { quedan.push({ ...p, id: o.n.id }); return; }
+    if (!o.n.deleted) choques.push({ coleccion: p.collection, id: o.n.id, aqui: null, nube: o.n.record, gana: 'nube' });
+  });
+  // Lo que se borró aquí no está en la base: la sincronización lo volvería a bajar si no siguiera en la lista de borrados.
+  return { db, mapa, pendientes: quedan, choques };
+}
+
+/** Suma choques a los que faltan de revisar, sin repetir registro. */
+export function juntarChoques(texto, otros) {
+  let hoy = [];
+  try { hoy = JSON.parse(texto || '[]') || []; } catch {}
+  const ids = new Set(otros.map(c => c.id));
+  return [...(Array.isArray(hoy) ? hoy : []).filter(c => !ids.has(c?.id)), ...otros];
+}

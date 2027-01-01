@@ -8,6 +8,7 @@
  *  - Mismo registro = mismo identificador; si no, mismo código de máquina, persona o mes del tablero.
  *  - Folio, plan o contenido igual solo cuentan si a uno de los dos le falta el identificador: dos paros idénticos con
  *    identificadores distintos son dos paros. Uno repetido se ve y se borra; uno perdido no.
+ *  - Lista de máquinas: desde la lista única se juntan los cambios de cada quien por máquina; ante la duda manda el equipo.
  *  - Máquinas recién instaladas que nadie ha tocado toman el identificador del archivo, para no subirse repetidas a la nube.
  */
 import { CLAVE_BORRADOS, CLAVE_CATALOGO, CLAVE_DB, CLAVE_FINANZAS, CLAVE_FOTOS, CLAVE_HORAS_CONFIG, ESPEJOS, ETIQUETAS, MARCAS, RE_LISTA_PREVENTIVOS, RE_TABLERO_MES,
@@ -63,7 +64,10 @@ function mismoContenido(coleccion, a, b) {
 function juntarBases(aqui, archivo, { borrados, codigos, conNube, ahora }) {
   const db = copia(aqui), resumen = {};
   const filasDe = (base, k) => { const v = k.startsWith('meal.') ? base.meal?.[k.slice(5)] : base[k]; return Array.isArray(v) ? v : []; };
-  Object.keys(ETIQUETAS).filter(k => !['catalogo', 'fotos', 'listas'].includes(k)).forEach(k => {
+  // Con la lista única, las máquinas salen de los cambios a la lista (catalogo) y no se juntan aparte.
+  const unica = !!db.listaUnica && !!archivo.listaUnica;
+  if (unica) resumen.machines = { nuevos: 0, cambian: 0, quedan: filasDe(db, 'machines').length, borrados: 0 };
+  Object.keys(ETIQUETAS).filter(k => !['fotos', 'listas', unica ? 'machines' : 'catalogo'].includes(k)).forEach(k => {
     const filas = filasDe(db, k), entran = filasDe(archivo, k), n = { nuevos: 0, cambian: 0, quedan: 0, borrados: 0 };
     const libres = new Set(filas.keys()), parejas = new Map();
     // faltaId: solo son pareja si a uno de los dos le falta el identificador.
@@ -116,7 +120,7 @@ function juntarBases(aqui, archivo, { borrados, codigos, conNube, ahora }) {
       }
     });
     n.nuevos = nuevas.length; n.cambian = cambiadas; n.quedan = filas.length - cambiadas;
-    resumen[k] = n;
+    if (k !== 'catalogo' || filas.length + nuevas.length) resumen[k] = n;
     if (k === 'meal.employees') numerarPersonas(filas, nuevas, ahora);
     if (cerrada && parejas.size < entran.length) n.aparte = true;
     const juntas = NUEVO_ARRIBA.includes(k) ? intercalar(filas, nuevas) : [...filas, ...nuevas];
@@ -197,7 +201,7 @@ export function planDeJuntar(almacen, dbActual, respaldo, { enNube = new Set(), 
   const borrados = new Set([...enNube, ...(Array.isArray(pendientes) ? pendientes : []).map(b => b?.id).filter(Boolean)]);
   const codigosBorrados = new Set((respaldo.db.machines || []).filter(m => borrados.has(idDe(m))).map(m => String(m.id)));
   const editado = leerJson(locales[CLAVE_CATALOGO] || 'null', null);
-  const catalogo = juntarCatalogo(Array.isArray(editado) && editado.length ? editado : null, leerJson(suyos[CLAVE_CATALOGO] || 'null', null), fabrica, codigosBorrados);
+  const catalogo = juntarCatalogo(Array.isArray(editado) && editado.length ? editado : null, dbActual.listaUnica && respaldo.db.listaUnica ? null : leerJson(suyos[CLAVE_CATALOGO] || 'null', null), fabrica, codigosBorrados);
   const codigos = new Set([...catalogo.filas.map(m => String(m.code)), ...(dbActual.machines || []).map(m => String(m.id))]);
 
   const { db, resumen } = juntarBases(dbActual, respaldo.db, { borrados, codigos, conNube, ahora });

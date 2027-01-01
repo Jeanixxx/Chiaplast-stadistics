@@ -13,7 +13,7 @@ import { clearWeeklyImport, importWeeklyReport, previewWeeklyImport } from './fe
 import { clearMonthlyImport, importMonthlyReport, previewMonthlyImport } from './features/monthly-import.js';
 import './ui/navigation.js';
 import { clearMachineSelection, onSidePeriodChange, setDashToday, shiftDashDate } from './views/dashboard.js';
-import { agregarMaquinaDB, closeWO, completePm, editKeywords, eliminarMaquinaDB, renderEvents, renderMachineDB, resetMachineDB, updateMaquinaDB } from './views/operations.js';
+import { agregarMaquinaDB, closeWO, completePm, editKeywords, eliminarMaquinaDB, regresarMaquinaDB, renderEvents, renderMachineDB, resetMachineDB, updateMaquinaDB } from './views/operations.js';
 import { renderPrediccionesAvanzadas } from './domain/predictions.js';
 import { historyDeleteRow, historyDeleteSelected, historyEditDesc, historyExportSelected, historyGoTo, historySelectFiltered, historySelectPage, historyToggleSel, renderHistory } from './views/history.js';
 import { exportPowerBI } from './features/powerbi-export.js';
@@ -29,17 +29,24 @@ import { agregarNegligencia, negligenciaEliminar } from './features/purchases.js
 import { backlogToggleReady, fichaUsarFiltro, guardarCrew, renderFichaMaquina, renderSemanaPlanta, renderTableroCompra } from './views/backlog.js';
 import { crearPmRecomendado, renderPmRecommendations } from './views/pm-recommendations.js';
 import { copiarFinanciero, exportarFinancieroPDF, onFinHorasChange, onFinMachineChange, renderFinanciero, usarHorasRealesFin } from './features/financial.js';
+import { abrirLimpieza, aceptarSugeridas, bajarEnsayo, ensayarLimpieza, pasarLimpieza, responderDudoso, verTodosDudosos } from './features/limpieza.js';
+import { bajarCopiaLista, cerrarResumenLista, precisarDesdeFila, resolverChoque } from './features/lista-unica.js';
 import './bootstrap.js';
 import { mtAddNote, mtAddReminder, mtAddTask, mtCompleteReminder, mtDeleteNote, mtDeleteReminder, mtDeleteTask, mtMoveTask, mtPmAllOk, mtPmCsv, mtPmReset, mtPmSetDate, mtSaveDaily, mtSavePreventive, mtShiftMonth, mtUpdatePmChecklist } from './tools/maintenance-tools.js';
 import './sync/supabase-sync.js';
 
 Object.assign(window, {
+  abrirLimpieza,
+  aceptarSugeridas,
   agregarEmpleadoComida,
   agregarHistorialComida,
   agregarMaquinaDB,
   agregarNegligencia,
   archivarSemanaComidas,
   backlogToggleReady,
+  bajarCopiaLista,
+  bajarEnsayo,
+  cerrarResumenLista,
   clearMachineSelection,
   clearMonthlyImport,
   clearWeeklyImport,
@@ -52,6 +59,7 @@ Object.assign(window, {
   descargarInforme,
   editKeywords,
   eliminarMaquinaDB,
+  ensayarLimpieza,
   exportCSV,
   exportData,
   exportPowerBI,
@@ -96,10 +104,13 @@ Object.assign(window, {
   onFinMachineChange,
   onSidePeriodChange,
   openModal,
+  pasarLimpieza,
+  precisarDesdeFila,
   previewMonthlyImport,
   previewWeeklyImport,
   recalcularComidas,
   reclasificarEventosExistentes,
+  regresarMaquinaDB,
   removePerson,
   renderEvents,
   renderFichaMaquina,
@@ -113,6 +124,8 @@ Object.assign(window, {
   renderTableroCompra,
   renderTeam,
   resetMachineDB,
+  resolverChoque,
+  responderDudoso,
   saveEvent,
   savePart,
   savePerson,
@@ -132,6 +145,7 @@ Object.assign(window, {
   undoLastChange,
   updateMaquinaDB,
   usarHorasRealesFin,
+  verTodosDudosos,
 });
 
 // Service worker: solo cachea la interfaz estática (ver sw.js).
