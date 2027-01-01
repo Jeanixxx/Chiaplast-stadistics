@@ -40,7 +40,7 @@ await copyFile(join(root, 'src/styles/uniforme.css'), join(dist, 'uniforme.css')
 await mkdir(join(dist, 'fuentes'), { recursive: true });
 for (const fuente of await readdir(join(root, 'src/styles/fuentes'))) await copyFile(join(root, 'src/styles/fuentes', fuente), join(dist, 'fuentes', fuente));
 for (const icono of ['chiaplast.svg', 'logo-chiaplast.png']) await copyFile(join(root, 'icons', icono), join(dist, 'icons', icono));
-// Plano de la planta. El acomodo (plano-datos.js) es información de la empresa y no está en el repositorio: sin él la app arma igual y el botón no sale.
+// Plano de la planta. El acomodo va en plano-datos.js, el mismo archivo que en Informes. Sin él la app arma igual y el botón no sale.
 for (const file of ['plano.js', 'plano.css']) await copyFile(join(root, 'src/plano', file), join(dist, file));
 const acomodo = join(root, 'src/plano/plano-datos.js');
 if (existsSync(acomodo)) {

@@ -6,7 +6,7 @@ import { Nube, preparar } from './apoyo/navegador.mjs';
 
 const { equipo, check, caso, terminar, conPantalla } = await preparar('plano');
 // Informes lleva el mismo archivo. Si cambia, cambia en las dos apps.
-const HUELLA = 'ffc8c409292f888bf9d5f4031db9e14291ac04a6f63d405124f1d4383264c38c';
+const HUELLA = '13f185b34e013459ad3b822de58492153f79da737cb85fd4f3cb4d6cdf24a89a';
 
 /** Corre antes que la app. Queda fijo: si en este equipo está el acomodo real, no lo reemplaza. */
 function conAcomodo() {
@@ -40,7 +40,6 @@ const esperado = async (e, id, clase, texto) => { const v = await ver(e, id); ch
 
 await caso('1) Archivos', async () => {
   check(createHash('sha256').update(await readFile('src/plano/plano.js')).digest('hex') === HUELLA, 'plano.js es el mismo de Informes, byte por byte');
-  check((await readFile('.gitignore', 'utf8')).split(/\r?\n/).includes('plano-datos.js'), 'el acomodo está en .gitignore');
   const pagina = await readFile('dist/index.html', 'utf8'), sw = await readFile('dist/sw.js', 'utf8'), hay = existsSync('src/plano/plano-datos.js');
   check([pagina.includes('src="plano-datos.js"'), existsSync('dist/plano-datos.js'), sw.includes('./plano-datos.js')].every(x => x === hay), hay ? 'la compilación lleva el acomodo' : 'sin el acomodo, la compilación no lo pide');
   check(['plano.js', 'plano.css'].every(f => sw.includes('./' + f)), 'el dibujo abre sin red');

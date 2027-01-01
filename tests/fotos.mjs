@@ -20,6 +20,7 @@ for (const [tam, ancho, alto] of [['tel', 412, 892], ['pc', 1280, 800]]) {
   await e.boton('Agregar al historial', '#importar');
   await e.page.evaluate(() => document.getElementById('toast').classList.remove('show'));
   for (const v of ['dashboard', 'historial', 'mtCalendar', 'tarjetas', 'correctivo']) { await e.ir(v); await e.page.evaluate(() => { closeMobileMenu(); scrollTo(0, 0); }); await foto(e.page, tam + '-' + v); }
+  if (await e.page.evaluate(() => !!globalThis.dibujarPlano && typeof abrirPlano === 'function')) { await e.page.evaluate(() => abrirPlano()); await foto(e.page, tam + '-plano'); await e.page.evaluate(() => { const b = [...document.querySelectorAll('#planoDibujo button')].find(x => /^CAM/.test(x.textContent)); b?.click(); }); await foto(e.page, tam + '-plano-area'); await e.page.evaluate(() => cerrarPlano()); }
   if (tam === 'tel') { await e.page.evaluate(() => toggleMobileMenu()); await foto(e.page, 'tel-menu'); }
   if (tam === 'pc') { await e.ir('dashboard'); await e.page.evaluate(() => toggleDarkMode()); await foto(e.page, 'pc-oscuro'); }
   await e.context.close();

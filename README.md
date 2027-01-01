@@ -112,7 +112,7 @@ La primera vez que se abre la 1.4.0, los datos del equipo se pasan a esta lista:
 
 ### Plano de la planta
 
-En Base de máquinas y en Ficha de máquina hay un botón «Plano de la planta». Colorea cada máquina con los datos del periodo elegido y, al tocarla, abre su ficha. El acomodo de la planta es información de la empresa y no está en el repositorio: va en `src/plano/plano-datos.js`, que se copia a mano antes de `npm run build` (git lo ignora). Sin ese archivo la app arma y funciona igual, sin el botón. Una compilación hecha con el archivo lo lleva dentro: no se publica en una página abierta.
+En Base de máquinas y en Ficha de máquina hay un botón «Plano de la planta». Colorea cada máquina con los datos del periodo elegido y, al tocarla, abre su ficha. El acomodo de la planta va en `src/plano/plano-datos.js`, el mismo archivo que en Informes. Si se quita, la app arma y funciona igual, sin el botón.
 
 ### Deshacer
 

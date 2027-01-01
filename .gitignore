@@ -15,6 +15,3 @@ Chiaplast_Statistics_respaldo_*.json
 Chiaplast_Statistics_antes_de_restaurar_*.json
 SL_CMMS_backup*.json
 *.tar
-
-# El acomodo de la planta es información de la empresa: cada equipo lo copia a mano en src/plano/ (ninguna copia se sube)
-plano-datos.js
