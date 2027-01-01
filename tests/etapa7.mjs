@@ -78,4 +78,20 @@ await caso('7) La tarjeta «Tablets» con la etapa 7', async () => {
   check(/1 pendiente llegó de una versión más nueva de Informes/.test(t) && /1 cambio de Kanban o Recordatorios llegó dañado y no se guardó/.test(t), 'y lo que no se pudo leer'); await acabar(e);
 });
 
+// ---------- Lo que encontró el inventario ----------
+const hoja = (...filas) => filas.map(([m, t], i) => [i + 1, 'CORRECTIVO', m, t, '08:00', '', '00:30'].join('\t')).join('\n');
+const otroDia = async (e, f) => { await e.reloj(f); await e.page.evaluate(() => { window.dispatchEvent(new Event('focus')); }); };
+
+await caso('8) Reporte diario: la segunda hoja del mismo día anterior entra con esa fecha', async () => {
+  const e = await equipo(undefined, { fecha: FECHA }), pegar = async (...filas) => { await e.ir('importar'); await e.poner({ weeklyPaste: hoja(...filas) }); await e.boton('Agregar al historial', '#importar'); }, resumen = () => e.texto('weeklyImportSummary');
+  await e.poner({ weeklyDate: '2027-01-14' }); await pegar(['BM-2', 'hoja uno']); const r = await resumen(); await pegar(['BM-3', 'hoja dos']);
+  check((await e.db()).events.map(x => x.date).join() === '2027-01-14,2027-01-14' && await e.valor('weeklyDate') === '2027-01-14', 'las dos hojas quedan en el día elegido');
+  check(/La fecha de arriba sigue en 2027-01-14/.test(r), 'y lo dice: ' + r);
+  await otroDia(e, '2027-01-16T00:05'); check(await e.valor('weeklyDate') === '2027-01-16', 'al día siguiente vuelve a hoy');
+  await pegar(['BK-1', 'la de hoy']); check((await e.db()).events.find(x => x.desc === 'la de hoy').date === '2027-01-16' && !/sigue en/.test(await resumen()), 'sin elegir fecha entra en hoy y no avisa');
+  await e.poner({ weeklyDate: '2027-01-25' }); await otroDia(e, '2027-01-17T08:00'); check(await e.valor('weeklyDate') === '2027-01-17', 'una fecha adelantada por error tampoco se queda de un día para otro');
+  await e.poner({ weeklyDate: '2027-01-10', weeklyPaste: hoja(['BK-1', 'a medias']) }); await otroDia(e, '2027-01-18T00:05'); check(await e.valor('weeklyDate') === '2027-01-10', 'con una hoja sin agregar no se mueve');
+  await e.ir('importar'); await e.boton('Agregar al historial', '#importar'); check((await e.db()).events.find(x => x.desc === 'a medias').date === '2027-01-10' && await e.valor('weeklyDate') === '2027-01-18', 'al agregarla va a su día y la siguiente empieza en hoy'); await acabar(e);
+});
+
 terminar();

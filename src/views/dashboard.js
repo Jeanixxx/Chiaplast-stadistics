@@ -136,10 +136,10 @@ function elegirFecha(fecha){
   fechaElegida=fecha===hoy?'':hoy;
 }
 
-/** Una fecha atrasada pasa a hoy, salvo que la persona la haya elegido hoy mismo (dataset.elegida, ver vigilarDia). */
+/** Una fecha atrasada, o elegida otro día, pasa a hoy; la que la persona eligió hoy mismo se queda (dataset.elegida, ver vigilarDia). */
 function pasarAHoy(id,hoy){
   const campo=document.getElementById(id);
-  if(campo?.value && campo.value<hoy && campo.dataset.elegida!==hoy) campo.value=hoy;
+  if(campo?.value && (campo.value<hoy || campo.dataset.elegida) && campo.dataset.elegida!==hoy) campo.value=hoy;
 }
 
 /** Fechas de los formularios: no se tocan mientras tengan algo escrito. */

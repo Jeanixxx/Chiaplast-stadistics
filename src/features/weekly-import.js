@@ -331,9 +331,9 @@ export function importWeeklyReport(){
 
   document.getElementById('weeklyPreview').innerHTML='';
   document.getElementById('weeklyPaste').value='';
-  // El siguiente reporte empieza en hoy: la fecha de este pudo quedar atrasada o ser de otro día.
-  const fecha=document.getElementById('weeklyDate');
-  fecha.value=iso(new Date()); delete fecha.dataset.elegida;
+  services.revisarDia(); // si la fecha no se eligió hoy, el siguiente reporte empieza en hoy
+  const hoy=iso(new Date()), sigue=document.getElementById('weeklyDate').value||=hoy;
+  if(sigue!==hoy) document.getElementById('weeklyImportSummary').insertAdjacentHTML('beforeend',`<div class="notice">La fecha de arriba sigue en <strong>${esc(sigue)}</strong> para la siguiente hoja. Cámbiala si es de otro día.</div>`);
   services.render();
   toast(imported?uno(imported,'fila agregada','filas agregadas')+' al historial'+(otras?' · '+otras:''):'No se agregó nada: '+otras);
   setTimeout(()=>{ const w=document.getElementById('importProgressWrap'); if(w) w.style.display='none'; }, 1800);

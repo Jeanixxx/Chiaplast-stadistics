@@ -371,7 +371,7 @@ await caso('11) Fechas de los formularios: el siguiente reporte no queda en un d
   check(await fechas() === '2026-12-20,2026-12-20,2026-12-20', 'una fecha elegida a propósito se queda ese día');
   await e.poner({ weeklyPaste: dia(['BM-3', '00:30']) });
   await e.boton('Agregar al historial', '#importar');
-  check((await e.db()).events[0].date === '2026-12-20' && await e.valor('weeklyDate') === '2027-01-01', 'el reporte va al día elegido y el siguiente empieza en hoy');
+  check((await e.db()).events[0].date === '2026-12-20' && await e.valor('weeklyDate') === '2026-12-20', 'el reporte va al día elegido, y la fecha sigue ahí ese día para la otra hoja');
   await dia2('2027-01-02T00:05');
   check(await fechas() === '2027-01-02,2027-01-02,2027-01-02', 'al otro día ya no');
   check(!e.errores.length, 'sin errores ' + e.errores.slice(0, 2).join(' | '));
