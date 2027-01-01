@@ -7,6 +7,7 @@
  *  - cambiado aquí y distinto en la nube: queda el que se cambió más tarde y se enseñan los dos, para que la persona decida.
  */
 import { enEspera, esTablero, juntarTableros } from '../domain/catalogo.js';
+import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
 import { clavePersona, idPersona } from '../domain/uuid.js';
 import { numero } from '../domain/saneo.js';
 import { COLECCIONES, asegurarIds, compararEnEspera, conMarcas, firma, horaDe, idDe, leer, leerFilaNube, poner, sinMarcas } from './registros.js';
@@ -62,6 +63,11 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
       if (k === 'pmChecks' && esTablero(mio) && esTablero(n.record)) { // el tablero del mes se suma
         const junta = juntarTableros(mio, n.record);
         dejar(firma(k, junta) === firma(k, n.record) ? suya : conMarcas({ ...junta, updatedAt: ahora }, n.id, ahora));
+        return;
+      }
+      if (k === 'pmChecks' && esRegistro(mio) && esRegistro(n.record)) { // de un preventivo queda la última revisión: no hay nada que preguntar
+        const junta = juntarRegistros(mio, n.record);
+        dejar(firma(k, junta) === firma(k, n.record) ? suya : conMarcas(junta, n.id, ahora));
         return;
       }
       const aqui = k === 'meal.employees' ? { ...mio, id: numero(n.record.id) || mio.id } : mio, gana = hora > ms(n.updatedAt) ? 'aqui' : 'nube';

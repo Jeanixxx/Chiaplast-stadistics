@@ -23,6 +23,8 @@ import { abrirBase, leerCopiaPrevia } from '../data/diario.js';
 
 import { nombreDe } from '../data/limpieza.js';
 
+import { delDia, preventivos, quitar } from '../domain/preventivos.js';
+
 import { COLECCIONES, conMarcas, horaDe, idDe, leer, poner } from '../data/registros.js';
 
 const leerClave = (k, vacio) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? vacio; } catch { return vacio; } };
@@ -65,12 +67,11 @@ function precisarFlejadora(ruta, id, code) {
     const suya = (leer(state.db, otra) || []).find(x => maquinaDe(otra, x) === SIN_PRECISAR && datosDe(otra, x).join('\n') === [fecha, texto].join('\n'));
     if (suya) ponerMaquina(otra, idDe(suya), m);
   });
-  // La versión anterior marcaba siempre la casilla de CAM: si es de ese mismo día, la marca se pasa a la que sí era.
-  if (ruta === 'pmChecks' && m.id !== 'CAM:FLEJADORA') state.db.pmChecks.filter(x => x?._syncKind === 'pmBoard' && x.month === String(fecha).slice(0, 7) && x.board?.done?.['CAM:FLEJADORA']?.d === fecha).forEach(x => {
-    const hechas = x.board.done;
-    hechas[m.id] ||= hechas['CAM:FLEJADORA'];
-    delete hechas['CAM:FLEJADORA'];
-  });
+  // La versión anterior marcaba siempre la casilla de CAM: si es de ese mismo día, se quita. La que sí era cuenta por su propio registro.
+  if (ruta === 'pmChecks' && m.id !== 'CAM:FLEJADORA') {
+    const marca = delDia(preventivos(state.db.pmChecks), fecha).get('CAM:FLEJADORA')?.find(r => r.origen === 'tablero');
+    if (marca) state.db.pmChecks = quitar(state.db.pmChecks, marca, state.LIVE_MACHINE_DB);
+  }
   if (save()) toast('Quedó en ' + m.code);
   services.render();
 }

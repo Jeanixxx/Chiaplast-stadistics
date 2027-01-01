@@ -162,6 +162,7 @@ export function actualizarFila(coleccion, fila) {
 }
 
 // ---------- Tablero mensual ----------
+// Las casillas y los tableros que dejaban las versiones anteriores. Qué está hecho se pregunta en domain/preventivos.js.
 
 const casilla = (m, corto) => ({ id: m.id, antes: m.antes, zona: ZONA[m.area], name: m.code, short: corto || m.code });
 const LUGAR = ['imprenta', 'selladora', 'horno', 'flejadora', 'elevador']; // van al final y en este orden, donde han estado
@@ -187,19 +188,13 @@ export const PM_LAYOUT = [
 /** Las 101. */
 export const PM_ITEMS = PM_LAYOUT.flatMap(z => z.items.flatMap(it => it.subs || [it]));
 
-/** Marca de una casilla en las marcas de un mes, aunque se haya puesto con un identificador anterior. */
-export function marcaDe(hechas, item) {
-  const id = [item.id, ...item.antes].find(k => hechas?.[k]);
-  return id ? hechas[id] : undefined;
-}
 /** Marcas de un mes. Dos equipos que empezaron el mes sin verse dejan dos tableros: cuentan las de los dos. */
 export const tablerosDe = (checks, mes) => (checks || []).filter(x => x && x._syncKind === 'pmBoard' && x.month === mes);
 export const marcasDelMes = (checks, mes) => Object.assign({}, ...tablerosDe(checks, mes).map(r => r.board?.done).reverse());
-/** Quita la marca de una casilla con cualquiera de sus identificadores. */
-export function quitarMarca(hechas, item) { [item.id, ...item.antes].forEach(k => { delete hechas[k]; }); }
 
 const HOY = new Map(PM_ITEMS.flatMap(it => it.antes.map(a => [a, it.id])));
-const casillaDe = k => HOY.get(k) || k;
+/** Identificador de hoy de una máquina del tablero. */
+export const casillaDe = k => HOY.get(k) || k;
 /** Las mismas marcas con los identificadores de hoy. Una que no es de ninguna casilla (CAM:BC-1#2) se queda como está. */
 export function marcasActuales(hechas) {
   const out = {};

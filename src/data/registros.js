@@ -1,8 +1,10 @@
 /**
  * Qué se comparte registro por registro, cómo se reconoce cada uno y cómo se compara. Puro: recibe la base (tests/etapa3-unit.mjs).
  */
+import { canon } from '../domain/canon.js';
 import { actualizarFila, filaParaTodos } from '../domain/catalogo.js';
 import { VACIO } from '../domain/finanzas.js';
+import { esRegistro } from '../domain/preventivos.js';
 import { sanearFila } from '../domain/saneo.js';
 import { idFijo, idPersona } from '../domain/uuid.js';
 
@@ -42,11 +44,8 @@ export function sinMarcas(fila) {
 /** Copia de la fila con ese identificador y esa hora. */
 export const conMarcas = (fila, id, hora) => (Array.isArray(fila) ? [...sinMarcas(fila), ID + id, HORA + (hora || '')] : { ...sinMarcas(fila), _supabaseId: id, _cloudUpdatedAt: hora || '' });
 
-/** Texto para comparar: no depende del orden de los campos (una columna jsonb los devuelve en otro orden). */
-export function canon(valor) {
-  const ordenar = v => (Array.isArray(v) ? v.map(ordenar) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, ordenar(v[k])])) : v);
-  return JSON.stringify(ordenar(valor));
-}
+export { canon } from '../domain/canon.js';
+
 /** Huella de un registro (ya sin marcas). En Justificación de compras no cuenta la máquina que se está viendo ni las horas que salen de ella. */
 export function firma(coleccion, registro) {
   if (coleccion !== 'config.finanzas' || !registro || typeof registro !== 'object') return canon(registro);
@@ -69,7 +68,8 @@ export function compararEnEspera(fila, remota) {
   return false;
 }
 
-const azar = () => {
+/** Identificador al azar. */
+export const azar = () => {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); });
 };
@@ -77,7 +77,7 @@ const azar = () => {
 /** Identificador fijo de un ajuste: el mismo en todos los equipos. */
 export const idAjuste = clave => idFijo('ajuste', clave);
 
-/** Pone identificador a lo que no lo tenga. Máquinas y personas, siempre el mismo en todos los equipos; lo demás, uno al azar. */
+/** Pone identificador a lo que no lo tenga. Máquinas, personas y preventivos, siempre el mismo en todos los equipos; lo demás, uno al azar. */
 export function asegurarIds(db) {
   if (!db) return;
   COLECCIONES.forEach(k => {
@@ -89,6 +89,7 @@ export function asegurarIds(db) {
       let id = '';
       if (k === 'machines') id = idFijo('maquina', f.lista || f.id);
       if (k === 'catalogo') id = idFijo('lista', f.id);
+      if (k === 'pmChecks' && esRegistro(f)) id = idFijo('preventivo', f.id);
       if (k === 'meal.employees') {
         usados ||= new Set(filas.map(idDe));
         id = idPersona(f.nombre);

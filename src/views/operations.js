@@ -10,7 +10,11 @@ import { camposClasificacion } from '../domain/failure-classifier.js';
 
 import { MACHINE_DB, enAlcance, guardarEnLista, isAllAreas, iso, nombreArea, parseLocalDate } from '../domain/machines.js';
 
+import { azar } from '../data/registros.js';
+
 import { areaDe, idPropia, kgDe } from '../domain/catalogo.js';
+
+import { compactar, idDeMaquina, nuevoRegistro, preventivos, ultimaDelPlan } from '../domain/preventivos.js';
 
 import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes, periodRange, productionFromEvents, textoKg } from '../domain/production.js';
 
@@ -51,18 +55,22 @@ export function renderMachineTiles(){
 }
 
 export function renderPm(){
- const scopeIds=enAlcance();
+ const scopeIds=enAlcance(), hechos=preventivos(state.db.pmChecks);
  const rows=state.db.pm.map((r,i)=>({r,i})).filter(({r})=>{
    if(state.selectedMachine && r[0]!==state.selectedMachine) return false;
    if(!scopeIds.has(r[0])) return false;
    return true;
  });
- document.getElementById('pmTable').innerHTML=rows.map(({r,i})=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td><td>${esc(r[4])}</td><td>${badge(r[5])}</td><td><button class="btn" onclick="completePm(${i})">Ejecutar</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Sin planes preventivos en el alcance actual</td></tr>';
+ document.getElementById('pmTable').innerHTML=rows.map(({r,i})=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(ultimaDelPlan(hechos,r))}</td><td>${esc(r[4])}</td><td>${badge(r[5])}</td><td><button class="btn" onclick="completePm(${i})">Ejecutar</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Sin planes preventivos en el alcance actual</td></tr>';
 }
 
 export function completePm(i){
  state.db.pm[i][3]=iso(new Date()); const d=new Date(); d.setDate(d.getDate()+({'Semanal':7,'Quincenal':15,'Mensual':30,'Trimestral':90,'Diaria':1}[state.db.pm[i][2]]||30));state.db.pm[i][4]=iso(d);
- state.db.history.unshift([iso(new Date()),'Preventivo',state.db.pm[i][0],`Ejecutado: ${state.db.pm[i][1]}`,'Usuario','Cerrado']);if(!save()) return;services.render();toast('Preventivo ejecutado y reprogramado');
+ const [machine,actividad]=state.db.pm[i];
+ state.db.history.unshift([iso(new Date()),'Preventivo',machine,`Ejecutado: ${actividad}`,'Usuario','Cerrado']);
+ // Una actividad suelta no es el preventivo del mes: queda en «Últimas ejecuciones» y no cuenta en el tablero.
+ state.db.pmChecks.unshift(compactar(nuevoRegistro({id:azar(),maquinaId:idDeMaquina(machine,state.LIVE_MACHINE_DB),fecha:iso(new Date()),alcance:'actividad',actividad,observaciones:'Actividad del plan: '+actividad}),state.LIVE_MACHINE_DB));
+ if(!save()) return;services.render();toast('Preventivo ejecutado y reprogramado');
 }
 
 export function renderWO(){

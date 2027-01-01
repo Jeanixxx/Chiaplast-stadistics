@@ -8,9 +8,11 @@ import { state } from '../core/state.js';
 
 import { esc, escAttr } from '../core/format.js';
 
-import { MACHINE_DB, PM_ITEMS, marcaDe, marcasDelMes } from '../domain/catalogo.js';
+import { MACHINE_DB, PM_ITEMS } from '../domain/catalogo.js';
 
 import { iso } from '../domain/machines.js';
+
+import { estadoDelMes, preventivos } from '../domain/preventivos.js';
 
 import { eventDate, periodRange } from '../domain/production.js';
 
@@ -33,12 +35,13 @@ function datosPorMaquina() {
   return datos;
 }
 
-/** El estado más grave gana: falla, luego por atender, luego preventivo hecho. Sin dato no hay color. */
-function estadoDe(dato, marca) {
+/** El estado más grave gana: falla, luego por atender (también un preventivo no liberado), luego preventivo hecho. Sin dato no hay color. preventivo: cómo va en el mes, o undefined. */
+function estadoDe(dato, preventivo) {
   const { fallas = 0, otros = 0, ots = 0 } = dato || {};
   if (fallas || ots) return { clase: 'falla', texto: [ots && cuantos(ots, 'OT abierta', 'OT abiertas'), fallas && cuantos(fallas, 'falla', 'fallas')].filter(Boolean).join(', ') };
-  if (otros) return { clase: 'aten', texto: cuantos(otros, 'evento', 'eventos') };
-  if (marca) return { clase: 'bien', texto: 'Preventivo' + (marca.d ? ' ' + String(marca.d).slice(8, 10) + '/' + String(marca.d).slice(5, 7) : '') };
+  const sinLiberar = preventivo && !preventivo.hecho, dia = preventivo ? preventivo.registro.fecha.slice(8, 10) + '/' + preventivo.registro.fecha.slice(5, 7) : '';
+  if (otros || sinLiberar) return { clase: 'aten', texto: [otros && cuantos(otros, 'evento', 'eventos'), sinLiberar && 'preventivo no liberado ' + dia].filter(Boolean).join(', ') };
+  if (preventivo) return { clase: 'bien', texto: 'Preventivo ' + dia };
   return { clase: '', texto: 'sin datos' };
 }
 
@@ -70,19 +73,19 @@ function tocar(id, duda) {
 function pintar() {
   const periodo = services.getDashPeriod(), { start, end } = periodRange(periodo, state.dashRefDate), mes = iso(state.dashRefDate).slice(0, 7);
   const nombreMes = new Date(+mes.slice(0, 4), +mes.slice(5) - 1, 1).toLocaleDateString('es-MX', { month: 'long' });
-  const datos = datosPorMaquina(), marcas = marcasDelMes(state.db.pmChecks, mes), estados = new Map();
+  const datos = datosPorMaquina(), hechos = estadoDelMes(preventivos(state.db.pmChecks), mes), estados = new Map();
   const estado = id => {
     if (!estados.has(id)) {
-      const fila = filaDelPlano(id), casilla = fila && PM_ITEMS.find(i => i.id === fila.id);
-      estados.set(id, fila ? { ...estadoDe(datos.get(fila.code), casilla && marcaDe(marcas, casilla)), code: fila.code } : { clase: '', texto: 'no está en la Base de máquinas' });
+      const fila = filaDelPlano(id), cuenta = fila && PM_ITEMS.some(i => i.id === fila.id);
+      estados.set(id, fila ? { ...estadoDe(datos.get(fila.code), cuenta ? hechos.get(fila.id) : undefined), code: fila.code } : { clase: '', texto: 'no está en la Base de máquinas' });
     }
     return estados.get(id);
   };
   el('planoPeriodo').textContent = { day: 'Día ', week: 'Semana del ', month: 'Mes del ' }[periodo] + iso(start) + (periodo === 'day' ? '' : ' al ' + iso(end)) + '. Se cambia en Periodo y Fecha ref. de la pantalla.';
   el('planoReglas').innerHTML = [
     ['falla', 'Falla', 'falla o correctivo en el periodo, u orden de trabajo (OT) abierta de cualquier fecha.'],
-    ['aten', 'Por atender', 'otro evento o paro en el periodo, sin falla ni OT abierta.'],
-    ['bien', 'Preventivo hecho', `preventivo de ${nombreMes} marcado, sin eventos en el periodo ni OT abierta. Es lo que cuenta el número de cada área.`],
+    ['aten', 'Por atender', `otro evento o paro en el periodo, o preventivo de ${nombreMes} no liberado, sin falla ni OT abierta.`],
+    ['bien', 'Preventivo hecho', `preventivo de ${nombreMes} hecho, sin eventos en el periodo ni OT abierta. Es lo que cuenta el número de cada área.`],
     ['', 'Sin color', 'no hay datos. No quiere decir que esté bien.'],
   ].map(([clase, nombre, regla]) => `<li class="${clase}"><i></i><span><b>${nombre}:</b> ${esc(regla)}</span></li>`).join('');
 

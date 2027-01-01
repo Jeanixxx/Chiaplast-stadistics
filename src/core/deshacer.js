@@ -2,6 +2,7 @@
  * Deshacer registro por registro. Cada guardado de la persona anota qué registros agregó, cambió o quitó; deshacer repone solo
  * esos, y solo si siguen como ella los dejó. Lo que llega de otros equipos no se anota ni se toca. No usa la pantalla (tests/etapa3-unit.mjs).
  */
+import { alDeshacer, sinHoras } from '../domain/preventivos.js';
 import { AJUSTES, canon, conMarcas, horaDe, idDe, leer, poner, sinMarcas } from '../data/registros.js';
 
 const TOPE = 15;
@@ -61,7 +62,7 @@ export function olvidarUltimo(db) { pila.pop(); tomarBase(db); }
 export function deshacerUltimo(db) {
   const { cambios } = pila[pila.length - 1];
   let hechos = 0, ajenos = 0;
-  const igual = (actual, esperado) => (actual === undefined || actual === null ? null : canon(actual)) === (esperado === null ? null : canon(JSON.parse(esperado)));
+  const igual = (actual, esperado) => (actual === undefined || actual === null ? null : canon(sinHoras(actual))) === (esperado === null ? null : canon(sinHoras(JSON.parse(esperado))));
   // Primero lo que sobra, al final lo que falta: cada cosa vuelve a su lugar.
   const orden = c => (c.antes === null ? 0 : c.despues === null ? 2 : 1);
   [...cambios].sort((a, b) => orden(a) - orden(b) || a.lugar - b.lugar).forEach(c => {
@@ -75,7 +76,7 @@ export function deshacerUltimo(db) {
     if (!igual(i < 0 ? null : sinMarcas(filas[i]), c.despues)) { ajenos++; return; }
     if (c.antes === null) filas.splice(i, 1);
     else if (i < 0) filas.splice(Math.min(c.lugar, filas.length), 0, conMarcas(JSON.parse(c.antes), c.id, ''));
-    else filas[i] = conMarcas(JSON.parse(c.antes), c.id, horaDe(filas[i]));
+    else filas[i] = conMarcas(alDeshacer(JSON.parse(c.antes), sinMarcas(filas[i])), c.id, horaDe(filas[i]));
     poner(db, c.ruta, filas);
     hechos++;
   });

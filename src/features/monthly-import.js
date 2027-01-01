@@ -9,6 +9,8 @@ import { camposClasificacion } from '../domain/failure-classifier.js';
 
 import { iso } from '../domain/machines.js';
 
+import { esRegistro } from '../domain/preventivos.js';
+
 import { ensurePerson } from './team.js';
 
 import { SIN_ALTA, avisoSinAlta, avisosImportadas, durationToHours, durationToMinutes, estadoFila, maquinaDelCatalogo, parseDuration, sinAlta, verDuracion } from './weekly-import.js';
@@ -265,7 +267,7 @@ export function syncMaintenanceStorageFromDb(){
   put('mtto_reminders',Array.isArray(state.db.reminders)?state.db.reminders:[]);
   put('mtto_hist',Array.isArray(state.db.dailyChecks)?state.db.dailyChecks:[]);
   const pm=Array.isArray(state.db.pmChecks)?state.db.pmChecks:[];
-  put('mtto_preventive_calendar',pm.filter(item=>item&&item._syncKind!=='pmBoard'));
+  put('mtto_preventive_calendar',pm.filter(item=>item&&item._syncKind!=='pmBoard'&&!esRegistro(item))); // los registros solo viven en la base: copiarlos ocuparía el doble
   pm.filter(item=>item&&item._syncKind==='pmBoard'&&/^\d{4}-\d{2}$/.test(item.month||'')).forEach(item=>put('mtto_pm_board_'+item.month,item.board||{}));
 }
 

@@ -5,9 +5,17 @@ import { state } from '../core/state.js';
 
 import { argJs, avisarNoGuardo, descargarArchivo, esc, save, toast } from '../core/ui.js';
 
-import { filaDe, nombreArea } from '../domain/machines.js';
+import { nombreArea } from '../domain/machines.js';
 
-import { PM_ITEMS, PM_LAYOUT, marcaDe, marcasDelMes, quitarMarca, tablerosDe, verEtiqueta, zonaDe } from '../domain/catalogo.js';
+import { PM_ITEMS, PM_LAYOUT, tablerosDe, verEtiqueta, zonaDe } from '../domain/catalogo.js';
+
+import { CAM_CHECK, DIM_CHECK, EXT_CHECK, LISTA_POR_CONFIRMAR, MQ, SOPL, ZONAS } from '../domain/listas-preventivo.js';
+
+import { aMano, compactar, esMarca, estadoDelMes, idDeMaquina, nuevoRegistro, poner, porFecha, preventivos, quitar } from '../domain/preventivos.js';
+
+import { soloNumero } from '../domain/saneo.js';
+
+import { abrirPreventivo, fechaCorta, insigniaEstado, nombreDeRegistro, verMinutos, verPreventivo } from '../views/preventivo-detalle.js';
 
 
 import { VIEW_CONFIG } from '../core/services.js';
@@ -61,8 +69,8 @@ function installUI(){
  '<section id="mtReminders" class="view"><div class="card"><div class="section-title">Recordatorios</div><p class="muted">Los recordatorios se comparten. Los avisos emergentes dependen de los permisos del navegador.</p><div class="formgrid"><div class="field"><label>Recordatorio</label><input id="mtReminderTitle" maxlength="140"></div><div class="field"><label>Máquina</label><select id="mtReminderMachine"><option value="">General</option>'+machineOptions()+'</select></div><div class="field"><label>Fecha</label><input id="mtReminderDate" type="date" value="'+today()+'"></div><div class="field"><label>Hora</label><input id="mtReminderTime" type="time"></div><div class="field"><label>Responsable</label><input id="mtReminderOwner" maxlength="80"></div></div><div class="field"><label>Detalle</label><textarea id="mtReminderDetails" rows="2"></textarea></div><button class="btn primary mt" onclick="mtAddReminder()">Guardar recordatorio</button></div><div class="card mt"><div class="section-title">Avisos programados</div><div style="overflow:auto"><table><thead><tr><th>Fecha</th><th>Recordatorio</th><th>Máquina</th><th>Responsable</th><th>Estado</th><th></th></tr></thead><tbody id="mtReminderRows"></tbody></table></div></div></section>'+
  '<section id="mtNotes" class="view"><div class="card"><div class="section-title">Bitácora: notas y evidencias</div><p class="muted">El texto se comparte por la nube; las fotos se guardan en el dispositivo que las adjunta.</p><div class="formgrid"><div class="field"><label>Área</label><select id="mtNoteArea">'+areaOptions()+'</select></div><div class="field"><label>Máquina</label><select id="mtNoteMachine"><option value="">General</option>'+machineOptions()+'</select></div><div class="field"><label>Título</label><input id="mtNoteTitle" maxlength="140"></div></div><div class="field"><label>Nota técnica</label><textarea id="mtNoteBody" rows="4" maxlength="3000" placeholder="Síntoma, diagnóstico, acción y recomendación"></textarea></div><div class="field"><label>Fotografías (máximo 4)</label><input id="mtNotePhotos" type="file" accept="image/*" multiple></div><button class="btn primary mt" onclick="mtAddNote()">Guardar nota</button></div><div id="mtNoteRows" class="grid layout2 mt"></div></section>'+
  '<section id="mtDaily" class="view"><div class="card"><div class="section-title">Chequeo diario</div><div class="formgrid"><div class="field"><label>Fecha</label><input id="mtDailyDate" type="date" value="'+today()+'"></div><div class="field"><label>Máquina</label><select id="mtDailyMachine">'+machineOptions()+'</select></div><div class="field"><label>Técnico</label><input id="mtDailyTech" maxlength="80"></div><div class="field"><label>Resultado</label><select id="mtDailyStatus"><option>OK</option><option>Observación</option><option>Falla</option></select></div></div><div class="formgrid mt"><label class="item"><input type="checkbox" id="mtD1"> Limpieza general</label><label class="item"><input type="checkbox" id="mtD2"> Guardas y protecciones</label><label class="item"><input type="checkbox" id="mtD3"> Sin fugas de aceite/aire</label><label class="item"><input type="checkbox" id="mtD4"> Sin ruidos/vibración anormal</label><label class="item"><input type="checkbox" id="mtD5"> Instalación eléctrica</label><label class="item"><input type="checkbox" id="mtD6"> Paro de emergencia</label></div><div class="field mt"><label>Observaciones</label><textarea id="mtDailyNotes" rows="3" maxlength="1500"></textarea></div><button class="btn primary mt" onclick="mtSaveDaily()">Guardar chequeo</button></div><div class="card mt"><div class="section-title">Historial de chequeos diarios</div><div style="overflow:auto"><table><thead><tr><th>Fecha</th><th>Máquina</th><th>Técnico</th><th>Resultado</th><th>Observaciones</th></tr></thead><tbody id="mtDailyRows"></tbody></table></div></div></section>'+
- '<section id="mtPreventive" class="view"><div class="card"><div class="section-title">Preventivo</div><div class="formgrid"><div class="field"><label>Fecha</label><input id="mtPmDate" type="date" value="'+today()+'"></div><div class="field"><label>Máquina</label><select id="mtPmMachine" onchange="mtUpdatePmChecklist()">'+machineOptions()+'</select></div><div class="field"><label>Técnico</label><input id="mtPmTech" maxlength="80"></div></div><div id="mtPmChecklist" class="grid layout2 mt"></div><div class="field mt"><label>Observaciones / pendientes</label><textarea id="mtPmNotes" rows="3" maxlength="1500"></textarea></div><button class="btn primary mt" onclick="mtSavePreventive()">Guardar preventivo</button></div><div class="card mt"><div class="section-title">Últimas ejecuciones</div><div style="overflow:auto"><table><thead><tr><th>Fecha</th><th>Área</th><th>Máquina</th><th>Técnico</th><th>Avance</th><th>Observaciones</th></tr></thead><tbody id="mtPmRows"></tbody></table></div></div></section>'+
- '<section id="mtCalendar" class="view"><div class="card"><div class="section-title">Tablero mensual de preventivos</div><p class="muted">Toca una máquina para marcar que ya tiene su preventivo del mes; también se marca al guardar un chequeo preventivo.</p><div class="pm-toolbar"><div class="pm-month"><button class="btn" onclick="mtShiftMonth(-1)">‹</button><strong id="mtPmMonth"></strong><button class="btn" onclick="mtShiftMonth(1)">›</button></div><label class="pm-date">Fecha del check <input id="mtPmDateIn" type="date" onchange="mtPmSetDate(this.value)"></label><div class="pm-actions"><button class="btn" onclick="mtPmCsv()">Exportar CSV</button><button class="btn" onclick="mtPmReset()">Reiniciar mes</button></div></div><div class="pm-summary"><b id="mtPmSummaryText"></b><div class="pm-track"><div class="pm-fill" id="mtPmFill" style="width:0"></div></div><small id="mtPmSaved"></small></div><div id="mtPmPlant" class="pm-plant"></div><section class="pm-stats" id="mtPmStats"></section></div></section>';
+ '<section id="mtPreventive" class="view"><div class="card"><div class="section-title">Preventivo</div><div class="formgrid"><div class="field"><label>Fecha</label><input id="mtPmDate" type="date" value="'+today()+'"></div><div class="field"><label>Máquina</label><select id="mtPmMachine" onchange="mtUpdatePmChecklist()">'+machineOptions()+'</select></div><div class="field"><label>Técnico</label><input id="mtPmTech" maxlength="80"></div></div><div id="mtPmChecklist" class="grid layout2 mt"></div><div class="field mt"><label>Observaciones / pendientes</label><textarea id="mtPmNotes" rows="3" maxlength="1500"></textarea></div><button class="btn primary mt" onclick="mtSavePreventive()">Guardar preventivo</button></div><div class="card mt"><div class="flex pv-cabeza"><div class="section-title">Últimas ejecuciones</div><button class="btn" type="button" onclick="document.getElementById(\'mtPmArchivo\').click()">Traer preventivos de Informes</button><input id="mtPmArchivo" type="file" accept=".json" style="display:none" onchange="traerPreventivos(event)"></div><p class="muted">Toca un renglón para ver el detalle. En Informes, el archivo sale con «Enviar archivo a Statistics».</p><div style="overflow:auto"><table><thead><tr><th>Fecha</th><th>Folio</th><th>Área</th><th>Máquina</th><th>Técnico</th><th>Minutos</th><th>Estado</th><th>Avance</th><th>Observaciones</th></tr></thead><tbody id="mtPmRows"></tbody></table></div><p class="muted" id="mtPmCuantas"></p></div></section>'+
+ '<section id="mtCalendar" class="view"><div class="card"><div class="section-title">Tablero mensual de preventivos</div><p class="muted">Se llena solo con los preventivos guardados aquí o traídos de Informes. Toca una máquina para ver el suyo o, si falta, para anotar que ya se hizo sin formato. «No lib.» es no liberada: sigue pendiente.</p><div class="pm-toolbar"><div class="pm-month"><button class="btn" onclick="mtShiftMonth(-1)">‹</button><strong id="mtPmMonth"></strong><button class="btn" onclick="mtShiftMonth(1)">›</button></div><label class="pm-date">Fecha de lo que anotes <input id="mtPmDateIn" type="date" onchange="mtPmSetDate(this.value)"></label><div class="pm-actions"><button class="btn" onclick="mtPmCsv()">Exportar CSV</button><button class="btn" onclick="mtPmReset()">Reiniciar mes</button></div></div><div class="pm-summary"><b id="mtPmSummaryText"></b><div class="pm-track"><div class="pm-fill" id="mtPmFill" style="width:0"></div></div><small id="mtPmSaved"></small></div><div id="mtPmPlant" class="pm-plant"></div><section class="pm-stats" id="mtPmStats"></section></div></section>';
  main.appendChild(w);
  }
  Object.assign(VIEW_CONFIG,{mtKanban:{title:'Kanban',render:renderKanban},mtReminders:{title:'Recordatorios',render:renderReminders},mtNotes:{title:'Bitácora',render:renderNotes},mtDaily:{title:'Chequeo diario',render:renderDaily},mtPreventive:{title:'Preventivo',render:renderPreventive},mtCalendar:{title:'Tablero mensual',render:renderCalendar}});
@@ -100,78 +108,9 @@ export function mtSaveDaily(){var code=$('mtDailyMachine').value,m=machines().fi
 
 function renderDaily(){var h=$('mtDailyRows');if(!h)return;h.innerHTML=state.db.dailyChecks.slice(0,100).map(function(r){return '<tr><td>'+escT(r.date)+'</td><td>'+escT(verEtiqueta(r.machineLabel)||r.machine)+'</td><td>'+escT(r.technician||'—')+'</td><td>'+escT(r.status)+'</td><td>'+escT(r.notes||'—')+'</td></tr>';}).join('')||'<tr><td colspan="5">Sin registros.</td></tr>';}
 
-const ZONAS=['Zona 1','Zona 2','Zona 3','Zona 4 (Porta malla)','Zona 5 (Porta malla)','Zona 6 (Porta malla)','Codo Portamalla','Cabezal','Motor Principal'];
-
-const SOPL=['Soplador 1','Soplador 2','Soplador 3','Soplador 4','Luminaria'];
-
-const EXT_CHECK=[
-  ['ZONA MECÁNICA',['ESTADO DE LOS RODILLOS','ESTADO DE LOS BALEROS DE LOS RODILLOS','ESTADO DE LAS CHUMACERAS','ESTADO DE LAS BANDAS','ESTADO DE LOS MOTORES','ESTADO DE LOS BALEROS DE LOS MOTORES','ESTADO DE LOS REDUCTORES','ESTADO DEL ACEITE DE LOS REDUCTORES DE LOS MOTORES','ESTADO DEL CABEZAL','ESTADO DEL DADO DEL CABEZAL','ESTADO DE LOS PLATOS DE AIRE','ESTADO DE LOS CONDUCTOS DE LOS PLATOS DE AIRE','ESTRUCTURA Y TORNILLERÍA','ESTADO DE HUSILLO Y CAÑON','ESTADO DEL PORTAMALLA','ESTADO DE LAS POLEAS','ESTADO DE LAS CUCHILLAS (RF)']],
-  ['ZONA NEUMÁTICA E HIDRÁULICA',['ESTADO DE LOS PISTONES','ESTADO DE LAS VÁLVULAS','ESTADO DE LAS MANGUERAS','ESTADO DEL ACEITE','ESTADO DE LA UNIDAD DE MANTENIMIENTO','ESTADO DE LOS SELLOS Y CONEXIONES']],
-  ['ZONA ELÉCTRICA',['ESTADO DE LOS CABLES Y TERMINALES','ESTADO DE LOS CONTACTORES','ESTADO DE LAS PASTILLAS TÉRMICAS','ESTADO DE LOS GUARDAMOTORES','ESTADO DE LOS ESTADOS SÓLIDOS','ESTADO DE LOS PIROMETROS','ESTADO DEL INVERSOR','ESTADO DE LAS PISTAS DE BRONCE','ESTADO DE LA CAJA DE ALIMENTACIÓN DEL CABEZAL','ESTADO DE LOS SOPLADORES','ESTADO DEL PLC','ESTADO DE LAS RESISTENCIAS']]
-];
-
-const MQ=[
- ['Sistema neumático',['Nivel y calidad del aceite del sistema','Fugas y ajuste del sistema completo de aire','Pruebas de respuesta de electroválvulas']],
- ['Motor y transmisión',['Cables expuestos','Rodamientos y guardas funcionando bien']],
- ['Cadenas y bandas',['Levas y opresores bien sujetos','Alineación de cadenas y piñones']],
- ['Rodillos y guías',['Rótulas bien puestas','Pandeos, desgaste o golpes en los ejes']],
- ['Sistema eléctrico',['Sopleteo de tablero y módulos eléctricos','Revisión de resistencias y termopares']],
- ['Sistema electrónico',['Limpieza de la óptica','Reajuste de conectores de los módulos']],
- ['Lubricación general',['Rodamientos lineales y chumaceras','Cadenas y engranajes']],
- ['Tornillería y estructura',['Tornillos completos','Vibración o estructura mal ajustada']],
- ['Limpieza general',['Charcos de aceite, sopleteo y barrido de la zona de la máquina']],
- ['Pruebas de funcionamiento',[]]
-];
-
-const CAM_CHECK=[
-  ['ZONA MECÁNICA',['ESTADO DE RODILLOS','ESTADO DE CABEZAL SUPERIOR E INFERIOR','ESTADO DE ROTULAS','ESTADO DE ESTRUCTURA Y TORNILLERÍA','ESTADO DE LA BANDA','ESTADO DE BALEROS','ESTADO DEL MOTOR','ESTADO DE LA MEDIA LUNA','ESTADO DEL CHUC','ESTADO DE LAS CUCHILLAS','ESTADO DEL PISADOR']],
-  ['ZONA NEUMÁTICA E HIDRÁULICA',['ESTADO DE LOS PISTONES','ESTADO DE LAS VÁLVULAS','ESTADO DE LAS MANGUERAS','ESTADO DEL ACEITE','ESTADO DE LAS ELECTROVÁLVULAS','ESTADO DEL CHILLER']],
-  ['ZONA ELÉCTRICA',['ESTADO DE LOS CABLES Y TERMINALES','ESTADO DE LOS CONTACTORES','ESTADO DE LAS PASTILLAS TÉRMICAS','ESTADO DE LOS GUARDAMOTORES','ESTADO DE LOS ESTADOS SÓLIDOS','ESTADO DE LOS PIROMETROS','ESTADO DEL INVERSOR','ESTADO DEL PLC','ESTADO DE LAS RESISTENCIAS','ESTADO DEL DISPLAY','ESTADO DE SENSORES','ESTADO FOTOCELDAS']]
-];
-
-const DIM_CHECK=[
-  ['ZONA MECÁNICA',[
-    'ESTADO DE RODILLOS',
-    'ESTADO DE CABEZAL SUPERIOR E INFERIOR',
-    'ESTADO DE ROTULAS',
-    'ESTADO DE ESTRUCTURA Y TORNILLERÍA',
-    'ESTADO DE LA BANDA',
-    'ESTADO DE BALEROS',
-    'ESTADO DEL MOTOR',
-    'ESTADO DE LA MEDIA LUNA',
-    'ESTADO DEL CHUC',
-    'ESTADO DE LAS CUCHILLAS',
-    'ESTADO DEL PISADOR'
-  ]],
-  ['ZONA NEUMÁTICA E HIDRÁULICA',[
-    'ESTADO DE LOS PISTONES',
-    'ESTADO DE LAS VÁLVULAS',
-    'ESTADO DE LAS MANGUERAS',
-    'ESTADO DEL ACEITE',
-    'ESTADO DE LAS ELECTROVÁLVULAS',
-    'ESTADO DEL CHILLER'
-  ]],
-  ['ZONA ELÉCTRICA',[
-    'ESTADO DE LOS CABLES Y TERMINALES',
-    'ESTADO DE LOS CONTACTORES',
-    'ESTADO DE LAS PASTILLAS TÉRMICAS',
-    'ESTADO DE LOS GUARDAMOTORES',
-    'ESTADO DE LOS ESTADOS SÓLIDOS',
-    'ESTADO DE LOS PIROMETROS',
-    'ESTADO DEL INVERSOR',
-    'ESTADO DEL PLC',
-    'ESTADO DE LAS RESISTENCIAS',
-    'ESTADO DEL DISPLAY',
-    'ESTADO DE SENSORES',
-    'ESTADO FOTOCELDAS'
-  ]]
-];
-
 const GREASE_N=47;
 
 var pad=function(n){return String(n).padStart(2,'0');};
-
-var fd=function(d){d=String(d||'');return d.length>=10?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):d;};
 
 var pmMonth=today().slice(0,7),pmDate=today(),pmElegida='';
 
@@ -179,28 +118,19 @@ var monthName=function(m,short){var p=m.split('-').map(Number);return new Date(p
 
 var daysIn=function(m){var p=m.split('-').map(Number);return new Date(p[0],p[1],0).getDate();};
 
-/** Tablero de un mes. Dos equipos que empezaron el mes sin verse dejan dos: las marcas de los dos cuentan (pmDone). */
-function pmBoards(month){return tablerosDe(state.db.pmChecks,month);}
-
-function pmRec(month,create){var r=state.db.pmChecks.find(function(x){return x&&x._syncKind==='pmBoard'&&x.month===month;});if(!r&&create){r={id:'board:'+month,_syncKind:'pmBoard',month:month,board:{v:1,month:month,savedAt:0,done:{}}};state.db.pmChecks.push(r);}if(r&&(!r.board||!r.board.done))r.board={v:1,month:month,savedAt:0,done:{}};return r;}
-
-function pmDone(month){return marcasDelMes(state.db.pmChecks,month);}
-
-function pmTouch(r){r.board.savedAt=Date.now();r.updatedAt=new Date().toISOString();}
-
-function pmCommit(r){pmTouch(r);persist();}
+var listaMaquinas=function(){return state.LIVE_MACHINE_DB;};
 
 /** Zona de un área; lo que no es CAM, DIM ni BSL usa la lista de puntos de extrusión, como siempre. */
 function pmZoneOf(area){return zonaDe(area)||(/2/.test(area)?'EXT2':'EXT1');}
-
-/** Solo marca: quien llama guarda una sola vez. La casilla sale de la máquina misma; una agregada a mano no tiene casilla. */
-function pmMarkMachine(code,date){var m=filaDe(code),it=m&&PM_ITEMS.find(function(i){return i.id===m.id;});if(!it)return;var month=date.slice(0,7);if(marcaDe(pmDone(month),it))return;var r=pmRec(month,true);r.board.done[it.id]={d:date,t:Date.now()};pmTouch(r);}
 
 function pmPoints(area){var z=pmZoneOf(area);return z==='CAM'?CAM_CHECK:z==='DIM'?DIM_CHECK:z==='BSL'?MQ.filter(function(g){return g[1].length;}):EXT_CHECK;}
 
 var seg=function(name,opts){return '<span class="pm-seg">'+opts.map(function(o){return '<label><input type="radio" name="'+name+'" value="'+o+'">'+o+'</label>';}).join('')+'</span>';};
 
-export function mtUpdatePmChecklist(){var h=$('mtPmChecklist');if(!h)return;var code=$('mtPmMachine').value,m=machines().find(function(x){return x.code===code;}),area=m?m.area:'',z=pmZoneOf(area),s='';
+/** Equipos de los que la planta no ha dicho qué puntos llevan: se puede guardar con puntos sin revisar. */
+var porConfirmar=function(m){return !!m&&LISTA_POR_CONFIRMAR.has(m.tipo);};
+
+export function mtUpdatePmChecklist(){var h=$('mtPmChecklist');if(!h)return;var code=$('mtPmMachine').value,m=machines().find(function(x){return x.code===code;}),area=m?m.area:'',z=pmZoneOf(area),s=porConfirmar(m)?'<div class="notice">Lista de este equipo por confirmar. Puedes dejar sin marcar los puntos que no lleve.</div>':'';
  if(z.indexOf('EXT')===0){s+='<div class="card"><div class="section-title">Temperatura y consumo</div>'+ZONAS.map(function(n,i){return '<div class="pm-zr"><b>'+escT(n)+'</b><span><input id="mtPmT'+i+'" inputmode="decimal" placeholder="°C"><input id="mtPmA'+i+'" inputmode="decimal" placeholder="A"></span></div>';}).join('')+'</div><div class="card"><div class="section-title">Prueba operativa</div>'+SOPL.map(function(n,i){return '<div class="pm-zr"><b>'+escT(n)+'</b>'+seg('mtPmS'+i,['OK','NO'])+'</div>';}).join('')+'</div>';}
  var k=0;pmPoints(area).forEach(function(g,n){s+='<div class="card"><div class="section-title">'+escT(g[0])+'</div><button class="btn" onclick="mtPmAllOk('+n+')">Marcar zona en OK</button>'+g[1].map(function(t){var id='mtPmP'+n+'_'+(k++);return '<div class="pm-zr"><b>'+escT(t)+'</b>'+seg(id,['OK','Falla','N/A'])+'</div>';}).join('')+'</div>';});
  if(z==='DIM'&&/^(BM|BD)-/i.test(code)){s+='<div class="card"><div class="section-title">Uso de la grasera</div><div class="pm-grease">';for(var p=1;p<=GREASE_N;p++)s+='<label><input type="checkbox" class="mtPmG" value="'+p+'"><span>'+p+'</span></label>';s+='</div></div>';}
@@ -209,44 +139,67 @@ export function mtUpdatePmChecklist(){var h=$('mtPmChecklist');if(!h)return;var 
 export function mtPmAllOk(n){document.querySelectorAll('#mtPmChecklist input[type=radio][value=OK]').forEach(function(i){if(n==null||i.name.indexOf('mtPmP'+n+'_')===0)i.checked=true;});}
 
 export function mtSavePreventive(){var code=$('mtPmMachine').value,m=machines().find(function(x){return x.code===code;}),area=m?m.area:'',date=$('mtPmDate').value||today(),checks=[],miss=null,k=0;
- pmPoints(area).forEach(function(g,n){g[1].forEach(function(t){var c=document.querySelector('input[name="mtPmP'+n+'_'+(k++)+'"]:checked');if(!c&&!miss)miss=t;checks.push({zone:g[0],item:t,v:c?c.value:''});});});
- if(miss){toastT('Falta marcar: '+miss);return;}
- var measures=[],tests=[];ZONAS.forEach(function(n,i){if($('mtPmT'+i))measures.push({point:n,temp:$('mtPmT'+i).value.trim(),amp:$('mtPmA'+i).value.trim()});});SOPL.forEach(function(n,i){var c=document.querySelector('input[name="mtPmS'+i+'"]:checked');if(c)tests.push({item:n,v:c.value});});
- var grease=Array.from(document.querySelectorAll('.mtPmG:checked')).map(function(i){return Number(i.value);});
- var ok=checks.filter(function(x){return x.v==='OK';}).length,fails=checks.filter(function(x){return x.v==='Falla';}).length;
- state.db.pmChecks.unshift({id:uid(),date:date,machine:code,area:area,machineLabel:m?nombreArea(m.area)+' · '+m.code:code,technician:$('mtPmTech').value.trim(),checks:checks,measures:measures,tests:tests,grease:grease,completed:ok,fails:fails,total:checks.length,notes:$('mtPmNotes').value.trim(),createdAt:new Date().toISOString()});
- pmMarkMachine(code,date);if(!persist())return;renderPreventive();renderCalendar();mtUpdatePmChecklist();$('mtPmNotes').value='';services.revisarDia();toastT('Preventivo registrado'+(fails?' · '+fails+' falla(s)':'')+'.');}
+ pmPoints(area).forEach(function(g,n){g[1].forEach(function(t){var c=document.querySelector('input[name="mtPmP'+n+'_'+(k++)+'"]:checked');if(!c&&!miss)miss=t;checks.push({zona:g[0],punto:t,resultado:c?c.value:''});});});
+ if(miss&&!porConfirmar(m)){toastT('Falta marcar: '+miss);return;}
+ var medida=function(id){var v=$(id).value.trim();return v===''?null:soloNumero(v);},mediciones=[],pruebas=[];
+ ZONAS.forEach(function(n,i){if($('mtPmT'+i))mediciones.push({punto:n,temp:medida('mtPmT'+i),amp:medida('mtPmA'+i)});});SOPL.forEach(function(n,i){var c=document.querySelector('input[name="mtPmS'+i+'"]:checked');if(c)pruebas.push({punto:n,resultado:c.value});});
+ var grasera=document.querySelector('.mtPmG')?Array.from(document.querySelectorAll('.mtPmG:checked')).map(function(i){return Number(i.value);}):null,d=new Date();
+ var fails=checks.filter(function(x){return x.resultado==='Falla';}).length+pruebas.filter(function(x){return x.resultado==='NO';}).length;
+ state.db.pmChecks.unshift(compactar(nuevoRegistro({id:uid(),maquinaId:m?m.id:idDeMaquina(code),fecha:date,hora:pad(d.getHours())+':'+pad(d.getMinutes()),hizo:$('mtPmTech').value.trim(),puntos:checks,mediciones:mediciones,pruebas:pruebas,grasera:grasera,fallas:fails,observaciones:$('mtPmNotes').value.trim()}),listaMaquinas()));
+ if(!persist())return;renderPreventive();renderCalendar();mtUpdatePmChecklist();$('mtPmNotes').value='';services.revisarDia();toastT('Preventivo registrado'+(fails?' · '+fails+' falla(s)':'')+'.');}
 
-function renderPreventive(){var h=$('mtPmRows');if(!h)return;h.innerHTML=state.db.pmChecks.filter(function(r){return r&&!r._syncKind;}).slice(0,100).map(function(r){var f=(r.checks||[]).filter(function(x){return x.v==='Falla';}).map(function(x){return x.item;});return '<tr><td>'+escT(r.date)+'</td><td>'+escT(nombreArea(r.area))+'</td><td>'+escT(verEtiqueta(r.machineLabel)||r.machine)+'</td><td>'+escT(r.technician||'—')+'</td><td>'+(Number(r.completed)||0)+'/'+(Number(r.total)||0)+(f.length?' · ⚠'+f.length:'')+'</td><td>'+escT((f.length?'Fallas: '+f.join(', ')+'. ':'')+(r.notes||'')||'—')+'</td></tr>';}).join('')||'<tr><td colspan="6">Sin preventivos registrados.</td></tr>';}
+var EJECUCIONES=100;
+
+/** Las últimas ejecuciones guardadas, de la más reciente a la más vieja. Las marcas del tablero no salen aquí: no dicen más que la fecha. */
+function renderPreventive(){var h=$('mtPmRows');if(!h)return;
+ var filas=preventivos(state.db.pmChecks).filter(function(r){return r.origen!=='tablero';}).sort(porFecha).reverse();
+ h.innerHTML=filas.slice(0,EJECUCIONES).map(function(r){var f=r.fila,fallan=(f.checks||[]).filter(function(x){return x.v==='Falla';}).map(function(x){return x.item;});
+  return '<tr data-preventivo="'+escT(r.id)+'"><td><button type="button" class="btn">'+escT(fechaCorta(r.fecha))+'</button></td><td>'+escT(nombreDeRegistro(r))+'</td><td>'+escT(nombreArea(r.area))+'</td><td>'+escT(verEtiqueta(f.machineLabel)||r.maquina)+'</td><td>'+escT(r.hizo||'Sin dato')+'</td><td>'+escT(verMinutos(r.minutos))+'</td><td>'+insigniaEstado(r)+'</td><td>'+(Number(f.total)?(Number(f.completed)||0)+'/'+Number(f.total):'Sin dato')+(r.fallas?' · ⚠'+r.fallas:'')+'</td><td>'+escT((fallan.length?'Fallas: '+fallan.join(', ')+'. ':'')+(r.alcance?r.actividad:r.observaciones)||'—')+'</td></tr>';}).join('')||'<tr><td colspan="9">Sin preventivos registrados.</td></tr>';
+ $('mtPmCuantas').textContent=filas.length>EJECUCIONES?'Se ven las '+EJECUCIONES+' más recientes de '+filas.length+'.':'';}
 
 export function mtShiftMonth(delta){var p=pmMonth.split('-').map(Number),d=new Date(p[0],p[1]-1+delta,1);pmMonth=d.getFullYear()+'-'+pad(d.getMonth()+1);pmDate=pmMonth===today().slice(0,7)?today():pmMonth+'-01';pmElegida=today();renderCalendar();}
 
 export function mtPmSetDate(v){if(!v||v.slice(0,7)!==pmMonth){toastT('La fecha debe estar dentro de '+monthName(pmMonth)+'.');$('mtPmDateIn').value=pmDate;return;}pmDate=v;pmElegida=today();}
 
-export function mtPmToggle(id){var it=PM_ITEMS.find(function(i){return i.id===id;});if(!it)return;var r=pmRec(pmMonth,true);if(marcaDe(pmDone(pmMonth),it)){if(!confirm('¿Quitar el check de '+it.name+'?'))return;pmBoards(pmMonth).forEach(function(b){if(b.board&&marcaDe(b.board.done,it)){quitarMarca(b.board.done,it);pmTouch(b);}});}else r.board.done[id]={d:pmDate,t:Date.now()};pmCommit(r);renderCalendar();}
+/** Cómo va el mes, calculado de los registros y de las marcas de antes: maquinaId -> {hecho, registro, todos}. */
+var pmEstado=function(month){return estadoDelMes(preventivos(state.db.pmChecks),month);};
 
-export function mtPmReset(){var done=pmDone(pmMonth),n=PM_ITEMS.filter(function(i){return marcaDe(done,i);}).length;if(!n){toastT('Este mes no tiene checks.');return;}if(!confirm('Se quitarán los '+n+' checks de '+monthName(pmMonth)+'. ¿Continuar?'))return;PM_ITEMS.forEach(function(i){pmBoards(pmMonth).forEach(function(b){if(b.board&&b.board.done)quitarMarca(b.board.done,i);});});pmBoards(pmMonth).forEach(pmTouch);persist();renderCalendar();}
+/** «Ya se hizo, sin formato»: deja un registro con solo la máquina y la fecha elegida arriba. */
+function pmAnotar(it){if(!confirm(it.name+': ya se hizo, sin formato.\n\nFecha: '+fechaCorta(pmDate)+'. Solo se anota la máquina y la fecha; no quedan puntos, tiempo ni quién lo hizo.\n\n¿Anotarlo como hecho?'))return;
+ state.db.pmChecks=poner(state.db.pmChecks,aMano(it.id,pmDate),listaMaquinas());if(persist())toastT(it.name+' anotada el '+fechaCorta(pmDate));renderCalendar();}
 
-export function mtPmCsv(){var done=pmDone(pmMonth),q=function(v){return '"'+String(v).replace(/"/g,'""')+'"';},rows=[['Zona','Máquina','Preventivo','Fecha']];PM_ITEMS.forEach(function(i){var r=marcaDe(done,i);rows.push([pmTitulo(i.zona),i.name,r?'Hecho':'Pendiente',r?fd(r.d):'']);});descargarArchivo('PREVENTIVO_'+pmMonth.replace('-','')+'.csv',new Blob(['﻿'+rows.map(function(r){return r.map(q).join(',');}).join('\r\n')],{type:'text/csv;charset=utf-8'}),'CSV exportado');}
+export function mtPmToggle(id){var it=PM_ITEMS.find(function(i){return i.id===id;});if(!it)return;var month=pmMonth,e=pmEstado(month).get(id);if(!e){pmAnotar(it);return;}
+ abrirPreventivo(it.name+' · '+monthName(month),function(lista){var x=estadoDelMes(lista,month).get(id);return x?x.todos:[];},function(){pmAnotar(it);});}
+
+export function mtPmReset(){var lista=preventivos(state.db.pmChecks).filter(function(r){return esMarca(r)&&String(r.fecha).slice(0,7)===pmMonth&&PM_ITEMS.some(function(i){return i.id===r.maquinaId;});}),estado=pmEstado(pmMonth);
+ var quedan=PM_ITEMS.filter(function(i){var e=estado.get(i.id);return e&&e.todos.some(function(r){return !esMarca(r);});}).length,nota=quedan?quedan+' máquina(s) con folio o captura se quedan: eso no se quita desde aquí.':'';
+ if(!lista.length){toastT('Este mes no tiene marcas que quitar.'+(nota?' '+nota:''));return;}
+ if(!confirm('Se '+(lista.length===1?'quitará 1 marca':'quitarán '+lista.length+' marcas')+' sin formato de '+monthName(pmMonth)+'.'+(nota?'\n\n'+nota:'')+'\n\n¿Continuar?'))return;
+ state.db.pmChecks=lista.reduce(function(checks,r){return quitar(checks,r,listaMaquinas());},state.db.pmChecks);persist();renderCalendar();}
+
+export function mtPmCsv(){var estado=pmEstado(pmMonth),q=function(v){return '"'+String(v).replace(/"/g,'""')+'"';},rows=[['Zona','Máquina','Preventivo','Fecha','Folio','Quién','Estado']];PM_ITEMS.forEach(function(i){var e=estado.get(i.id),r=e&&e.registro;rows.push([pmTitulo(i.zona),i.name,e&&e.hecho?'Hecho':'Pendiente',e&&e.hecho?fechaCorta(r.fecha):'',r?r.folio:'',r?r.hizo:'',r?(e.hecho?'Liberada':'No liberada'):'']);});descargarArchivo('PREVENTIVO_'+pmMonth.replace('-','')+'.csv',new Blob(['﻿'+rows.map(function(r){return r.map(q).join(',');}).join('\r\n')],{type:'text/csv;charset=utf-8'}),'CSV exportado');}
 
 var pmTitulo=function(zona){return PM_LAYOUT.find(function(z){return z.code===zona;}).title;};
 
 /* En la casilla no cabe la palabra completa; el nombre entero va en el título. */
 function corto(t){return t.replace('FLEJADORA','FLEJ.').replace('ELEVADOR','ELEV.').replace('FUELLADORA','FUELL.');}
-function pmCell(m,done){var id=m.id,rec=marcaDe(done,m);return '<button type="button" class="pm-cell'+(rec?' is-done':'')+(corto(m.short).length>=9&&corto(m.short).indexOf(' ')<0?' is-long':'')+'" data-id="'+escT(id)+'" title="'+escT(m.name)+'" aria-label="'+escT(m.name)+(rec?', hecho':', pendiente')+'">'+escT(corto(m.short))+'<small>'+(rec?escT(fd(rec.d).slice(0,5)):'')+'</small></button>';}
+function pmCell(m,estado){var id=m.id,e=estado.get(id),hecha=!!e&&e.hecho;return '<button type="button" class="pm-cell'+(hecha?' is-done':e?' is-nolib':'')+(corto(m.short).length>=9&&corto(m.short).indexOf(' ')<0?' is-long':'')+'" data-id="'+escT(id)+'" title="'+escT(m.name)+'" aria-label="'+escT(m.name)+(hecha?', hecho':e?', no liberada, pendiente':', pendiente')+'">'+escT(corto(m.short))+'<small>'+(hecha?escT(fechaCorta(e.registro.fecha).slice(0,5)):e?'No lib.':'')+'</small></button>';}
 
-function renderCalendar(){var h=$('mtPmPlant');if(!h)return;var month=pmMonth,days=daysIn(month),done=pmDone(month),total=PM_ITEMS.length,doneItems=PM_ITEMS.filter(function(i){return marcaDe(done,i);}),n=doneItems.length,pending=total-n,pct=total?Math.round(n*100/total):0,mlabel=monthName(month);
+function renderCalendar(){var h=$('mtPmPlant');if(!h)return;var month=pmMonth,days=daysIn(month),lista=preventivos(state.db.pmChecks),estado=estadoDelMes(lista,month),hecha=function(i){var e=estado.get(i.id);return !!e&&e.hecho;},total=PM_ITEMS.length,doneItems=PM_ITEMS.filter(hecha),n=doneItems.length,sinLiberar=PM_ITEMS.filter(function(i){return estado.has(i.id)&&!hecha(i);}).length,pending=total-n,pct=total?Math.round(n*100/total):0,mlabel=monthName(month);
+ var noLib=sinLiberar===1?'1 no liberada':sinLiberar+' no liberadas';
  $('mtPmMonth').textContent=mlabel.charAt(0).toUpperCase()+mlabel.slice(1);var di=$('mtPmDateIn');di.min=month+'-01';di.max=month+'-'+pad(days);di.value=pmDate;
- var zs=function(c){var l=PM_ITEMS.filter(function(i){return i.zona===c;});return {total:l.length,done:l.filter(function(i){return marcaDe(done,i);}).length};};
- h.innerHTML=PM_LAYOUT.map(function(z){var s=zs(z.code);return '<section class="pm-zone" data-z="'+z.code+'"><div class="pm-zone-head"><h3>'+escT(z.title)+'</h3><span>'+s.done+'/'+s.total+'</span></div><div class="pm-scroll"><div class="pm-grid" style="--cols:'+z.cols+'">'+z.items.map(function(it){return it.group?'<div class="pm-group" style="--span:'+it.span+'"><b>'+escT(it.group)+'</b><div class="pm-subs" style="--n:'+it.cols+'">'+it.subs.map(function(sb){return pmCell(sb,done);}).join('')+'</div></div>':pmCell(it,done);}).join('')+'</div></div></section>';}).join('');
- var rec=pmRec(month),sv=rec&&rec.board.savedAt;$('mtPmSummaryText').textContent=n+' de '+total+' · '+pct+'%';$('mtPmFill').style.width=pct+'%';$('mtPmSaved').textContent=sv?'Guardado '+new Date(sv).toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'Sin cambios guardados';
+ var zs=function(c){var l=PM_ITEMS.filter(function(i){return i.zona===c;});return {total:l.length,done:l.filter(hecha).length};};
+ h.innerHTML=PM_LAYOUT.map(function(z){var s=zs(z.code);return '<section class="pm-zone" data-z="'+z.code+'"><div class="pm-zone-head"><h3>'+escT(z.title)+'</h3><span>'+s.done+'/'+s.total+'</span></div><div class="pm-scroll"><div class="pm-grid" style="--cols:'+z.cols+'">'+z.items.map(function(it){return it.group?'<div class="pm-group" style="--span:'+it.span+'"><b>'+escT(it.group)+'</b><div class="pm-subs" style="--n:'+it.cols+'">'+it.subs.map(function(sb){return pmCell(sb,estado);}).join('')+'</div></div>':pmCell(it,estado);}).join('')+'</div></div></section>';}).join('');
+ // El último cambio del mes: un registro o, si solo hay marcas de antes, su tablero.
+ var sv=Math.max.apply(null,[0].concat(state.db.pmChecks.filter(function(r){return r&&String(r.date).slice(0,7)===month;}).map(function(r){return Date.parse(r.modificado||r.createdAt||'')||0;}),tablerosDe(state.db.pmChecks,month).map(function(r){return Number(r.board&&r.board.savedAt)||0;})));
+ $('mtPmSummaryText').textContent=n+' de '+total+' · '+pct+'%'+(sinLiberar?' · '+noLib:'');$('mtPmFill').style.width=pct+'%';$('mtPmSaved').textContent=sv?'Último cambio '+new Date(sv).toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'Sin preventivos este mes';
  var now=today().slice(0,7),el=month===now?new Date().getDate():month<now?days:0,rate=el?n/el:0,rateTxt=el?(rate<10?rate.toFixed(1):Math.round(rate))+'':'—',rateNote=month===now&&el?'Proyección al cierre: '+Math.min(total,Math.round(rate*days)):month<now?'Mes cerrado':'Mes por iniciar',perDay=Array(days).fill(0);
- doneItems.forEach(function(i){var d=Number(String(marcaDe(done,i).d||'').slice(8,10));if(d>=1&&d<=days)perDay[d-1]++;});var mx=Math.max.apply(null,[1].concat(perDay));
+ doneItems.forEach(function(i){var d=Number(String(estado.get(i.id).registro.fecha).slice(8,10));if(d>=1&&d<=days)perDay[d-1]++;});var mx=Math.max.apply(null,[1].concat(perDay));
  var row=function(l,d,t){var p=t?Math.round(d*100/t):0;return '<div class="pm-row"><b>'+escT(l)+'</b><div class="pm-track"><div class="pm-fill" style="width:'+p+'%"></div></div><em>'+d+'/'+t+' · '+p+'%</em></div>';};
- var pend=pending?PM_LAYOUT.map(function(z){var l=PM_ITEMS.filter(function(i){return i.zona===z.code&&!marcaDe(done,i);});return l.length?'<div class="pm-pending-zone"><b>'+escT(z.title)+' · '+l.length+'</b><div class="pm-chips">'+l.map(function(i){return '<span class="pm-chip">'+escT(i.name)+'</span>';}).join('')+'</div></div>':'';}).join(''):'<p class="muted">Todas las máquinas ya tienen su preventivo de este mes.</p>';
- var hist=Array.from(new Set(state.db.pmChecks.filter(function(r){return r&&r._syncKind==='pmBoard'&&r.board&&r.board.done;}).map(function(r){return r.month;}))).map(function(m){var d=pmDone(m);return {month:m,done:PM_ITEMS.filter(function(i){return marcaDe(d,i);}).length};}).sort(function(a,b){return b.month.localeCompare(a.month);}).slice(0,6);
+ var pend=pending?PM_LAYOUT.map(function(z){var l=PM_ITEMS.filter(function(i){return i.zona===z.code&&!hecha(i);});return l.length?'<div class="pm-pending-zone"><b>'+escT(z.title)+' · '+l.length+'</b><div class="pm-chips">'+l.map(function(i){return estado.has(i.id)?'<span class="pm-chip is-nolib">'+escT(i.name)+' · no liberada</span>':'<span class="pm-chip">'+escT(i.name)+'</span>';}).join('')+'</div></div>':'';}).join(''):'<p class="muted">Todas las máquinas ya tienen su preventivo de este mes.</p>';
+ var hist=Array.from(new Set(lista.filter(function(r){return !r.alcance;}).map(function(r){return String(r.fecha).slice(0,7);}))).filter(function(m){return /^\d{4}-\d{2}$/.test(m);}).sort().reverse().slice(0,6).map(function(m){var x=estadoDelMes(lista,m);return {month:m,done:PM_ITEMS.filter(function(i){var e=x.get(i.id);return e&&e.hecho;}).length};});
  var kpi=function(a,b,c){return '<div class="pm-kpi"><span>'+a+'</span><b>'+b+'</b><small>'+escT(c)+'</small></div>';};
- $('mtPmStats').innerHTML='<div class="section-title">Estadísticas de '+escT(mlabel)+'</div><div class="pm-kpis">'+kpi('CON PREVENTIVO',n,'de '+total+' máquinas')+kpi('PENDIENTES',pending,'por atender')+kpi('AVANCE DEL MES',pct+'%','cumplimiento')+kpi('RITMO DIARIO',rateTxt,rateNote)+'</div><div class="pm-panels"><div class="pm-panel"><h3>Avance por área</h3>'+PM_LAYOUT.map(function(z){var s=zs(z.code);return row(z.title,s.done,s.total);}).join('')+'</div><div class="pm-panel"><h3>Preventivos por día</h3><div class="pm-days">'+perDay.map(function(v,i){return '<div class="pm-day" title="Día '+(i+1)+': '+v+'">'+(v?'<u>'+v+'</u>':'')+'<i style="height:'+Math.round(v*100/mx)+'%"></i></div>';}).join('')+'</div><div class="pm-axis">'+perDay.map(function(v,i){return '<span>'+((i===0||(i+1)%5===0)?i+1:'')+'</span>';}).join('')+'</div></div><div class="pm-panel"><h3>Máquinas pendientes</h3>'+pend+'</div><div class="pm-panel"><h3>Historial de meses</h3>'+(hist.length?hist.map(function(x){return row(monthName(x.month,true),x.done,total);}).join(''):'<p class="muted">Aún no hay meses guardados.</p>')+'</div></div>';}
+ $('mtPmStats').innerHTML='<div class="section-title">Estadísticas de '+escT(mlabel)+'</div><div class="pm-kpis">'+kpi('CON PREVENTIVO',n,'de '+total+' máquinas')+kpi('PENDIENTES',pending,sinLiberar?'por atender, '+noLib:'por atender')+kpi('AVANCE DEL MES',pct+'%','cumplimiento')+kpi('RITMO DIARIO',rateTxt,rateNote)+'</div><div class="pm-panels"><div class="pm-panel"><h3>Avance por área</h3>'+PM_LAYOUT.map(function(z){var s=zs(z.code);return row(z.title,s.done,s.total);}).join('')+'</div><div class="pm-panel"><h3>Preventivos por día</h3><div class="pm-days">'+perDay.map(function(v,i){return '<div class="pm-day" title="Día '+(i+1)+': '+v+'">'+(v?'<u>'+v+'</u>':'')+'<i style="height:'+Math.round(v*100/mx)+'%"></i></div>';}).join('')+'</div><div class="pm-axis">'+perDay.map(function(v,i){return '<span>'+((i===0||(i+1)%5===0)?i+1:'')+'</span>';}).join('')+'</div></div><div class="pm-panel"><h3>Máquinas pendientes</h3>'+pend+'</div><div class="pm-panel"><h3>Historial de meses</h3>'+(hist.length?hist.map(function(x){return row(monthName(x.month,true),x.done,total);}).join(''):'<p class="muted">Aún no hay meses guardados.</p>')+'</div></div>';}
 
 /** Las fechas atrasadas pasan a hoy, menos las que se eligieron hoy y las de un formulario que ya se empezó a llenar. */
 services.pasarFechas=function(hoy){
@@ -257,7 +210,7 @@ services.pasarFechas=function(hoy){
 // Las palomitas del chequeo diario se quedan puestas al guardar: no cuentan como algo a medias hasta que se marque o escriba algo más.
 document.addEventListener('input',function(e){var s=e.target.closest&&e.target.closest('#mtDaily');if(s&&/checkbox|textarea/.test(e.target.type))delete s.dataset.guardado;});
 
-document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('#mtPmPlant [data-id]');if(b)mtPmToggle(b.dataset.id);});
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('#mtPmPlant [data-id]');if(b)mtPmToggle(b.dataset.id);var f=e.target.closest&&e.target.closest('#mtPmRows [data-preventivo]');if(f)verPreventivo(f.dataset.preventivo);});
 
 Object.assign(window,{mtAddTask:mtAddTask,mtMoveTask:mtMoveTask,mtDeleteTask:mtDeleteTask,mtAddReminder:mtAddReminder,mtCompleteReminder:mtCompleteReminder,mtDeleteReminder:mtDeleteReminder,mtAddNote:mtAddNote,mtDeleteNote:mtDeleteNote,mtSaveDaily:mtSaveDaily,mtUpdatePmChecklist:mtUpdatePmChecklist,mtSavePreventive:mtSavePreventive,mtShiftMonth:mtShiftMonth,mtPmAllOk:mtPmAllOk,mtPmSetDate:mtPmSetDate,mtPmReset:mtPmReset,mtPmCsv:mtPmCsv});
 

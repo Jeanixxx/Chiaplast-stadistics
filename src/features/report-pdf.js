@@ -9,6 +9,10 @@ import { descargarArchivo, esc, toast } from '../core/ui.js';
 
 import { MACHINES, filaDe, isAllAreas, iso, nombreArea } from '../domain/machines.js';
 
+import { PM_ITEMS } from '../domain/catalogo.js';
+
+import { estadoDelMes, preventivos } from '../domain/preventivos.js';
+
 import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes, textoFueraDeLista } from '../domain/production.js';
 
 import { mToDisplay } from './meals.js';
@@ -137,6 +141,8 @@ export async function descargarInforme(){
     ensureSpace(80);
     doc.setFontSize(13);doc.text('Plantilla / planes preventivos',40,y);y+=16;
     doc.setFontSize(10);
+    const mes=iso(ref).slice(0,7),delMes=estadoDelMes(preventivos(state.db.pmChecks),mes),suyas=PM_ITEMS.filter(i=>!machine||i.name===machine),hechas=suyas.filter(i=>delMes.get(i.id)?.hecho).length,sinLiberar=suyas.filter(i=>delMes.has(i.id)).length-hechas;
+    if(suyas.length){doc.text('Preventivos de '+mes+': '+hechas+' de '+suyas.length+' hechos'+(sinLiberar?' · '+sinLiberar+' sin liberar':''),40,y);y+=15;}
     const pms=(state.db.pm||[]).filter(p=>!machine||p[0]===machine).slice(0,25);
     if(!pms.length){doc.text('Sin planes preventivos en el alcance.',40,y);y+=14;}
     else pms.forEach(p=>{ensureSpace(14);doc.text((p[0]||'')+' · '+(p[1]||'')+' · '+(p[2]||'')+' · prox: '+(p[4]||''),40,y);y+=13;});

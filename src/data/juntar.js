@@ -8,16 +8,18 @@
  *  - Mismo registro = mismo identificador; si no, mismo código de máquina, persona o mes del tablero.
  *  - Folio, plan o contenido igual solo cuentan si a uno de los dos le falta el identificador: dos paros idénticos con
  *    identificadores distintos son dos paros. Uno repetido se ve y se borra; uno perdido no.
+ *  - Preventivos: queda la revisión más alta y las anteriores de los dos.
  *  - Lista de máquinas: desde la lista única se juntan los cambios de cada quien por máquina; ante la duda manda el equipo.
  *  - Máquinas recién instaladas que nadie ha tocado toman el identificador del archivo, para no subirse repetidas a la nube.
  */
 import { CLAVE_BORRADOS, CLAVE_CATALOGO, CLAVE_DB, CLAVE_FINANZAS, CLAVE_FOTOS, CLAVE_HORAS_CONFIG, CLAVE_TABLA, ESPEJOS, ETIQUETAS, MARCAS, RE_LISTA_PREVENTIVOS, RE_TABLERO_MES,
   claves, esObjeto, huella, idDe, leerJson, leerLocales, mesesEnBase } from './respaldo.js';
 import { mealVacio, seed } from './seed.js';
-import { canon } from './registros.js';
+import { canon, conMarcas, sinMarcas } from './registros.js';
 import { leerFinanzas } from '../domain/finanzas.js';
 import { numero } from '../domain/saneo.js';
 import { esTablero, juntarTableros } from '../domain/catalogo.js';
+import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
 
 const marcasDe = t => [t.board?.done || {}, t.board?.quitadas || {}];
 const copia = x => JSON.parse(JSON.stringify(x));
@@ -110,6 +112,12 @@ function juntarBases(aqui, archivo, { borrados, codigos, conNube, ahora }) {
         const junta = juntarTableros(copia(f), mia);
         if (canon(marcasDe(junta)) === canon(marcasDe(mia))) return;
         filas[i] = { ...junta, updatedAt: ahora, _cloudUpdatedAt: ahora };
+        cambiadas++;
+      } else if (k === 'pmChecks' && esRegistro(f) && esRegistro(mia)) {
+        // De un preventivo queda la última revisión, sin importar cuál de los dos se guardó más tarde.
+        const junta = juntarRegistros(sinMarcas(f), sinMarcas(mia));
+        if (canon(junta) === canon(sinMarcas(mia))) return;
+        filas[i] = conMarcas(junta, idDe(mia) || idDe(f), ahora);
         cambiadas++;
       } else if (!igual && horaDe(f) > horaDe(mia)) {
         filas[i] = idDe(mia) ? conId(copia(f), idDe(mia)) : copia(f);

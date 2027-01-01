@@ -25,6 +25,8 @@ import { filaDe, syncMachines } from '../domain/machines.js';
 
 import { anotarQuitadas, enEspera, esTablero, filaParaTodos, juntarTableros, zonaDe } from '../domain/catalogo.js';
 
+import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
+
 import { idFijo } from '../domain/uuid.js';
 
 import { VERSION } from '../core/version.js';
@@ -453,6 +455,13 @@ function mergeRemote(rows) {
           else if (firma(k, junta) !== firma(k, mio) || localTime <= remoteTime) poner1({ ...remote, record: junta, updatedAt: despuesDe(new Date().toISOString(), remote.updatedAt, horaDe(local)) });
           return;
         }
+      }
+      if (esRegistro(local) && esRegistro(remote.record)) { // manda la revisión, no cuál equipo guardó más tarde
+        const k = remote.collection, mio = cleanRecord(local), junta = juntarRegistros(mio, remote.record);
+        if (firma(k, mio) === firma(k, remote.record)) return;
+        if (firma(k, junta) === firma(k, remote.record)) poner1(remote);
+        else if (firma(k, junta) !== firma(k, mio) || localTime <= remoteTime) poner1({ ...remote, record: junta, updatedAt: despuesDe(new Date().toISOString(), remote.updatedAt, horaDe(local)) });
+        return;
       }
       if (remoteTime > localTime || (remoteTime === localTime && firma(remote.collection, remote.record) !== firma(remote.collection, cleanRecord(local))
         && ganaRemoto(remote.collection, cleanRecord(local), remote.record))) poner1(remote);

@@ -5,6 +5,7 @@
  * mes y el mismo preventivo. Lo demás se pregunta. Cada fila nueva dice de cuáles viejas salió (de_antes) y la tabla vieja no se toca.
  */
 import { MACHINE_DB, SIN_PRECISAR, armarLista, filaDeLista, idPropia, juntarTableros, kgDe, maquinaActual, marcasActuales } from '../domain/catalogo.js';
+import { esRegistro } from '../domain/preventivos.js';
 import { numero } from '../domain/saneo.js';
 import { clavePersona, idFijo, idPersona } from '../domain/uuid.js';
 import { parosPorMes } from './conversion.js';
@@ -142,8 +143,8 @@ export function ensayar(filas, decisiones = {}) {
       }));
       pasar(r, g, { record: { ...r.record, board: { ...r.record.board, v: 1, month: r.record.month, done, ...(quitadas ? { quitadas } : {}) } } });
     });
-    // Preventivo repetido: misma máquina, día, técnico y respuestas.
-    agrupar(checks.filter(r => r.record._syncKind !== 'pmBoard'), r => { const c = r.record; return canon([c.machine, c.date, clavePersona(c.technician), c.checks, c.measures || [], c.tests || [], c.notes || '']); })
+    // Preventivo repetido: misma máquina, día, técnico y respuestas. Uno con registro propio solo es el mismo si tiene el mismo identificador: dos folios del mismo día son dos.
+    agrupar(checks.filter(r => r.record._syncKind !== 'pmBoard'), r => { const c = r.record; return esRegistro(c) ? c.id : canon([c.machine, c.date, clavePersona(c.technician), c.checks, c.measures || [], c.tests || [], c.notes || '']); })
       .forEach(g => pasar(reciente(g), g));
   }
 

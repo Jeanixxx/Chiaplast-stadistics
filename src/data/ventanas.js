@@ -3,7 +3,8 @@
  * Puro: recibe las tres versiones de la base y modifica la de esta ventana (tests/etapa3-unit.mjs).
  */
 import { esTablero, juntarTableros } from '../domain/catalogo.js';
-import { AJUSTES, COLECCIONES, canon, conMarcas, horaDe, idDe, leer, poner } from './registros.js';
+import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
+import { AJUSTES, COLECCIONES, canon, conMarcas, horaDe, idDe, leer, poner, sinMarcas } from './registros.js';
 
 const ms = t => Date.parse(t || '') || 0;
 
@@ -24,6 +25,7 @@ export function juntarVentanas(base, mia, suya) {
       if (igual(m, s) || (b && igual(m, b))) { tomar(id, s); return; }
       if (b && igual(s, b)) { out.push(m); return; }
       if (esTablero(m) && esTablero(s)) { out.push(conMarcas(juntarTableros(s, m), id, horaDe(m))); return; }
+      if (esRegistro(m) && esRegistro(s)) { out.push(conMarcas(juntarRegistros(sinMarcas(m), sinMarcas(s)), id, horaDe(m))); return; }
       const sinHora = horaDe(m) === (b ? horaDe(b) : '');
       if (sinHora || ms(horaDe(m)) > ms(horaDe(s))) out.push(m); else tomar(id, s);
     });
