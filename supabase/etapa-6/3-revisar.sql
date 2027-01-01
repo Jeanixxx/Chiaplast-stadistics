@@ -18,7 +18,7 @@ select 'ARREGLAR: se puede leer o cambiar sin cuenta; quítale el permiso a anon
   and (vista or not rls or exists (select 1 from reglas r where r.schemaname = 'public' and r.tablename = t.nombre and r.permissive = 'PERMISSIVE' and r.roles && array['public', 'anon']::name[]))
 union all
 select 'ARREGLAR: función que se salta los permisos; quítale el permiso a authenticated si la app no la usa', p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.prosecdef and p.prorettype <> 'trigger'::regtype and has_function_privilege('authenticated', p.oid, 'execute') and p.proname not in ('chiaplast_es_tablet', 'chiaplast_tablet_senal', 'chiaplast_tablet_enviar')
+  where n.nspname = 'public' and p.prosecdef and p.prorettype <> 'trigger'::regtype and has_function_privilege('authenticated', p.oid, 'execute') and p.proname not in ('chiaplast_es_tablet', 'chiaplast_tablet_senal', 'chiaplast_tablet_enviar', 'chiaplast_tablet_pendientes')
 union all
 select 'ARREGLAR: falta el candado de los archivos; corre 2-archivos.sql', 'storage.objects'
   where (select count(*) from reglas where schemaname = 'storage' and tablename = 'objects' and permissive = 'RESTRICTIVE' and policyname like 'tablets: %') < 4
