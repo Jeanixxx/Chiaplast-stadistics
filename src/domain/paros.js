@@ -222,6 +222,8 @@ export function compararParos(a, b) {
 
 const porDiaYMaquina = (lista, datos) => { const m = new Map(); lista.forEach(x => { const d = datos(x), k = fechaDe(d.date) + '\n' + d.machine; if (m.has(k)) m.get(k).push(x); else m.set(k, [x]); }); return m; };
 const comoParo = p => ({ ...p.evento, minutes: p.minutos });
+/** Un paro corregido se reconoce también como se capturó primero: si no, volver a pegar su reporte lo agregaría otra vez. */
+const comoSePego = p => [{ p, como: comoParo(p) }, ...(p.evento.capturado ? [{ p, como: { date: p.evento.date, machine: p.evento.machine, start: '', minutes: 0, desc: '', ...p.evento.capturado } }] : [])];
 
 /**
  * Compara lo pegado con lo que ya está. filas: [{ date, machine, start, minutes, desc }]. Devuelve por fila { estado, con }:
@@ -229,12 +231,13 @@ const comoParo = p => ({ ...p.evento, minutes: p.minutos });
  * Cada paro guardado responde por una sola fila: si el reporte trae dos iguales y hay uno, la segunda no se da por vista.
  */
 export function compararPegado(filas, paros) {
-  const grupos = porDiaYMaquina(paros.flatMap(p => [p, ...p.repetidos]), p => p.evento), usados = new Set(), out = filas.map(() => null);
+  const grupos = porDiaYMaquina(paros.flatMap(p => [p, ...p.repetidos]).flatMap(comoSePego), x => x.como), usados = new Set(), out = filas.map(() => null);
   const clave = f => fechaDe(f.date) + '\n' + f.machine;
-  filas.forEach((f, i) => { const p = (grupos.get(clave(f)) || []).find(x => !usados.has(x) && compararParos(f, comoParo(x)) === 'igual'); if (p) { usados.add(p); out[i] = { estado: 'ya', con: p }; } });
+  const buscar = (f, como) => (grupos.get(clave(f)) || []).find(x => !usados.has(x.p) && compararParos(f, x.como) === como)?.p;
+  filas.forEach((f, i) => { const p = buscar(f, 'igual'); if (p) { usados.add(p); out[i] = { estado: 'ya', con: p }; } });
   filas.forEach((f, i) => {
     if (out[i]) return;
-    const p = (grupos.get(clave(f)) || []).find(x => !usados.has(x) && compararParos(f, comoParo(x)) === 'parecido');
+    const p = buscar(f, 'parecido');
     if (p) { usados.add(p); out[i] = { estado: 'parecido', con: p }; return; }
     const j = filas.findIndex((g, k) => k < i && clave(g) === clave(f) && compararParos(f, g) === 'igual');
     out[i] = j < 0 ? { estado: 'nuevo', con: null } : { estado: 'doble', con: j };
@@ -269,8 +272,8 @@ export function agregarParo(db, { clave, datos, renglon, orden }) {
   return clave;
 }
 
-/** Deja escrito el paro de una orden que solo tenía horas. El identificador sale de la orden: dos equipos hacen el mismo. */
-function fijar(db, paro) {
+/** Deja escritas las ligas del paro y, si era de una orden que solo tenía horas, su registro. El identificador sale de la orden: dos equipos hacen el mismo. */
+export function fijar(db, paro) {
   if (paro.deOrden) {
     const evento = { ...paro.evento, paro: paro.clave, _supabaseId: idFijo('paro', paro.clave) };
     db.events.unshift(evento);
@@ -282,16 +285,28 @@ function fijar(db, paro) {
   return paro;
 }
 
-const DE_LA_CAPTURA = ['date', 'machine', 'type', 'minutes', 'start', 'end', 'desc'];
+/** Quién lo atendió, venga de donde venga. */
+export const tecnicoDe = p => p.evento.tecnico || p.ordenes.find(o => o.technician)?.technician || p.renglones.find(r => r[4])?.[4] || '';
+
+const DE_LA_CAPTURA = ['date', 'machine', 'type', 'severity', 'minutes', 'start', 'end', 'desc', 'tecnico'];
 /** Corrige un paro. cambios: campos del evento, y tecnico. Lo que se capturó primero queda en evento.capturado. */
 export function corregirParo(db, paro, cambios, cuando) {
-  const minutosDeAntes = paro.minutos, { tecnico, ...campos } = cambios;
+  const antes = { ...paro.evento, minutes: paro.minutos, tecnico: tecnicoDe(paro) }, { tecnico, ...campos } = cambios;
   fijar(db, paro);
   const e = paro.evento;
-  if (!e.capturado) e.capturado = Object.fromEntries(DE_LA_CAPTURA.filter(k => e[k] !== undefined && e[k] !== '').map(k => [k, k === 'minutes' ? minutosDeAntes : e[k]]));
-  Object.assign(e, campos, { corregido: cuando });
-  paro.ordenes.forEach(o => { o.date = e.date; o.machine = e.machine; o.fault = e.desc; o.downtime = numero(e.minutes) / 60; if (tecnico) o.technician = tecnico; });
-  paro.renglones = paro.renglones.map(r => { const otra = r.slice(); if (r[5] !== 'Cerrado') otra[0] = e.date; otra[2] = e.machine; otra[3] = e.desc; if (tecnico) otra[4] = tecnico; reemplazar(db.history, r, otra); return otra; });
+  if (!e.capturado) e.capturado = Object.fromEntries(DE_LA_CAPTURA.filter(k => antes[k] !== undefined && antes[k] !== '').map(k => [k, antes[k]]));
+  // Sin minutos propios, los suyos son los de su orden: corregir otra cosa no los borra.
+  Object.assign(e, { minutes: antes.minutes }, campos, tecnico ? { tecnico } : {}, { corregido: cuando });
+  paro.ordenes.forEach(o => { o.date = e.date; o.machine = e.machine; o.fault = e.desc; o.downtime = numero(e.minutes) / 60; if (campos.severity) o.priority = campos.severity; if (tecnico) o.technician = tecnico; });
+  paro.renglones = paro.renglones.map(r => {
+    const otra = r.slice();
+    if (r[5] !== 'Cerrado' || fechaDe(r[0]) === fechaDe(antes.date)) otra[0] = e.date; // el «Cerrado» de antes lleva la fecha del cierre
+    if (campos.type && campos.type !== antes.type) otra[1] = e.type;
+    otra[2] = e.machine; otra[3] = e.desc;
+    if (tecnico) otra[4] = tecnico;
+    reemplazar(db.history, r, otra);
+    return otra;
+  });
   return paro;
 }
 

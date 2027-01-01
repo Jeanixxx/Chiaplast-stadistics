@@ -44,3 +44,9 @@ export function parseDuration(v) {
   const n = minutos(raw);
   return n === null ? { minutes: 0, ok: false, empty: false, raw } : { minutes: Math.round(n), ok: true, raw };
 }
+
+/** 150 -> «2 h 30 min». Lo que escribe se vuelve a leer igual. */
+export function textoDuracion(minutes) {
+  const min = Math.round(Number(minutes) || 0), h = Math.floor(min / 60), m = min % 60;
+  return h ? h + ' h' + (m ? ' ' + m + ' min' : '') : m + ' min';
+}
