@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 const dir = await mkdtemp(join(tmpdir(), 'chiaplast-etapa3-'));
 const entrada = join(dir, 'entrada.js'), out = join(dir, 'modulos.mjs');
-const modulos = ['domain/catalogo.js', 'domain/uuid.js', 'data/registros.js', 'data/conversion.js', 'data/limpieza.js', 'data/cambio-tabla.js', 'core/deshacer.js', 'features/weekly-import.js', 'domain/production.js'];
+const modulos = ['domain/catalogo.js', 'domain/uuid.js', 'data/registros.js', 'data/conversion.js', 'data/limpieza.js', 'data/cambio-tabla.js', 'data/ventanas.js', 'core/deshacer.js', 'features/weekly-import.js', 'domain/production.js'];
 await writeFile(entrada, modulos.map(m => `export * from ${JSON.stringify(resolve('src', m))};`).join('\n') + `\nexport { state } from ${JSON.stringify(resolve('src/core/state.js'))};\nexport { syncMachines, allMachineIds } from ${JSON.stringify(resolve('src/domain/machines.js'))};`);
 // Las librerías de pantalla no hacen falta para la lógica.
 await writeFile(join(dir, 'nada.js'), 'export default class{}\nexport class jsPDF{}\nexport const createClient=null;');
@@ -26,6 +26,7 @@ const T = n => new Date(Date.UTC(2026, 11, 1, 0, 0, n)).toISOString();
 // Informes lleva el mismo archivo: su prueba tiene escrita esta misma huella. Si el archivo cambia, cambia en las dos apps.
 const HUELLA = 'ce0174b0143617cc94eeb27b1ce3c1d2cfddea04097834940377dfa7111635a6';
 const archivo = await readFile('src/data/catalogo-maquinas.json');
+const [regresar, html, css] = await Promise.all(['supabase/etapa-3/3-regresar.sql', 'index.html', 'src/styles/styles.css'].map(f => readFile(f, 'utf8')));
 test('el archivo de la lista es el acordado, byte por byte', () => {
   assert.equal(createHash('sha256').update(archivo).digest('hex'), HUELLA);
 });
@@ -323,6 +324,81 @@ test('equipo atrasado: las marcas del tablero que no había subido se suman', ()
   const db = vieja({ pmChecks: [{ ...tablero({ ...B }), _supabaseId: 't2', _cloudUpdatedAt: T(9) }] });
   const r = M.pasarATablaNueva({ db, nuevas: [{ ...fila('pmChecks', tablero(A), 1, 't1'), de_antes: ['t1', 't2'] }], viejas: [fila('pmChecks', tablero({}), 1, 't2')], ahora: T(20) });
   assert.deepEqual(r.db.pmChecks.map(t => [t._supabaseId, Object.keys(t.board.done).sort(), t._cloudUpdatedAt]), [['t1', ['CAM:BK-1', 'DIM:BM-2'], T(20)]]); assert.equal(r.choques.length, 0);
+});
+
+// ---------- Tablero: dos equipos sin verse ----------
+const tab = (done, mas = {}) => ({ id: 'board:2026-12', _syncKind: 'pmBoard', month: '2026-12', board: { v: 1, month: '2026-12', done, ...mas } }), hechasDe = t => Object.keys(t.board.done).sort();
+test('tablero: se suman las marcas, una quitada con hora no regresa y una vuelta a poner sí cuenta', () => {
+  const a = tab({ 'CAM:BK-1': { d: '2026-12-01', t: 10 }, 'CAM:BK-2': { d: '2026-12-02' } }), b = tab({ 'DIM:BM-2': { d: '2026-12-03', t: 20 } });
+  assert.deepEqual(hechasDe(M.juntarTableros(a, b)), ['CAM:BK-1', 'CAM:BK-2', 'DIM:BM-2']); assert.ok(!('quitadas' in M.juntarTableros(a, b).board), 'sin quitadas no se agrega nada');
+  const q = tab({ 'DIM:BM-2': { d: '2026-12-03', t: 20 } }, { quitadas: { 'CAM:BK-1': 15, 'CAM:BK-2': 15 } });
+  for (const r of [M.juntarTableros(a, q), M.juntarTableros(q, a)]) assert.deepEqual(hechasDe(r), ['DIM:BM-2'], 'la quitada sigue quitada, también la que no trae hora');
+  const otra = tab({ 'CAM:BK-1': { d: '2026-12-09', t: 30 } });
+  for (const r of [M.juntarTableros(otra, q), M.juntarTableros(q, otra)]) assert.deepEqual(r.board.done['CAM:BK-1'], { d: '2026-12-09', t: 30 }, 'marcada después de quitarla');
+  // Con el identificador anterior de la casilla.
+  assert.deepEqual(hechasDe(M.juntarTableros(tab({ 'DIM:SELLADORA-2': { d: '2026-12-01', t: 1 } }), tab({}, { quitadas: { 'DIM:SELLADORA M2': 5 } }))), []);
+  const x = tab({ 'CAM:BK-1': { d: '2026-12-05', t: 1 } }), y = tab({ 'CAM:BK-1': { d: '2026-12-02', t: 9 } });
+  assert.equal(M.canon(M.juntarTableros(x, y).board.done), M.canon(M.juntarTableros(y, x).board.done), 'los dos equipos eligen igual');
+});
+test('tablero: quitar una marca deja su hora; deshacerlo le pone una nueva', () => {
+  const antes = tab({ 'CAM:BK-1': { d: '2026-12-01', t: 10 }, 'CAM:BK-2': { d: '2026-12-01', t: 99 } }), hoy = tab({}), igual = tab({ 'CAM:BK-1': { d: '2026-12-01', t: 10 } });
+  M.anotarQuitadas(antes, hoy, 50); assert.deepEqual(hoy.board.quitadas, { 'CAM:BK-1': 50, 'CAM:BK-2': 99 }, 'nunca antes que la marca');
+  const vuelve = tab({ 'CAM:BK-1': { d: '2026-12-01', t: 10 } }); M.anotarQuitadas(hoy, vuelve, 60);
+  assert.deepEqual(hechasDe(M.juntarTableros(hoy, vuelve)), ['CAM:BK-1']);
+  M.anotarQuitadas(igual, igual, 70); assert.ok(!igual.board.quitadas);
+});
+test('limpiar: una marca quitada en un tablero no regresa con la del otro', () => {
+  const r = M.ensayar([fila('pmChecks', tab({ 'CAM:BK-1': { d: '2026-12-01', t: 10 } }), 1), fila('pmChecks', tab({ 'CAM:BK-2': { d: '2026-12-02', t: 11 } }, { quitadas: { 'CAM:BK-1': 20 } }), 2)]), t = r.filas.find(f => f.record._syncKind === 'pmBoard');
+  assert.deepEqual([hechasDe(t.record), t.record.board.quitadas], [['CAM:BK-2'], { 'CAM:BK-1': 20 }]);
+});
+
+// ---------- Lista editada en la 1.3.0 ----------
+test('lista vieja: lo que sale de ella queda sin confirmar, vale en este equipo y no choca al pasar de tabla', () => {
+  const db = M.convertirDb(vieja(), [...NOMBRES_1_3].filter(n => n !== 'BM-5').map(n => { const m = MACHINE_DB.find(x => x.code === M.maquinaActual(n)) || MACHINE_DB.find(x => x.code === 'FLEJADORA CAM'); return { area: m.area, code: n, dailyKg: n === 'BK-1' ? 2100 : m.dailyKg || 0 }; })), de = id => db.catalogo.find(c => c.id === id);
+  assert.ok(db.catalogo.length >= 2 && db.catalogo.every(M.enEspera)); assert.ok(de('DIM:BM-5').baja && de('CAM:BK-1').kg === 2100);
+  assert.equal(M.armarLista(db.catalogo).find(m => m.code === 'BK-1').dailyKg, 2100);
+  const nube = kg => ({ ...fila('catalogo', { id: 'CAM:BK-1', area: 'Cam', code: 'BK-1', kg, baja: false }, 5, M.idFijo('lista', 'CAM:BK-1')), de_antes: [] });
+  const r = M.pasarATablaNueva({ db, nuevas: [nube(2200)], viejas: [], ahora: T(9) }), suya = r.db.catalogo.find(c => c.id === 'CAM:BK-1');
+  assert.deepEqual([suya.kg, suya._enNube.kg, M.enEspera(suya), r.choques.length, r.db.catalogo.length], [2100, 2200, true, 0, db.catalogo.length]);
+  const s = M.pasarATablaNueva({ db, nuevas: [nube(2100)], viejas: [], ahora: T(9) }).db.catalogo.find(c => c.id === 'CAM:BK-1');
+  assert.ok(!M.enEspera(s) && M.horaDe(s) === T(5), 'si dicen lo mismo queda la de la nube');
+});
+test('limpiar: kg que nadie confirmó (fila de la lista sin hora) se preguntan; los confirmados mandan', () => {
+  const lista = (kg, hora) => { const f = fila('catalogo', { id: 'CAM:BK-1', area: 'Cam', code: 'BK-1', kg, baja: false }, 1, M.idFijo('lista', 'CAM:BK-1'), hora ? {} : { clientUpdatedAt: new Date(0).toISOString() }); return f; };
+  const maquina = fila('machines', { id: 'BK-1', name: 'BK-1', dailyTarget: 2200 });
+  assert.deepEqual(M.ensayar([lista(2100, false), maquina]).dudas.map(d => [d.tipo, d.opciones.map(([v]) => v)]), [['kg', ['2100', '2200']]]);
+  assert.equal(M.ensayar([lista(2100, true), maquina]).dudas.length, 0);
+  const b = responder([lista(2100, false), maquina], () => '2200'); assert.deepEqual(b.filas.filter(f => f.collection === 'catalogo').map(f => f.record.kg), [2200], 'queda una sola fila');
+});
+
+// ---------- Dos ventanas ----------
+test('dos ventanas: se queda lo que capturó cada una, lo borrado sigue borrado y lo cambiado en las dos es lo último', () => {
+  const con = (id, minutes, t = 1) => ({ desc: id, minutes, _supabaseId: id, _cloudUpdatedAt: t ? T(t) : '' }), copia = x => JSON.parse(JSON.stringify(x));
+  const base = { ...vieja(), crew: { n: 1 }, keywords: ['a'], events: ['a', 'b', 'c', 'd', 'e', 'f'].map(id => con(id, 1)), pmChecks: [{ ...tab({}), _supabaseId: 't', _cloudUpdatedAt: T(1) }] };
+  const mia = copia(base), suya = copia(base), ev = (db, id) => db.events.find(e => e._supabaseId === id), sin = (db, id) => { db.events = db.events.filter(e => e._supabaseId !== id); };
+  mia.events.unshift(con('mia', 9, 0)); suya.events.unshift(con('suya', 8, 5));
+  ev(mia, 'a').minutes = 2; Object.assign(ev(suya, 'b'), con('b', 3, 5));
+  sin(mia, 'c'); sin(suya, 'd');
+  ev(mia, 'e').minutes = 4; Object.assign(ev(suya, 'e'), con('e', 5, 5));
+  sin(mia, 'f'); Object.assign(ev(suya, 'f'), con('f', 6, 5));
+  mia.pmChecks[0].board.done['CAM:BK-1'] = { d: '2026-12-01', t: 1 }; suya.pmChecks[0].board.done['CAM:BK-2'] = { d: '2026-12-01', t: 1 };
+  suya.crew = { n: 2 }; mia.keywords = ['b'];
+  const tomados = M.juntarVentanas(base, mia, suya);
+  assert.deepEqual(mia.events.map(e => e.desc + e.minutes), ['mia9', 'suya8', 'a2', 'b3', 'e4', 'f6']);
+  assert.deepEqual(tomados.map(t => t.ruta + t.id).sort(), ['crew', 'eventsb', 'eventsd', 'eventsf', 'eventssuya']);
+  assert.deepEqual([hechasDe(mia.pmChecks[0]), mia.crew, mia.keywords], [['CAM:BK-1', 'CAM:BK-2'], { n: 2 }, ['b']]);
+  const igual = copia(base); assert.deepEqual(M.juntarVentanas(base, igual, copia(base)), []); assert.deepEqual(igual, base);
+});
+
+// ---------- Archivos ----------
+test('3-regresar.sql quita la marca de lista solo si está puesta, antes de devolver los permisos', () => {
+  assert.match(regresar, /update public\.chiaplast_registros set datos = jsonb_set\(datos::jsonb, '\{lista\}', 'false'\)\s+where datos->>'collection' = 'marca' and datos->>'lista' = 'true'/);
+  assert.ok(regresar.indexOf('jsonb_set') < regresar.indexOf('chiaplast_permisos_antes'));
+});
+test('pantalla: «stock preventivo» con el azul que se lee en oscuro y casillas del tablero de 13 puntos', () => {
+  assert.match(html, /<strong style="color:var\(--u-azul-letra\)">stock preventivo/);
+  const ultima = sel => [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(([, s, r]) => s.split(',').some(x => x.trim() === sel) && /font-size/.test(r)).pop()[2].match(/font-size:(\d+)px/)[1];
+  assert.deepEqual(['.pm-cell', '.pm-cell.is-long', '.pm-cell small'].map(ultima), ['13', '13', '13']);
 });
 
 console.log(`\n${passed} pruebas de la etapa 3 OK`);

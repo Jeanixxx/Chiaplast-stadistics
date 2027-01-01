@@ -27,7 +27,8 @@ export function convertirDb(db, listaVieja) {
   });
   // Si una versión nueva ya guardó cambios de la lista (la conversión no se pudo hacer antes), esos mandan.
   const ya = Array.isArray(db.catalogo) ? db.catalogo : [], ids = new Set(ya.map(c => c?.id));
-  db.catalogo = [...ya, ...cambiosDeListaVieja(listaVieja).filter(c => !ids.has(c.id))];
+  // Lo de la lista vieja es de este equipo: no se comparte hasta que la persona lo confirme.
+  db.catalogo = [...ya, ...cambiosDeListaVieja(listaVieja).filter(c => !ids.has(c.id)).map(c => ({ ...c, _porConfirmar: 1 }))];
   db.listaUnica = 1;
   return db;
 }

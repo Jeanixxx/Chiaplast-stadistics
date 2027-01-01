@@ -35,6 +35,8 @@ export function createClient() {
         const r = await window.nubeEscribir(JSON.stringify(filas), ignoreDuplicates, tabla);
         return { error: r?.error || null };
       },
+      // Cambiar un registro por su identificador: así se pregunta si la tabla acepta cambios.
+      update: cambios => ({ eq: async (_columna, id) => ({ error: (await window.nubeCambiar(JSON.stringify(cambios), id, tabla))?.error || null }) }),
     }),
     storage: {
       from: () => ({

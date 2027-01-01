@@ -4,7 +4,7 @@
  * Se junta solo lo seguro: la misma máquina de la lista, la misma persona (nombre completo igual), el mismo ajuste, el tablero del mismo
  * mes y el mismo preventivo. Lo demás se pregunta. Cada fila nueva dice de cuáles viejas salió (de_antes) y la tabla vieja no se toca.
  */
-import { MACHINE_DB, SIN_PRECISAR, armarLista, filaDeLista, idPropia, kgDe, maquinaActual, marcasActuales } from '../domain/catalogo.js';
+import { MACHINE_DB, SIN_PRECISAR, armarLista, filaDeLista, idPropia, juntarTableros, kgDe, maquinaActual, marcasActuales } from '../domain/catalogo.js';
 import { numero } from '../domain/saneo.js';
 import { clavePersona, idFijo, idPersona } from '../domain/uuid.js';
 import { parosPorMes } from './conversion.js';
@@ -82,9 +82,9 @@ export function ensayar(filas, decisiones = {}) {
       const nombre = texto(m.code), g = porNombre.get(nombre) || (m.tipo === 'flejadora' ? porNombre.get(texto(SIN_PRECISAR)) : null) || [];
       usadas.add(m.tipo === 'flejadora' && !porNombre.has(nombre) ? texto(SIN_PRECISAR) : nombre);
       let kg = m.dailyKg;
-      // Kg distintos entre equipos. El 0 de las versiones anteriores era «sin capturar». Si la persona ya los puso en la lista, eso manda.
+      // Kg distintos entre equipos. El 0 de las versiones anteriores era «sin capturar». Si una persona ya los puso en la lista (la fila trae hora), eso manda.
       const distintos = [...new Set(g.map(r => kgDe(r.record.dailyTarget)).filter(n => n))].filter(n => n !== kg);
-      if (distintos.length && !cambios.has(m.id)) {
+      if (distintos.length && !ms(cambios.get(m.id)?.updatedAt)) {
         const opciones = [...new Set([kg, ...distintos])].map(n => [String(n), n === null ? 'Sin dato' : n.toLocaleString('es-MX') + ' kg por día' + (n === kg ? ' (el de la lista)' : '')]);
         const r = preguntar('kg', g, m.code + ': ¿cuántos kg por día?', ['En la nube hay equipos con valores distintos.'], opciones);
         if (r !== null && r !== String(kg)) { kg = r === 'null' ? null : Number(r); cambiarLista({ ...m, dailyKg: kg }); }
@@ -133,14 +133,14 @@ export function ensayar(filas, decisiones = {}) {
   function limpiarTableros() {
     const checks = de('pmChecks'), tableros = checks.filter(r => r.record._syncKind === 'pmBoard');
     agrupar(tableros, r => r.record.month).forEach(g => {
-      const done = {}, r = reciente(g);
-      g.forEach(x => Object.entries(marcasActuales(x.record.board?.done)).forEach(([k, v]) => {
+      const done = {}, r = reciente(g), quitadas = g.map(x => x.record).reduce(juntarTableros).board?.quitadas, siguen = { board: { quitadas } };
+      g.forEach(x => Object.entries(marcasActuales(juntarTableros(siguen, x.record).board.done)).forEach(([k, v]) => {
         const ya = done[k];
         if (!ya) { done[k] = v; return; }
         if (ya.d !== v.d) avisos.push('Tablero de ' + r.record.month + ', ' + k.slice(k.indexOf(':') + 1) + ': marcada el ' + [ya.d, v.d].sort().join(' y el ') + '. Queda la primera fecha.');
         if (String(v.d) < String(ya.d)) done[k] = v;
       }));
-      pasar(r, g, { record: { ...r.record, board: { ...r.record.board, v: 1, month: r.record.month, done } } });
+      pasar(r, g, { record: { ...r.record, board: { ...r.record.board, v: 1, month: r.record.month, done, ...(quitadas ? { quitadas } : {}) } } });
     });
     // Preventivo repetido: misma máquina, día, técnico y respuestas.
     agrupar(checks.filter(r => r.record._syncKind !== 'pmBoard'), r => { const c = r.record; return canon([c.machine, c.date, clavePersona(c.technician), c.checks, c.measures || [], c.tests || [], c.notes || '']); })

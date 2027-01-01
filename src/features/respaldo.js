@@ -96,7 +96,9 @@ function preguntaRestaurar(respaldo, nuevos, titulo) {
     '',
     'Lo de este equipo se cambia por lo del archivo. Antes se guarda una copia de lo actual, en la app y en tus descargas.',
     ...(sync.pendientes ? ['Hay cambios de este equipo que aún no suben a la nube: solo quedarán en esa copia.'] : []),
-    'En la nube no se borra nada: al sincronizar, lo más nuevo que haya ahí vuelve a bajar y lo que ya se borró ahí sigue borrado.',
+    sync.sinNube ? 'Esta versión no se conecta a la nube: ahí no cambia nada.'
+      : 'En la nube no se borra nada: al sincronizar, lo más nuevo que haya ahí vuelve a bajar y lo que ya se borró ahí sigue borrado, salvo lo que se corrigió después de borrarse'
+        + (total ? ' y los registros que se agregan como nuevos.' : '.'),
     '',
     '¿Restaurar?',
   ].join('\n');
@@ -223,6 +225,7 @@ async function juntar(respaldo) {
     const j = calcular(), deAntes = viejos.size ? entran() : [];
     const quien = await ventanaJuntar(respaldo, j, [
       j.borrados ? j.borrados + ' registro(s) del archivo ya se borraron o están fuera del catálogo de este equipo: no regresan.' : '',
+      j.nuevos && services.nube?.enUso() === services.nube?.TABLA_NUEVA ? 'Este equipo ya usa la tabla nueva. Si el respaldo es de antes de la limpieza, lo que ahí se juntó o ya se había borrado sale aquí como nuevo, pero al sincronizar se reconoce y no queda repetido.' : '',
       j.resumen['meal.semanaActual']?.aparte ? 'El rol de comidas de la semana se queda como está aquí.' : '',
       deAntes.length ? 'De la lista de personal de ese archivo entran: ' + deAntes.join(', ') + '. Si alguien ya se había borrado, hay que volver a quitarlo.' : '',
       j.ajustes.length ? 'Se toman del archivo porque aquí siguen de fábrica: ' + j.ajustes.join(', ') + '.' : '',

@@ -1,7 +1,7 @@
 /**
  * Qué se comparte registro por registro, cómo se reconoce cada uno y cómo se compara. Puro: recibe la base (tests/etapa3-unit.mjs).
  */
-import { actualizarFila } from '../domain/catalogo.js';
+import { actualizarFila, filaParaTodos } from '../domain/catalogo.js';
 import { VACIO } from '../domain/finanzas.js';
 import { sanearFila } from '../domain/saneo.js';
 import { idFijo, idPersona } from '../domain/uuid.js';
@@ -60,6 +60,13 @@ export function ganaRemoto(coleccion, local, remoto) {
   if (coleccion === 'catalogo' && !!local?.baja !== !!remoto?.baja) return !!local?.baja; // ante la duda, la máquina se queda
   const a = firma(coleccion, local), b = firma(coleccion, remoto);
   return b.length !== a.length ? b.length > a.length : b > a;
+}
+
+/** Una máquina sin confirmar y lo que la nube dice de ella: true si es lo mismo; si no, se guarda lo de la nube en la fila para preguntar. */
+export function compararEnEspera(fila, remota) {
+  if (firma('catalogo', sinMarcas(filaParaTodos(fila))) === firma('catalogo', remota)) return true;
+  fila._enNube = remota;
+  return false;
 }
 
 const azar = () => {

@@ -30,7 +30,7 @@ import { backlogToggleReady, fichaUsarFiltro, guardarCrew, renderFichaMaquina, r
 import { crearPmRecomendado, renderPmRecommendations } from './views/pm-recommendations.js';
 import { copiarFinanciero, exportarFinancieroPDF, onFinHorasChange, onFinMachineChange, renderFinanciero, usarHorasRealesFin } from './features/financial.js';
 import { abrirLimpieza, aceptarSugeridas, bajarEnsayo, ensayarLimpieza, pasarLimpieza, responderDudoso, verTodosDudosos } from './features/limpieza.js';
-import { bajarCopiaLista, cerrarResumenLista, precisarDesdeFila, resolverChoque } from './features/lista-unica.js';
+import { bajarCopiaLista, cerrarResumenLista, compartirLista, decidirMaquina, precisarDesdeFila, resolverChoque } from './features/lista-unica.js';
 import { abrirFichaDudosa, abrirPlano, cerrarPlano } from './features/plano.js';
 import './bootstrap.js';
 import { mtAddNote, mtAddReminder, mtAddTask, mtCompleteReminder, mtDeleteNote, mtDeleteReminder, mtDeleteTask, mtMoveTask, mtPmAllOk, mtPmCsv, mtPmReset, mtPmSetDate, mtSaveDaily, mtSavePreventive, mtShiftMonth, mtUpdatePmChecklist } from './tools/maintenance-tools.js';
@@ -129,6 +129,8 @@ Object.assign(window, {
   renderTeam,
   resetMachineDB,
   resolverChoque,
+  compartirLista,
+  decidirMaquina,
   responderDudoso,
   saveEvent,
   savePart,

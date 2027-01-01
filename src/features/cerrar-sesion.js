@@ -13,6 +13,10 @@ import { CLAVE_CHOQUES } from '../data/cambio-tabla.js';
 
 import { CLAVE_EN_CURSO, olvidarTodo } from '../data/diario.js';
 
+import { enEspera } from '../domain/catalogo.js';
+
+import { state } from '../core/state.js';
+
 import { claves } from '../data/respaldo.js';
 
 import { exportData } from './respaldo.js';
@@ -28,6 +32,7 @@ function porEnviar() {
   if (e.ocupada) return 'la sincronización sigue en curso';
   if (e.pendientes) return 'este equipo tiene cambios que la nube todavía no recibe';
   try { if (localStorage.getItem(CLAVE_CHOQUES)) return 'hay registros de este equipo que chocan con la nube y faltan de revisar en Base de máquinas'; } catch {}
+  if ((state.db.catalogo || []).some(enEspera)) return 'hay máquinas de este equipo que faltan de confirmar en Base de máquinas';
   return '';
 }
 

@@ -58,10 +58,10 @@ Cada máquina, persona y ajuste tiene un identificador que sale de su nombre (`s
 Lo que ya está repetido en la nube se junta en una tabla aparte; la de hoy no se borra ni se cambia. Los pasos, en este orden y con todos los equipos ya en 1.4.0 y sincronizados:
 
 1. En Supabase, editor de SQL: `supabase/etapa-3/1-tabla-nueva.sql` y después `supabase/etapa-3/2-cerrar-tabla-vieja.sql`. Desde el segundo, las versiones anteriores siguen abriendo y guardando en su equipo, pero ya no suben.
-2. En la app, Base de máquinas, botón **Limpiar duplicados**: «Ensayar» dice cuántos registros hay y cuántos quedarían, sin cambiar nada; «Revisar» pregunta lo que la app no puede decidir; «Pasar a la tabla nueva» copia, vuelve a leer, compara y solo entonces marca la tabla como lista.
+2. En la app, Base de máquinas, botón **Limpiar duplicados**: «Ensayar» dice cuántos registros hay y cuántos quedarían, sin cambiar nada; «Revisar» pregunta lo que la app no puede decidir; «Pasar a la tabla nueva» comprueba que la de hoy ya esté cerrada, copia, vuelve a leer, compara y solo entonces marca la tabla como lista.
 3. Los demás equipos cambian solos en su siguiente sincronización. Lo que un equipo no había subido se sube a la tabla nueva; si choca con algo de la nube, sale en Base de máquinas para elegir.
 
-Para regresar: `supabase/etapa-3/3-regresar.sql` abre otra vez la tabla de hoy. Un equipo que ya pasó a la nueva no regresa solo. Lo que se capturó en la nueva no se copia a la de antes.
+Para regresar: `supabase/etapa-3/3-regresar.sql` abre otra vez la tabla de hoy y quita la marca de lista, para que ningún otro equipo se pase a la nueva. Un equipo que ya pasó a la nueva no regresa solo. Lo que se capturó en la nueva no se copia a la de antes.
 
 Con las reglas nuevas, cualquier cuenta con sesión puede leer y escribir. Por eso las inscripciones libres y las sesiones anónimas deben estar apagadas en Supabase.
 
@@ -106,7 +106,7 @@ Cuando la memoria del equipo está llena sale «No se guardó» y se queda a la 
 
 La lista sale de `src/data/catalogo-maquinas.json`, el mismo archivo, byte por byte, que usa la app de tablet. Una prueba revisa su huella. Cada máquina tiene un nombre que no se repite en la planta; la app reconoce los nombres anteriores. Los kg por día que no se conocen quedan como «sin dato», que no es lo mismo que cero, y esa máquina no entra en las cuentas de producción estimada.
 
-Altas, cambios de kg o de área y bajas se guardan como diferencias con esa lista y llegan a los demás equipos.
+Altas, cambios de kg o de área y bajas se guardan como diferencias con esa lista y llegan a los demás equipos. Lo que venía de una lista editada con la 1.3.0 vale en ese equipo, pero no se comparte hasta que alguien lo confirma en Base de máquinas.
 
 La primera vez que se abre la 1.4.0, los datos del equipo se pasan a esta lista: todo o nada y con copia de antes. Base de máquinas enseña las horas de paro por mes antes y después; pueden subir, porque entran máquinas que antes no se contaban. Un paro de «FLEJADORA» que no dice de qué área era cuenta en el total de la planta hasta que alguien diga cuál fue.
 
@@ -152,6 +152,7 @@ src/
   data/conversion.js     Plan para pasar lo guardado a la lista única (puro)
   data/limpieza.js       Junta los repetidos de la nube y dice qué falta decidir (puro)
   data/cambio-tabla.js   Paso de un equipo a la tabla nueva (puro)
+  data/ventanas.js       Junta lo que guardaron dos ventanas abiertas en el mismo equipo (puro)
   data/diario.js         Restauración a prueba de cierres: diario y copia previa en IndexedDB
   domain/catalogo.js     Nombres, áreas, kg y casillas del tablero a partir de la lista única (puro)
   domain/uuid.js         Identificador fijo de máquinas, personas y ajustes (puro)

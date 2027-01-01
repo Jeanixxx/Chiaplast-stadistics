@@ -96,6 +96,17 @@ export function armarLista(cambios) {
   return filas;
 }
 
+// Lo que sale de la lista que alguien editó con la 1.3.0 vale en ese equipo, pero no viaja hasta que la persona lo confirma
+// (features/lista-unica.js). Mientras tanto la fila lleva _porConfirmar y, si la nube ya dice otra cosa de esa máquina, _enNube.
+export const enEspera = c => !!c?._porConfirmar;
+/** La fila como viaja. */
+export function filaParaTodos(c) {
+  const { _porConfirmar, _enNube, ...fila } = c; // eslint-disable-line no-unused-vars
+  return fila;
+}
+/** La lista de fábrica, por identificador. */
+export const deFabrica = id => FABRICA.get(id);
+
 // Las que la app no traía hasta la 1.3.0. Si no están en la lista que alguien personalizó, es porque no existían, no porque las quitara.
 const NUEVAS = new Set(['DIM:FLEJADORA-2', 'DIM:HORNO-1', 'DIM:HORNO-2', 'DIM:HORNO-3', 'DIM:HORNO-4', 'DIM:HORNO-5', 'EXT1:EXT-7', 'EXT1:EXT-20', 'EXT1:EXT-21', 'EXT1:EXT-22', 'EXT1:EXT-A1', 'EXT1:EXT-A2',
   'EXT1:EXT-N1', 'EXT1:EXT-N2', 'EXT1:EXT-A3', 'EXT1:RF-1', 'EXT1:RF-2', 'EXT1:FUELLADORA 1', 'EXT1:FUELLADORA 2', 'EXT1:SILO 1', 'EXT1:SILO 2', 'EXT1:SILO 3']);
@@ -187,9 +198,42 @@ export const marcasDelMes = (checks, mes) => Object.assign({}, ...tablerosDe(che
 /** Quita la marca de una casilla con cualquiera de sus identificadores. */
 export function quitarMarca(hechas, item) { [item.id, ...item.antes].forEach(k => { delete hechas[k]; }); }
 
+const HOY = new Map(PM_ITEMS.flatMap(it => it.antes.map(a => [a, it.id])));
+const casillaDe = k => HOY.get(k) || k;
 /** Las mismas marcas con los identificadores de hoy. Una que no es de ninguna casilla (CAM:BC-1#2) se queda como está. */
 export function marcasActuales(hechas) {
-  const out = {}, hoy = new Map(PM_ITEMS.flatMap(it => it.antes.map(a => [a, it.id])));
-  Object.entries(hechas || {}).forEach(([k, v]) => { const id = hoy.get(k) || k; if (!out[id] || String(v?.d || '') < String(out[id]?.d || '')) out[id] = v; });
+  const out = {};
+  Object.entries(hechas || {}).forEach(([k, v]) => { const id = casillaDe(k); if (!out[id] || String(v?.d || '') < String(out[id]?.d || '')) out[id] = v; });
   return out;
+}
+
+// Una marca quitada deja su hora en board.quitadas ({casilla: ms}): si no, al juntar dos tableros la marca vieja del otro la regresaría.
+// Un tablero de antes no trae quitadas y una marca sin hora cuenta como la más vieja.
+export const esTablero = r => r?._syncKind === 'pmBoard';
+const horaMarca = v => Number(v?.t) || 0;
+/** Hasta qué hora está quitada cada casilla, con su identificador de hoy. */
+function quitadasHasta(quitadas) {
+  const out = new Map();
+  Object.entries(quitadas || {}).forEach(([k, t]) => out.set(casillaDe(k), Math.max(out.get(casillaDe(k)) || 0, Number(t) || 0)));
+  return out;
+}
+const sigue = (hasta, k, v) => !hasta.has(casillaDe(k)) || horaMarca(v) > hasta.get(casillaDe(k));
+
+/** Suma las marcas de dos tableros del mismo mes. Lo demás del registro sale del segundo. La misma marca con dos fechas: queda la primera. */
+export function juntarTableros(a, b) {
+  const quitadas = {}, done = {};
+  [a, b].forEach(r => Object.entries(r.board?.quitadas || {}).forEach(([k, t]) => { quitadas[k] = Math.max(quitadas[k] || 0, Number(t) || 0); }));
+  const hasta = quitadasHasta(quitadas), antes = (x, y) => (String(x?.d || '') !== String(y?.d || '') ? String(x?.d || '') < String(y?.d || '') : horaMarca(x) < horaMarca(y));
+  [b, a].forEach(r => Object.entries(r.board?.done || {}).forEach(([k, v]) => { if (sigue(hasta, k, v) && (!done[k] || antes(v, done[k]))) done[k] = v; }));
+  return { ...b, board: { v: 1, month: b.month, ...b.board, done, ...(Object.keys(quitadas).length ? { quitadas } : {}) } };
+}
+
+/** Anota en el tablero qué marcas se quitaron desde como estaba antes, y le pone hora nueva a la que volvió (Deshacer). Lo modifica. */
+export function anotarQuitadas(antes, tablero, ahora = Date.now()) {
+  const previas = antes?.board?.done || {}, hechas = tablero.board?.done;
+  if (!hechas) return;
+  const quitadas = { ...antes?.board?.quitadas, ...tablero.board.quitadas }, hasta = quitadasHasta(quitadas);
+  Object.keys(previas).forEach(k => { if (!hechas[k]) quitadas[k] = Math.max(ahora, horaMarca(previas[k])); });
+  Object.entries(hechas).forEach(([k, v]) => { if (!previas[k] && !sigue(hasta, k, v)) hechas[k] = { ...v, t: hasta.get(casillaDe(k)) + 1 }; });
+  if (Object.keys(quitadas).length) tablero.board.quitadas = quitadas;
 }

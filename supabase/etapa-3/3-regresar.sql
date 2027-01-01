@@ -1,7 +1,17 @@
 -- Etapa 3, para regresar: la tabla de hoy vuelve a aceptar cambios, con los mismos permisos que tenía antes de cerrarla.
--- No toca la tabla nueva ni la copia. Los equipos que ya pasaron a la tabla nueva la siguen usando: para que regresen hay que
+-- En la tabla nueva solo quita la marca de «lista», para que ningún otro equipo se pase a ella; no toca sus registros ni la copia.
+-- Los equipos que ya pasaron a la tabla nueva la siguen usando: para que regresen hay que
 -- publicar la versión anterior de la app. Se puede correr más de una vez.
 begin;
+
+-- La marca primero: los equipos que siguen en la tabla de hoy se quedan en ella. La segunda vez ya no hay nada que cambiar.
+do $$
+begin
+  if to_regclass('public.chiaplast_registros') is not null then
+    update public.chiaplast_registros set datos = jsonb_set(datos::jsonb, '{lista}', 'false')
+      where datos->>'collection' = 'marca' and datos->>'lista' = 'true';
+  end if;
+end $$;
 
 do $$
 declare p record;

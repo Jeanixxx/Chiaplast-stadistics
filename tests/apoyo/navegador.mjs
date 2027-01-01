@@ -50,6 +50,13 @@ export class Nube {
     await this.alEscribir?.(filas, tabla);
     filas.forEach(f => { if (soloNuevas && destino.has(f.id)) return; destino.set(f.id, { ...destino.get(f.id), ...f, datos: this.jsonb ? comoJsonb(f.datos) : f.datos }); });
   }
+  /** Cambiar por identificador. Como en PostgreSQL, el permiso se revisa aunque no haya ninguna fila con ese identificador. */
+  async cambiar(texto, id, tabla) {
+    if (this.sinSubida) throw new Error('Failed to fetch');
+    const destino = this.tabla(tabla);
+    if (this.soloLectura && destino === this.filas) return { error: { code: '42501', message: 'permission denied for table chiaplast_reportes' } };
+    if (destino.has(id)) destino.set(id, { ...destino.get(id), ...JSON.parse(texto) });
+  }
   de(coleccion, borrados = false, tabla = this.filas) { return [...tabla.values()].filter(f => f.datos.collection === coleccion && !!f.datos.deleted === borrados); }
   nueva(coleccion, borrados = false) { return this.de(coleccion, borrados, this.nuevas); }
 }
@@ -108,6 +115,7 @@ export async function preparar(nombre) {
     page.on('dialog', d => { e.preguntas.push(d.message()); d.accept().catch(() => {}); });
     await page.exposeFunction('nubeLeer', t => nube.leer(t));
     await page.exposeFunction('nubeEscribir', (t, soloNuevas, tabla) => nube.escribir(t, soloNuevas, tabla));
+    await page.exposeFunction('nubeCambiar', (t, id, tabla) => nube.cambiar(t, id, tabla));
     await page.exposeFunction('nubeNueva', () => true); // la falsa pregunta a la nube de la prueba si la tabla nueva existe
     await page.exposeFunction('nubeVersion', () => null);
     e.abrir = async () => {

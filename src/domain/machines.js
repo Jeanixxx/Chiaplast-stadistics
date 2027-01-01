@@ -84,11 +84,13 @@ const copiaLista=()=>JSON.stringify(state.db.catalogo||[]);
 
 /**
  * Guarda cambios de la lista ({id, area, code, dailyKg, baja}); llegan a los demás equipos al sincronizar.
+ * quitar: máquinas sin confirmar cuyo cambio se descarta; vuelven a como están en la lista.
  * Devuelve false si no cupo: la lista vuelve a como estaba (save() ya avisó).
  */
-export function guardarEnLista(cambios){
+export function guardarEnLista(cambios,quitar=[]){
   const antes=copiaLista(), filas=new Map((state.db.catalogo||[]).map(c=>[c.id,c]));
   cambios.forEach(({baja,...m})=>{ const hoy=filas.get(m.id); filas.set(m.id,{...filaDeLista(m,!!baja),...(hoy?{_supabaseId:hoy._supabaseId,_cloudUpdatedAt:hoy._cloudUpdatedAt}:{})}); });
+  quitar.forEach(id=>filas.delete(id));
   state.db.catalogo=[...filas.values()];
   syncMachines();
   if(services.save()!==false) return true;

@@ -437,4 +437,257 @@ await caso('13) Cerrar sesión', async () => {
   await cerrar(e);
 });
 
+// ---------- Defectos de la revisión ----------
+/** Lo que hace otra ventana del mismo equipo: escribe en la memoria y el navegador avisa a esta. avisa: false = el aviso aún no llega. */
+const otraVentana = (e, cambios, avisa = true) => e.page.evaluate(([c, a]) => {
+  for (const [k, v] of Object.entries(c)) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
+  if (a) window.dispatchEvent(new StorageEvent('storage', { key: 'SL_CMMS_DB_v2', newValue: c.SL_CMMS_DB_v2 }));
+}, [cambios, avisa]);
+const memoria = e => e.page.evaluate(() => Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)])));
+const cuenta = nube => ['meal.employees', 'events', 'workOrders', 'history', 'config.crew', 'machines'].map(k => nube.nueva(k).length).join();
+const cerrada = nube => { nube.nuevas = new Map(); nube.soloLectura = true; };
+
+await caso('14) Importar un respaldo de antes de la limpieza no regresa repetidos ni lo borrado', async () => {
+  const nube = nubeSucia(), a = await equipo(nube, { sesion: true });
+  await a.evento('se va a borrar'); await quieto(a);
+  const viejo = await a.respaldo();
+  const borrarHistorial = (e, d) => e.page.evaluate(x => window.historyDeleteRow(JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).history.findIndex(h => h[3] === x)), d);
+  await a.evento('borrado antes de limpiar'); await quieto(a);
+  const medio = await a.respaldo();
+  await borrarHistorial(a, 'borrado antes de limpiar'); await quieto(a);
+  cerrada(nube);
+  await limpiar(a, nube); await quieto(a);
+  await borrarHistorial(a, 'se va a borrar'); await quieto(a);
+  const bien = cuenta(nube), historial = () => nube.nueva('history').map(f => f.datos.record[3]).sort().join();
+  check(bien === '1,4,1,1,1,103', 'después de limpiar: ' + bien);
+  for (const [modo, texto] of [['importarJuntar', viejo], ['importarIgual', viejo], ['importarJuntar', medio], ['importarIgual', medio]]) {
+    await a.ventana(texto);
+    if (modo === 'importarJuntar') check(/sale aquí como nuevo, pero al sincronizar se reconoce/.test(await a.texto('modalBody')), 'la ventana no promete como nuevo lo que no lo será');
+    await a.tocar(modo);
+    await a.aviso(modo === 'importarJuntar' ? 'Respaldo juntado' : 'Respaldo restaurado');
+    await quieto(a); await quieto(a);
+    const d = await a.db();
+    check(cuenta(nube) === bien && historial() === 'paro repetido' && [d.meal.employees.length, d.events.length, d.workOrders.length, d.history.length].join() === '1,4,1,1', modo + ': nada se repite y lo borrado sigue borrado: ' + cuenta(nube) + ' · ' + historial());
+  }
+  check(a.preguntas.some(p => /lo que ya se borró ahí sigue borrado, salvo lo que se corrigió después de borrarse\./.test(p)), 'y la pregunta dice exactamente eso');
+  check(!!await guardar(a, 'SL_SUPABASE_TABLA_NUEVA_V1'), 'el equipo vuelve a quedar en la tabla nueva');
+  errores(a);
+  await cerrar(a);
+});
+
+await caso('15) Otra ventana ya pasó a la tabla nueva: esta no sube otra vez lo de antes', async () => {
+  const nube = nubeSucia(), a = await equipo(nube, { sesion: true }), b = await equipo(nube, { sesion: true });
+  await quieto(a); await quieto(b);
+  // c es la segunda ventana de b: la misma memoria.
+  const c = await equipo(nube, { guardado: await memoria(b) });
+  cerrada(nube);
+  await limpiar(a, nube); await quieto(a); await quieto(c);
+  const bien = cuenta(nube);
+  await otraVentana(b, await memoria(c), false);
+  await quieto(b); await quieto(b);
+  const d = await b.db();
+  check(cuenta(nube) === bien && [d.meal.employees.length, d.events.length, d.workOrders.length].join() === '1,2,1', 'sigue uno de cada uno: ' + cuenta(nube) + ' · ' + [d.meal.employees.length, d.events.length, d.workOrders.length].join());
+  await b.evento('después'); await quieto(b);
+  check(nube.nueva('events').length === 3, 'y lo que captura después sí sube');
+  errores(a, b, c);
+  await cerrar(a, b, c);
+});
+
+await caso('16) Pasar a la tabla nueva solo con la de hoy cerrada', async () => {
+  const nube = nubeSucia(), a = await equipo(nube, { sesion: true });
+  await quieto(a);
+  nube.nuevas = new Map();
+  const foto = JSON.stringify([...nube.filas]), estadoLimpieza = async () => (await a.texto('limpieza')).slice(0, 700);
+  await limpiar(a, nube);
+  check(/todavía acepta cambios\. Corre primero el archivo 2-cerrar-tabla-vieja\.sql/.test(await estadoLimpieza()) && !nube.nuevas.size && !a.preguntas.some(p => /¿Pasar\?/.test(p)), 'abierta: se detiene antes de preguntar y dice qué correr');
+  check(JSON.stringify([...nube.filas]) === foto, 'y comprobarlo no cambió ni un dato ni una hora de la tabla de hoy');
+  const probar = async () => { await a.boton('Pasar a la tabla nueva', '#limpieza'); await a.page.waitForFunction(() => !/Revisando|Pasando|Comprobando/.test(document.getElementById('limpieza').textContent)); };
+  nube.cambiar = async () => { throw new Error('Failed to fetch'); };
+  await probar();
+  check(/No se pudo comprobar si la tabla de hoy ya está cerrada\. Se cortó la conexión\./.test(await estadoLimpieza()) && !nube.nuevas.size, 'sin red: se detiene y lo dice');
+  nube.cambiar = async () => ({ error: { code: '57014', message: 'canceling statement' } });
+  await probar();
+  check(/No se pudo comprobar.*La nube respondió: canceling statement/.test(await estadoLimpieza()) && !nube.nuevas.size, 'otro error: también');
+  delete nube.cambiar;
+  nube.soloLectura = true;
+  await probar();
+  check(/registros comprobados en la tabla nueva/.test(await estadoLimpieza()) && JSON.stringify([...nube.filas]) === foto, 'cerrada: pasa');
+  errores(a);
+  await cerrar(a);
+  // Tabla de hoy vacía y cerrada: se sabe igual, sin meterle nada.
+  const sola = new Nube();
+  cerrada(sola);
+  const v = await equipo(sola, { sesion: true });
+  await v.ir('tarjetas');
+  await v.page.evaluate(() => { window.abrirLimpieza(); window.ensayarLimpieza(); });
+  await v.page.waitForFunction(() => /Ensayo listo/.test(document.getElementById('limpieza').textContent));
+  await v.boton('Pasar a la tabla nueva', '#limpieza');
+  await v.page.waitForFunction(() => /Listo:|No se cambió nada/.test(document.querySelector('#limpieza [role=status]')?.textContent || '') && !/Ensayo/.test(document.querySelector('#limpieza [role=status]').textContent));
+  check(/Listo:/.test(await v.texto('limpieza')) && sola.filas.size === 0, 'con la tabla de hoy vacía y cerrada también pasa');
+  errores(v);
+  await cerrar(v);
+});
+
+await caso('17) Lista editada con la 1.3.0: no se impone a los demás hasta confirmarla', async () => {
+  const fabrica = async () => { const e = await equipo(); const l = (await e.db()).machines.map(m => ({ area: m.area, code: m.id, dailyKg: m.dailyTarget || 0 })); await cerrar(e); return l; };
+  const base = JSON.stringify({ machines: [], workOrders: [], history: [], events: [] }), lista = await fabrica();
+  const con = hacer => ({ guardado: { SL_CMMS_DB_v2: base, SL_MACHINE_DB_CUSTOM: JSON.stringify(hacer(lista.map(m => ({ ...m })))) }, sesion: true });
+  const kg = (l, code, n) => { l.find(m => m.code === code).dailyKg = n; return l; };
+  const nube = new Nube(), limpio = await equipo(nube, { sesion: true });
+  await quieto(limpio);
+  const a = await equipo(nube, con(l => kg(l, 'BK-1', 2100).filter(m => m.code !== 'BK-2').concat({ area: 'Cam', code: 'BK-9', dailyKg: 900 }))), b = await equipo(nube, con(l => kg(l, 'BK-1', 22000)));
+  for (const e of [a, b, limpio, a, b]) await quieto(e);
+  const ver = async (e, code) => { const m = (await e.db()).machines.find(x => x.id === code); return m ? m.dailyTarget : 'no'; };
+  const todas = async e => [await ver(e, 'BK-1'), await ver(e, 'BK-2'), await ver(e, 'BK-9')].join();
+  check(nube.de('catalogo').length === 0 && !nube.de('machines').some(f => f.datos.record.id === 'BK-9' || [2100, 22000].includes(f.datos.record.dailyTarget)), 'al convertir no sube nada de esas listas');
+  check([await todas(a), await todas(b), await todas(limpio)].join(' ') === '2100,no,900 22000,2000,no 2000,2000,no', 'cada equipo sigue con la suya: ' + [await todas(a), await todas(b), await todas(limpio)].join(' '));
+  await a.ir('tarjetas');
+  const t = await a.texto('mdbSinConfirmar');
+  check(/3 máquina\(s\) de este equipo no están igual/.test(t) && /BK-1Kg por día: 2,100 \(en la lista: 2,000\)/.test(t) && /BK-2Quitada/.test(t) && /BK-9Agregada en CAM, kg por día: 900/.test(t), 'el aviso dice qué difiere en cada una: ' + t.slice(0, 420));
+  await a.abrir(); await quieto(a); await a.ir('tarjetas');
+  check(/3 máquina/.test(await a.texto('mdbSinConfirmar')) && nube.de('catalogo').length === 0, 'sigue sin confirmar al cerrar y abrir');
+  // La baja se descarta; el resto se comparte.
+  await a.page.evaluate(() => { [...document.querySelector('#mdbSinConfirmar [data-maquina="CAM:BK-2"]').querySelectorAll('button')].find(x => x.textContent === 'La de la lista').click(); });
+  await quieto(a);
+  check(await todas(a) === '2100,2000,900' && nube.de('catalogo').length + nube.de('catalogo', true).length === 0, 'dejar la de la lista no manda nada a la nube');
+  await a.boton('Confirmar y compartir las 2', '#mdbSinConfirmar');
+  check(a.preguntas.some(p => /todos los equipos/.test(p) && /Se agregan o cambian: BK-1, BK-9\./.test(p)), 'antes de compartir pregunta con la lista');
+  for (const e of [a, limpio, b]) await quieto(e);
+  check(await todas(limpio) === '2100,2000,900' && !await a.texto('mdbSinConfirmar'), 'ya confirmadas llegan a los demás');
+  // b tenía otros kg: se le pregunta, no gana el texto más largo ni el último.
+  await b.ir('tarjetas');
+  check(await todas(b) === '22000,2000,900' && /BK-1Kg por día: 22,000 \(en la nube: 2,100\)/.test(await b.texto('mdbSinConfirmar')) && /1 no coinciden con lo que ya hay en la nube/.test(await b.texto('mdbSinConfirmar')), 'kg distintos: se enseñan los dos y cada quien sigue con el suyo: ' + await todas(b));
+  await b.boton('La de la nube', '#mdbSinConfirmar');
+  for (const e of [b, a]) await quieto(e);
+  check(await todas(b) === '2100,2000,900' && await todas(a) === '2100,2000,900' && !await b.texto('mdbSinConfirmar'), 'queda la que eligió');
+  nube.envios.length = 0;
+  for (const e of [a, b, limpio]) await quieto(e);
+  check(nube.envios.length === 0, 'y nadie tiene nada más que subir');
+  const c = await equipo(nube, con(l => kg(l, 'BK-3', 1)));
+  await quieto(c);
+  await c.page.evaluate(() => { document.getElementById('supabaseSignOut').click(); });
+  await c.page.waitForFunction(() => !localStorage.getItem('prueba-sesion'));
+  check(c.preguntas.some(p => /Falta por enviar: hay máquinas de este equipo que faltan de confirmar/.test(p)), 'con máquinas sin confirmar, cerrar sesión no ofrece borrar el equipo');
+  errores(a, b, c, limpio);
+  await cerrar(a, b, c, limpio);
+});
+
+await caso('18) Memoria llena al pasar de tabla: el choque no se pierde', async () => {
+  const nube = nubeSucia(), a = await equipo(nube, { sesion: true }), b = await equipo(nube, { sesion: true });
+  await quieto(a); await quieto(b);
+  nube.sinSubida = true;
+  await b.page.evaluate(() => window.teamSetField('Persona Uno', 'rol', 'De B'));
+  await espera(1400);
+  nube.sinSubida = false;
+  // En la nube alguien la cambió todavía después: en b gana la de la nube y lo suyo solo queda en el choque.
+  const tarde = new Date(Date.now() + 60000).toISOString(), p = nube.de('meal.employees').find(f => f.datos.record.nombre === 'persona uno');
+  nube.filas.set(p.id, { ...p, actualizado_en: tarde, datos: { ...p.datos, record: { ...p.datos.record, rol: 'De la nube' }, clientUpdatedAt: tarde } });
+  cerrada(nube);
+  await limpiar(a, nube);
+  const llenar = clave => b.page.evaluate(k => {
+    if (!window.__guardar) { window.__guardar = Storage.prototype.setItem; Storage.prototype.setItem = function (x, v) { if (x === window.__sinLugar) throw new DOMException('lleno', 'QuotaExceededError'); return window.__guardar.call(this, x, v); }; }
+    window.__sinLugar = k;
+  }, clave);
+  for (const clave of ['SL_CHOQUES_TABLA_NUEVA_V1', 'SL_CMMS_DB_v2']) {
+    await llenar(clave); await quieto(b);
+    check(/no cupo en este equipo\. Nada cambió/.test(await estado(b)) && !await guardar(b, 'SL_SUPABASE_TABLA_NUEVA_V1') && !await guardar(b, 'SL_CHOQUES_TABLA_NUEVA_V1') && (await b.db()).meal.employees.some(x => x.rol === 'De B'), 'sin lugar para ' + (clave === 'SL_CMMS_DB_v2' ? 'los datos' : 'el choque') + ': no cambia nada y lo dice');
+  }
+  await llenar(''); await quieto(b);
+  await b.ir('tarjetas');
+  const t = await b.texto('mdbAvisos');
+  check(/1 registro\(s\) que este equipo no había subido chocan/.test(t) && /De B/.test(t) && /De la nube/.test(t), 'con lugar otra vez, el choque se enseña');
+  errores(a, b);
+  await cerrar(a, b);
+});
+
+await caso('19) Tablero del mes: dos equipos sin red suman sus marcas y lo quitado sigue quitado', async () => {
+  const nube = new Nube(), a = await equipo(nube, { sesion: true }), b = await equipo(nube, { sesion: true });
+  const marcar = async (e, ...ids) => { await e.ir('mtCalendar'); for (const id of ids) await e.page.evaluate(x => document.querySelector(`#mtPmPlant [data-id="${x}"]`).click(), id); await espera(5); };
+  const hechas = async e => [...new Set((await e.db()).pmChecks.filter(x => x._syncKind === 'pmBoard').flatMap(x => Object.keys(x.board.done)))].sort().join();
+  const todos = async () => { for (const e of [a, b, a, b]) await quieto(e); return [await hechas(a), await hechas(b), ...nube.de('pmChecks').map(f => Object.keys(f.datos.record.board.done).sort().join())].join(' | '); };
+  await marcar(a, 'CAM:BK-1', 'CAM:BK-2');
+  let r = await todos();
+  check(r === Array(3).fill('CAM:BK-1,CAM:BK-2').join(' | '), 'punto de partida: ' + r);
+  nube.sinSubida = true;
+  await marcar(a, 'CAM:BK-3'); await marcar(b, 'DIM:BM-2'); await espera(1400);
+  nube.sinSubida = false;
+  r = await todos();
+  check(r === Array(3).fill('CAM:BK-1,CAM:BK-2,CAM:BK-3,DIM:BM-2').join(' | '), 'las marcas de los dos: ' + r);
+  // Ahora el orden contrario, y uno quita una que el otro todavía tiene.
+  nube.sinSubida = true;
+  await marcar(b, 'DIM:BM-3', 'CAM:BK-1'); await marcar(a, 'CAM:BK-5'); await espera(1400);
+  nube.sinSubida = false;
+  for (const e of [b, a]) await quieto(e);
+  r = await todos();
+  check(r === Array(3).fill('CAM:BK-2,CAM:BK-3,CAM:BK-5,DIM:BM-2,DIM:BM-3').join(' | '), 'la quitada no regresa: ' + r);
+  await marcar(a, 'CAM:BK-1');
+  r = await todos();
+  check(/^CAM:BK-1,/.test(r) && new Set(r.split(' | ')).size === 1, 'se puede volver a marcar');
+  nube.envios.length = 0;
+  await todos();
+  check(nube.envios.length === 0, 'y no se lo pasan uno al otro');
+  // Una versión anterior quita una marca sin dejar hora: si aquí no cambió nada, se respeta.
+  const f = nube.de('pmChecks')[0], t = new Date(Date.now() + 2000).toISOString(), { 'CAM:BK-2': _fuera, ...done } = f.datos.record.board.done;
+  nube.filas.set(f.id, { ...f, actualizado_en: t, datos: { ...f.datos, record: { ...f.datos.record, board: { ...f.datos.record.board, done } }, clientUpdatedAt: t } });
+  r = await todos();
+  check(!/CAM:BK-2/.test(r), 'lo que quitó una versión anterior sigue quitado: ' + r);
+  // Deshacer el quitar la regresa en los dos.
+  await marcar(a, 'CAM:BK-3'); await quieto(a); await quieto(b);
+  await a.page.evaluate(() => window.undoLastChange());
+  nube.sinSubida = true; await marcar(b, 'CAM:BK-8'); await espera(1400); nube.sinSubida = false;
+  r = await todos();
+  check(/CAM:BK-3/.test(r) && /CAM:BK-8/.test(r) && new Set(r.split(' | ')).size === 1, 'deshacer la quitada cuenta en los dos: ' + r);
+  errores(a, b);
+  await cerrar(a, b);
+});
+
+await caso('20) Borrar no le gana a lo que otro corrigió después', async () => {
+  const nube = new Nube(), a = await equipo(nube, { sesion: true }), b = await equipo(nube, { sesion: true });
+  for (const d of ['uno', 'dos', 'tres']) await a.evento(d);
+  await quieto(a); await quieto(b);
+  const lugar = async (e, d) => (await e.db()).history.findIndex(h => h[3] === d);
+  const quitar = async (e, d) => e.page.evaluate(i => window.historyDeleteRow(i), await lugar(e, d)), corregir = async (e, d, x) => e.page.evaluate(([i, t]) => window.historyEditDesc(i, t), [await lugar(e, d), x]);
+  const lista = async e => (await e.db()).history.map(h => h[3]).sort().join();
+  nube.sinSubida = true;
+  await corregir(b, 'dos', 'dos de b'); await espera(20);
+  await quitar(a, 'uno'); await quitar(a, 'dos'); await espera(20);
+  await corregir(b, 'uno', 'uno corregido'); await espera(1400);
+  nube.sinSubida = false;
+  for (const e of [a, b, a, b]) await quieto(e);
+  check([await lista(a), await lista(b), nube.de('history').map(f => f.datos.record[3]).sort().join()].join(' ') === Array(3).fill('tres,uno corregido').join(' '), 'la corrección posterior se queda en todos; la anterior al borrado, no: ' + await lista(a) + ' · ' + await lista(b));
+  // Un equipo con el reloj atrasado también puede borrar.
+  await b.page.evaluate(() => localStorage.setItem('prueba-salto', String(-3600000)));
+  await quitar(b, 'tres');
+  for (const e of [b, a, b]) await quieto(e);
+  check(await lista(a) === 'uno corregido' && await lista(b) === 'uno corregido', 'con el reloj atrasado, lo borrado sigue borrado: ' + await lista(a) + ' · ' + await lista(b));
+  errores(a, b);
+  await cerrar(a, b);
+});
+
+await caso('21) Dos ventanas abiertas: ninguna borra lo que guardó la otra', async () => {
+  const nube = new Nube(), e = await equipo(nube);
+  for (const d of ['uno', 'dos']) await e.evento(d);
+  const c = await equipo(nube, { guardado: await memoria(e) }); // la otra ventana: la misma memoria
+  await c.evento('de la otra');
+  await c.page.evaluate(() => window.historyDeleteRow(JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).history.findIndex(h => h[3] === 'uno')));
+  await otraVentana(e, await memoria(c));
+  await e.evento('de esta');
+  const d = await e.db(), eventos = d.events.map(x => x.desc).sort().join();
+  check(eventos === 'de esta,de la otra,dos,uno' && d.history.map(h => h[3]).sort().join() === 'de esta,de la otra,dos', 'quedó lo de las dos: ' + eventos + ' · historial: ' + d.history.map(h => h[3]).sort().join());
+  await espera(50);
+  await e.page.evaluate(() => window.undoLastChange());
+  check((await e.db()).events.map(x => x.desc).sort().join() === 'de la otra,dos,uno', 'Deshacer quita solo lo de esta ventana');
+  await e.page.evaluate(() => localStorage.setItem('prueba-sesion', '1'));
+  // Otra vez atrasada: al sincronizar tampoco regresa lo que la otra borró.
+  const f = await equipo(nube, { guardado: await memoria(e) });
+  await quieto(f); await quieto(e);
+  await f.page.evaluate(() => localStorage.removeItem('prueba-sesion'));
+  await f.page.evaluate(() => window.historyDeleteRow(JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).history.findIndex(h => h[3] === 'dos')));
+  await otraVentana(e, { ...await memoria(f), 'prueba-sesion': '1' });
+  await quieto(e); await quieto(e);
+  check((await e.db()).history.map(h => h[3]).join() === 'de la otra' && nube.de('history').map(x => x.datos.record[3]).join() === 'de la otra', 'lo que borró la otra ventana queda borrado también en la nube: ' + nube.de('history').map(x => x.datos.record[3]).join());
+  errores(e, c, f);
+  await cerrar(e, c, f);
+});
+
 await terminar();

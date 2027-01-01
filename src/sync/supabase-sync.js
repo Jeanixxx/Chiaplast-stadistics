@@ -5,7 +5,7 @@ import { createClient } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
-import { loadFinConfig, save, saveHooks, toast } from '../core/ui.js';
+import { juntarOtraVentana, loadFinConfig, save, saveHooks, toast } from '../core/ui.js';
 
 import { estaBloqueado } from '../core/bloqueo.js';
 
@@ -17,13 +17,13 @@ import { CLAVE_CHOQUES, juntarChoques, pasarATablaNueva } from '../data/cambio-t
 
 import { abrirBase } from '../data/diario.js';
 
-import { AJUSTES, COLECCIONES, asegurarIds, conMarcas, firma, ganaRemoto, horaDe, idAjuste, idDe, leer, leerFilaNube, poner, sinMarcas } from '../data/registros.js';
+import { AJUSTES, COLECCIONES, asegurarIds, compararEnEspera, conMarcas, firma, ganaRemoto, horaDe, idAjuste, idDe, leer, leerFilaNube, poner, sinMarcas } from '../data/registros.js';
 
-import { crearRespaldo } from '../data/respaldo.js';
+import { CLAVE_TABLA, crearRespaldo } from '../data/respaldo.js';
 
 import { filaDe, syncMachines } from '../domain/machines.js';
 
-import { zonaDe } from '../domain/catalogo.js';
+import { anotarQuitadas, enEspera, esTablero, filaParaTodos, juntarTableros, zonaDe } from '../domain/catalogo.js';
 
 import { idFijo } from '../domain/uuid.js';
 
@@ -45,10 +45,10 @@ const TABLA_NUEVA = 'chiaplast_registros'; // se crea a mano con supabase/etapa-
 /** Fila que dice que la tabla nueva ya está completa (la pone features/limpieza.js después de comprobarla). */
 const MARCA = idFijo('marca', 'lista');
 
-/** Este equipo ya usa la tabla nueva. No se quita: regresar solo traería de vuelta lo que se limpió. */
-const CLAVE_TABLA = 'SL_SUPABASE_TABLA_NUEVA_V1';
-
 const tablaEnUso = () => { try { return localStorage.getItem(CLAVE_TABLA) ? TABLA_NUEVA : TABLA_VIEJA; } catch { return TABLA_VIEJA; } };
+
+/** Lo que esta ventana tiene en memoria ya está reconocido en la tabla nueva. Otra ventana pudo pasar el equipo mientras esta seguía abierta. */
+let memoriaNueva = tablaEnUso() === TABLA_NUEVA;
 
 /** Registros por envío: con miles de filas uno solo puede pasarse del límite de la nube y no entrar nada. */
 const LOTE = 500;
@@ -62,6 +62,12 @@ const TIMES_KEY = 'SL_SUPABASE_SINGLETON_TIMES_V1';
 
 /** Registros que volvieron después de borrarse (Deshacer, o una persona dada de alta otra vez): id -> hora. */
 const REVIVIDOS_KEY = 'SL_SUPABASE_REVIVIDOS_V1';
+
+/** Hora de cada tablero mensual la última vez que este equipo y la nube tuvieron lo mismo: id -> hora. Dice si cambió aquí, allá o en los dos. */
+const TABLEROS_KEY = 'SL_SUPABASE_TABLEROS_V1';
+
+/** Huella de una máquina que la persona todavía no confirma: no viaja ni cuenta como cambio. */
+const EN_ESPERA = 'sin confirmar';
 
 const supabase = createClient && !PRUEBA
     ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -215,7 +221,7 @@ function cleanRecord(row) {
   }
 
 function collectionEntries() {
-    const out = [];
+    const out = [], espera = new Set((Array.isArray(state.db.catalogo) ? state.db.catalogo : []).filter(enEspera).map(c => c.id));
     COLLECTIONS.forEach(col => {
       const rows = col.get();
       if (!Array.isArray(rows)) return;
@@ -223,7 +229,8 @@ function collectionEntries() {
         if (!row || typeof row !== 'object') return;
         const id = idDe(row);
         if (!id) return;
-        out.push({ collection: col.key, id, row, record: cleanRecord(row), updatedAt: horaDe(row) });
+        const falta = espera.size > 0 && espera.has(col.key === 'catalogo' ? row.id : col.key === 'machines' ? row.lista : null);
+        out.push({ collection: col.key, id, row, record: cleanRecord(falta ? filaParaTodos(row) : row), updatedAt: horaDe(row), falta });
       });
     });
     SINGLETONS.forEach(item => {
@@ -235,7 +242,7 @@ function collectionEntries() {
     return out;
   }
 
-const huella = item => (item.singleton ? firma(item.collection, item.record) : JSON.stringify(item.record));
+const huella = item => (item.falta ? EN_ESPERA : item.singleton ? firma(item.collection, item.record) : JSON.stringify(item.record));
 
 function snapshotNow() {
     const map = new Map();
@@ -265,6 +272,18 @@ function anotarRevividos(ids, ahora) {
     try { localStorage.setItem(REVIVIDOS_KEY, JSON.stringify(r)); } catch {}
   }
 
+/** Horas que tenían los registros en lo último guardado: 'coleccion:id' -> hora. */
+function horasGuardadas() {
+    const horas = new Map();
+    let antes = null;
+    try { antes = JSON.parse(state._prevDbJson || 'null'); } catch {}
+    if (antes) COLECCIONES.forEach(k => (Array.isArray(leer(antes, k)) ? leer(antes, k) : []).forEach(fila => horas.set(k + ':' + idDe(fila), horaDe(fila))));
+    return horas;
+  }
+
+/** Nunca antes que lo que había: con el reloj atrasado, un cambio de hoy parecería más viejo que lo que corrige. */
+const despuesDe = (ahora, ...horas) => new Date(Math.max(Date.parse(ahora), ...horas.map(h => (Date.parse(h || '') || 0) + 1))).toISOString();
+
 function markLocalChanges() {
     if (syncingRemote || typeof state.db === 'undefined' || !state.db) return;
     asegurarIds(state.db);
@@ -273,7 +292,8 @@ function markLocalChanges() {
     const pending = getPendingDeletions(), pendingKeys = new Set(pending.map(claveDe)), vuelven = [];
     current.forEach(item => {
       const previous = lastSnapshot?.get(claveDe(item));
-      if (!lastSnapshot || previous === huella(item)) return;
+      if (!lastSnapshot || item.falta || previous === huella(item)) return;
+      if (previous && esTablero(item.row)) anotarQuitadas(JSON.parse(previous), item.row);
       if (item.singleton) singletonTimestamp(item.collection, now);
       else if (Array.isArray(item.row)) item.row.splice(0, item.row.length, ...conMarcas(item.row, item.id, now));
       else item.row._cloudUpdatedAt = now;
@@ -283,10 +303,12 @@ function markLocalChanges() {
     if (lastSnapshot) {
       const currentKeys = new Set(current.map(claveDe));
       const quedan = pending.filter(item => !currentKeys.has(claveDe(item))); // volvió con Deshacer: ya no se borra
-      lastSnapshot.forEach((_, key) => {
-        if (currentKeys.has(key) || pendingKeys.has(key)) return;
+      let horas = null;
+      lastSnapshot.forEach((antes, key) => {
+        if (currentKeys.has(key) || pendingKeys.has(key) || antes === EN_ESPERA) return;
         const split = key.indexOf(':');
-        quedan.push({ collection: key.slice(0, split), id: key.slice(split + 1), deletedAt: now });
+        horas ||= horasGuardadas();
+        quedan.push({ collection: key.slice(0, split), id: key.slice(split + 1), deletedAt: despuesDe(now, horas.get(key)) });
       });
       setPendingDeletions(quedan);
       anotarRevividos(vuelven, now);
@@ -365,13 +387,24 @@ function toCloudRow(item) {
     };
   }
 
+/** Lo recibido no es un cambio de este equipo: si la subida falla, el siguiente guardado no debe ponerle la hora de ahora. */
+function noSonMios(recibidos) {
+    if (!lastSnapshot || !recibidos.length) return;
+    const foto = snapshotNow(), claves = recibidos.map(({ collection, id }) => collection + ':' + (findSingleton(collection) ? idAjuste(collection) : id));
+    [...foto.keys(), ...lastSnapshot.keys()].forEach(key => { if (key.startsWith('machines:')) claves.push(key); });
+    claves.forEach(key => { if (foto.has(key)) lastSnapshot.set(key, foto.get(key)); else lastSnapshot.delete(key); });
+  }
+
+/** Lo que se juntó de otra ventana: [{ ruta, id }]. */
+const deOtraVentana = recibidos => noSonMios(recibidos.map(({ ruta, id }) => ({ collection: id ? ruta : Object.keys(AJUSTES).find(k => AJUSTES[k] === ruta) || ruta, id })));
+
 /**
  * Pone en este equipo lo más nuevo de la nube. Las máquinas no se reciben: salen de la lista (colección «catalogo»), y así
  * los repetidos que dejaron las versiones anteriores no aparecen ni se reenvían.
  */
 function mergeRemote(rows) {
     let changed = false;
-    const remoteById = new Map(), recibidos = [], revividos = readMeta(REVIVIDOS_KEY);
+    const remoteById = new Map(), recibidos = [], revividos = readMeta(REVIVIDOS_KEY), subidos = readMeta(TABLEROS_KEY);
     const pendientes = new Map(getPendingDeletions().map(item => [item.id, item]));
     (rows || []).forEach(row => {
       const item = leerFilaNube(row);
@@ -391,7 +424,8 @@ function mergeRemote(rows) {
       const remoteTime = ms(remote.updatedAt), localTime = ms(singleton ? singletonTimestamp(remote.collection) : horaDe(local));
       if (remote.deleted) {
         if (local == null) return;
-        if (singleton ? remote.id !== idAjuste(remote.collection) || localTime >= remoteTime : ms(revividos[remote.id]) >= remoteTime && revividos[remote.id]) return;
+        // Un borrado no le gana a lo que se corrigió aquí después: el registro se queda y vuelve a subir.
+        if (singleton ? remote.id !== idAjuste(remote.collection) || localTime >= remoteTime : enEspera(local) || localTime > remoteTime || (ms(revividos[remote.id]) >= remoteTime && revividos[remote.id])) return;
         removeLocalRecord(remote.collection, remote.id);
         recibidos.push(remote);
         changed = true;
@@ -403,16 +437,28 @@ function mergeRemote(rows) {
         if (!borrado || ms(borrado.deletedAt) < remoteTime) poner1(remote);
         return;
       }
+      if (enEspera(local)) { // no gana ninguna: si dicen lo mismo queda la de la nube; si no, se enseñan las dos y la persona decide
+        const antes = local._enNube;
+        if (compararEnEspera(local, remote.record)) poner1(remote);
+        else if (!antes || firma('catalogo', antes) !== firma('catalogo', remote.record)) { recibidos.push(remote); changed = true; }
+        return;
+      }
+      if (esTablero(local) && esTablero(remote.record)) {
+        const k = remote.collection, mio = cleanRecord(local), subido = subidos[remote.id];
+        if (firma(k, mio) === firma(k, remote.record)) { if (horaDe(local) !== remote.updatedAt) poner1(remote); return; }
+        // Cambió aquí y en otro equipo desde la última vez que se vieron: se suman las marcas de los dos.
+        if (remote.updatedAt !== subido && (horaDe(local) !== subido || localTime > remoteTime)) {
+          const junta = juntarTableros(mio, remote.record);
+          if (firma(k, junta) === firma(k, remote.record)) poner1(remote);
+          else if (firma(k, junta) !== firma(k, mio) || localTime <= remoteTime) poner1({ ...remote, record: junta, updatedAt: despuesDe(new Date().toISOString(), remote.updatedAt, horaDe(local)) });
+          return;
+        }
+      }
       if (remoteTime > localTime || (remoteTime === localTime && firma(remote.collection, remote.record) !== firma(remote.collection, cleanRecord(local))
         && ganaRemoto(remote.collection, cleanRecord(local), remote.record))) poner1(remote);
     });
     if (recibidos.some(r => r.collection === 'catalogo')) syncMachines();
-    // Lo recibido no es un cambio de este equipo: si la subida falla, el siguiente guardado no debe ponerle la hora de ahora.
-    if (lastSnapshot && recibidos.length) {
-      const foto = snapshotNow(), claves = recibidos.map(({ collection, id }) => collection + ':' + (findSingleton(collection) ? idAjuste(collection) : id));
-      [...foto.keys(), ...lastSnapshot.keys()].forEach(key => { if (key.startsWith('machines:')) claves.push(key); });
-      claves.forEach(key => { if (foto.has(key)) lastSnapshot.set(key, foto.get(key)); else lastSnapshot.delete(key); });
-    }
+    noSonMios(recibidos);
     anotarRecibido(state.db, recibidos.map(({ collection, id }) => (findSingleton(collection) ? { ruta: AJUSTES[collection] || collection, id: '' } : { ruta: collection, id })));
     return { changed, remoteById };
   }
@@ -444,8 +490,10 @@ const incompleto = (leidas, total, motivo) => new Error('Incompleto, no se subi�
 /** Hace una consulta: un corte de red puede llegar como error o como excepción. */
 const pedir = consulta => Promise.resolve(consulta).catch(error => ({ data: null, error }));
 
+const deRed = error => /fetch|network|load failed|timeout|aborted/i.test(error?.message || '') || !error?.message;
+
 /** Un corte de red se explica solo; otro motivo (permisos, tabla) sí se dice. */
-const motivoDe = error => (/fetch|network|load failed|timeout|aborted/i.test(error?.message || '') || !error?.message ? '' : 'La nube respondió: ' + error.message);
+const motivoDe = error => (deRed(error) ? '' : 'La nube respondió: ' + error.message);
 
 /**
  * Lee TODAS las filas de una tabla o lanza un error. La API entrega como máximo cierto número de filas por respuesta
@@ -505,8 +553,13 @@ async function subir(tabla, filas, soloNuevas = false) {
  * Mientras no exista no se nota nada: la nube responde que no la conoce y se sigue con la de hoy.
  */
 async function elegirTabla() {
-    if (tablaEnUso() === TABLA_NUEVA) return TABLA_NUEVA;
+    if (tablaEnUso() === TABLA_NUEVA) { // la pasó otra ventana: lo que esta tiene en memoria trae los identificadores de antes
+      if (!memoriaNueva) await cambiarDeTabla();
+      return TABLA_NUEVA;
+    }
     const { data, error } = await pedir(supabase.from(TABLA_NUEVA).select('id,datos').eq('id', MARCA).limit(1));
+    // Sin red no se sabe si ya está lista: no se usa la de hoy por si acaso.
+    if (error && deRed(error)) throw incompleto(0, 0);
     if (error || !data?.some(fila => fila.id === MARCA && fila.datos?.lista)) return TABLA_VIEJA;
     await cambiarDeTabla();
     return TABLA_NUEVA;
@@ -521,15 +574,22 @@ async function cambiarDeTabla() {
     } catch (error) { console.warn('[Tabla nueva] Sin copia en el equipo:', error); }
     if (estaBloqueado()) throw new Error('se está restaurando un respaldo.');
     asegurarIds(state.db);
+    juntarOtraVentana();
     const r = pasarATablaNueva({ db: state.db, nuevas: nuevas.filter(fila => fila.id !== MARCA), viejas, pendientes: getPendingDeletions(), ahora: new Date().toISOString() });
+    // Los choques primero: si no caben, no se cambia nada. Guardados después, un equipo lleno los perdería sin decirlo.
+    const noCupo = 'no cupo en este equipo. Nada cambió.', choquesAntes = localStorage.getItem(CLAVE_CHOQUES);
+    try { if (r.choques.length) localStorage.setItem(CLAVE_CHOQUES, JSON.stringify(juntarChoques(choquesAntes, r.choques))); } catch { throw new Error(noCupo); }
     syncingRemote = true;
     try {
       state.db = r.db;
       syncMachines();
-      if (!save({ sola: true })) throw new Error('no cupo en este equipo. Nada cambió.');
-      if (r.choques.length) localStorage.setItem(CLAVE_CHOQUES, JSON.stringify(juntarChoques(localStorage.getItem(CLAVE_CHOQUES), r.choques)));
+      if (!save({ sola: true })) {
+        try { if (choquesAntes === null) localStorage.removeItem(CLAVE_CHOQUES); else localStorage.setItem(CLAVE_CHOQUES, choquesAntes); } catch {}
+        throw new Error(noCupo);
+      }
       localStorage.setItem(CLAVE_TABLA, new Date().toISOString());
       setPendingDeletions(r.pendientes);
+      memoriaNueva = true;
     } finally { syncingRemote = false; }
     cambiarIds(state.db, r.mapa);
     lastSnapshot = snapshotNow();
@@ -557,12 +617,14 @@ async function syncAll() {
       const tabla = await elegirTabla(), cambiosAlEmpezar = cambios, revividos = readMeta(REVIVIDOS_KEY);
       const rows = await leerNube(tabla);
       if (estaBloqueado()) return; // se está restaurando un respaldo: la página va a recargar
+      if (tabla !== tablaEnUso()) { otraVuelta = true; return; } // otra ventana pasó el equipo a la tabla nueva mientras esta leía
+      juntarOtraVentana();
 
       const merged = mergeRemote(rows);
       status('Enviando cambios pendientes a la nube…', 'upload');
-      const localEntries = collectionEntries();
+      const todos = collectionEntries(), localEntries = todos.filter(item => !item.falta);
       // Un registro que sigue en este equipo (volvió con Deshacer, u otro equipo lo cambió después) ya no se borra de la nube.
-      const vivos = new Set(localEntries.map(item => item.id));
+      const vivos = new Set(todos.map(item => item.id));
       const pending = getPendingDeletions();
       const pendingByKey = new Map(pending.filter(item => !vivos.has(item.id) && !(tabla === TABLA_VIEJA && item.collection === 'machines')).map(item => [claveDe(item), item]));
       enviando = new Set([...pendingByKey.values()].map(item => item.id));
@@ -594,6 +656,7 @@ async function syncAll() {
       await subir(tabla, writes);
       // Lo que no se vio en la nube solo se agrega: si mientras tanto apareció, se queda el de la nube y se compara en la siguiente vuelta.
       await subir(tabla, nuevos, true);
+      try { localStorage.setItem(TABLEROS_KEY, JSON.stringify(Object.fromEntries(localEntries.filter(item => esTablero(item.record)).map(item => [item.id, item.updatedAt])))); } catch {}
       borradosNube = new Set(rows.filter(row => row?.datos?.deleted).map(row => row.id));
       pendingByKey.forEach(item => borradosNube.add(item.id));
       // Solo se quitan los borrados que se atendieron: lo que se borró mientras subía sigue en la lista para la siguiente vuelta.
@@ -614,7 +677,7 @@ async function syncAll() {
       }
       cambiosSubidos = cambiosAlEmpezar;
       lastSnapshot = snapshotNow();
-      status('Sincronización completada: ' + miles(collectionEntries().length) + ' registros operativos compartidos.', 'ok');
+      status('Sincronización completada: ' + miles(localEntries.length) + ' registros operativos compartidos.', 'ok');
       services.trasSincronizar();
       return true;
     } catch (err) {
@@ -666,6 +729,18 @@ Object.assign(services, {
     fila: toCloudRow,
     marcarLista: datos => subir(TABLA_NUEVA, [{ id: MARCA, tipo: 'diario', fecha_reporte: new Date().toISOString().slice(0, 10), area: '', maquina: '',
       datos: { _syncVersion: 1, collection: 'marca', lista: true, ...datos, clientUpdatedAt: new Date().toISOString() }, actualizado_en: new Date().toISOString() }]),
+    /**
+     * ¿La tabla de hoy ya está cerrada (supabase/etapa-3/2-cerrar-tabla-vieja.sql)? Se pide cambiar un registro que no existe en ella:
+     * la nube revisa el permiso igual y, si todavía lo da, no hay nada que cambie. Sirve también con la tabla vacía.
+     * 'si', 'no', o el motivo por el que no se supo.
+     */
+    viejaCerrada: async () => {
+      const { data } = await supabase.auth.getSession();
+      if (!data?.session) return 'No hay sesión iniciada.'; // sin sesión también se niega el permiso, aunque siga abierta
+      const { error } = await pedir(supabase.from(TABLA_VIEJA).update({ maquina: '' }).eq('id', MARCA));
+      if (!error) return 'no';
+      return sinPermiso(error) ? 'si' : motivoDe(error) || 'Se cortó la conexión.';
+    },
     /** La tabla nueva: 'no' existe o no se pudo ver, 'vacia', 'aMedias' (tiene filas, sin marca) o 'lista'. */
     estadoNueva: async () => {
       const { data, error, count } = await pedir(supabase.from(TABLA_NUEVA).select('id,datos', { count: 'exact' }).order('id', { ascending: true }).limit(1));
@@ -705,6 +780,7 @@ function installSaveHook() {
       if (!syncingRemote) markLocalChanges();
     });
     saveHooks.ajuste.push(marcarAjuste);
+    saveHooks.recibido.push(deOtraVentana);
     saveHooks.fail.push(() => {
       horasRecibidas = {};
       // La memoria ya volvió a lo último guardado. Finanzas no vive en la base: si tenía un cambio sin marcar, lo sigue teniendo.

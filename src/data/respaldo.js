@@ -16,6 +16,8 @@ export const CLAVE_FINANZAS = 'SL_FIN_CONFIG';
 export const CLAVE_FOTOS = 'CP_MAINT_NOTE_EVIDENCE_V1';
 export const CLAVE_BORRADOS = 'SL_SUPABASE_PENDING_DELETIONS_V1';
 export const CLAVE_HORAS_CONFIG = 'SL_SUPABASE_SINGLETON_TIMES_V1';
+/** Este equipo ya usa la tabla nueva de la nube, con lo suyo ya reconocido en ella (sync/supabase-sync.js). */
+export const CLAVE_TABLA = 'SL_SUPABASE_TABLA_NUEVA_V1';
 export const RE_LISTA_PREVENTIVOS = /^chiaplast-preventive-checklist-v1:\d{4}-\d{2}-\d{2}$/;
 export const RE_TABLERO_MES = /^mtto_pm_board_(\d{4}-\d{2})$/;
 /** Copias que la app vuelve a escribir sola a partir de la base (ver monthly-import.js). */
@@ -292,6 +294,7 @@ export function planDeRestauracion(almacen, dbActual, respaldo) {
     const ids = idsDe(db);
     plan.set(CLAVE_BORRADOS, JSON.stringify(borrados.filter(b => b && !ids.has(b.id) && !String(b.collection).startsWith('config.'))));
   }
+  plan.set(CLAVE_TABLA, null); // el archivo puede ser de antes de la limpieza: al recargar se vuelve a reconocer registro por registro
   // Van también las que hoy ya son iguales: si se corta la luz, en el disco puede haber quedado un valor anterior.
   return [...plan];
 }

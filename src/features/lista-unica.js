@@ -9,7 +9,9 @@ import { COPIA_LISTA, conversion } from '../core/convertir.js';
 
 import { descargarArchivo, esc, escAttr, argJs, save, toast } from '../core/ui.js';
 
-import { MACHINE_DB, SIN_PRECISAR, nombreArea } from '../domain/catalogo.js';
+import { MACHINE_DB, SIN_PRECISAR, deFabrica, enEspera, kgDe, nombreArea } from '../domain/catalogo.js';
+
+import { guardarEnLista } from '../domain/machines.js';
 
 import { numero } from '../domain/saneo.js';
 
@@ -105,6 +107,55 @@ export function resolverChoque(i, cual) {
 
 export function cerrarResumenLista() { try { localStorage.removeItem(CLAVE_RESUMEN); } catch {} services.renderAvisosLista(); }
 
+// ---------- Máquinas de la lista que se editó aquí con la versión anterior, sin confirmar ----------
+
+const sinConfirmar = () => (state.db.catalogo || []).filter(enEspera);
+const kilos = kg => (kgDe(kg) === null ? 'sin dato' : kgDe(kg).toLocaleString('es-MX'));
+
+/** Qué dice este equipo distinto de la nube o, si ahí no hay nada de esa máquina, de la lista de fábrica. */
+function enQueDifiere(c) {
+  const fabrica = deFabrica(c.id), otra = c._enNube || (fabrica && { ...fabrica, kg: fabrica.dailyKg }), donde = c._enNube ? 'en la nube' : 'en la lista';
+  if (c.baja) return 'Quitada' + (c._enNube ? ' (en la nube sigue: ' + nombreArea(otra.area) + ', kg por día: ' + kilos(otra.kg) + ')' : '');
+  if (!otra) return 'Agregada en ' + nombreArea(c.area) + ', kg por día: ' + kilos(c.kg);
+  if (otra.baja) return 'Está en este equipo (' + nombreArea(c.area) + ', kg por día: ' + kilos(c.kg) + ') y quitada ' + donde;
+  return [
+    kgDe(c.kg) !== kgDe(otra.kg) ? 'Kg por día: ' + kilos(c.kg) + ' (' + donde + ': ' + kilos(otra.kg) + ')' : '',
+    c.area !== otra.area ? 'Área: ' + nombreArea(c.area) + ' (' + donde + ': ' + nombreArea(otra.area) + ')' : '',
+    c.code !== otra.code ? 'Nombre: ' + c.code + ' (' + donde + ': ' + otra.code + ')' : '',
+  ].filter(Boolean).join('. ') || 'Igual que ' + donde;
+}
+const comoCambio = c => ({ id: c.id, area: c.area, code: c.code, dailyKg: c.kg, baja: !!c.baja });
+
+/** Comparte las que no chocan con la nube. Las que sí se deciden una por una. */
+export function compartirLista() {
+  const van = sinConfirmar().filter(c => !c._enNube), quitadas = van.filter(c => c.baja), otras = van.filter(c => !c.baja), nombres = l => l.map(c => c.code).join(', ');
+  if (!van.length) return;
+  if (!confirm('Estos cambios van a llegar a todos los equipos.\n' + (quitadas.length ? '\nSe quitan de la lista: ' + nombres(quitadas) + '.\n' : '') + (otras.length ? '\nSe agregan o cambian: ' + nombres(otras) + '.\n' : '') + '\n¿Compartir?')) return;
+  const bien = guardarEnLista(van.map(comoCambio));
+  services.render();
+  services.renderAvisosLista();
+  if (bien) toast('Listo: se comparten al sincronizar');
+}
+
+/** cual: 'aqui' comparte lo de este equipo; 'otra' deja lo de la nube o lo de la lista. */
+export function decidirMaquina(id, cual) {
+  const c = sinConfirmar().find(x => x.id === id);
+  if (!c) return;
+  const bien = cual === 'aqui' ? guardarEnLista([comoCambio(c)]) : c._enNube ? guardarEnLista([comoCambio({ ...c._enNube, id })]) : guardarEnLista([], [id]);
+  services.render();
+  services.renderAvisosLista();
+  if (bien) toast(c.code + (cual === 'aqui' ? ': se comparte lo de este equipo' : c._enNube ? ': quedó lo de la nube' : ': quedó como en la lista'));
+}
+
+function avisoSinConfirmar() {
+  const filas = sinConfirmar(), solas = filas.filter(c => !c._enNube).length, chocan = filas.length - solas;
+  if (!filas.length) return '';
+  return `<div class="notice" id="mdbSinConfirmar"><strong>${filas.length} máquina(s) de este equipo no están igual que en la lista de todos.</strong> Vienen de la lista que se editó aquí con la versión anterior. En este equipo siguen valiendo; los demás no las reciben hasta que las confirmes.${chocan ? ' <strong>' + chocan + ' no coinciden con lo que ya hay en la nube: di cuál vale.</strong>' : ''}
+      <div style="overflow:auto;max-height:360px"><table><thead><tr><th>Máquina</th><th>Qué cambia</th><th>¿Cuál vale?</th></tr></thead><tbody>${[...filas].sort((a, b) => Number(!!b._enNube) - Number(!!a._enNube)).map(c => `<tr data-maquina="${escAttr(c.id)}"><td><strong>${esc(c.code)}</strong></td><td>${esc(enQueDifiere(c))}</td>
+        <td><div class="actions"><button class="btn" type="button" onclick="decidirMaquina(${argJs(c.id)},'aqui')">La de este equipo</button><button class="btn" type="button" onclick="decidirMaquina(${argJs(c.id)},'otra')">${c._enNube ? 'La de la nube' : deFabrica(c.id) ? 'La de la lista' : 'Quitarla de aquí'}</button></div></td></tr>`).join('')}</tbody></table></div>
+      ${solas ? `<div class="actions mt"><button class="btn primary" type="button" onclick="compartirLista()">Confirmar y compartir ${solas === 1 ? 'la que no choca' : 'las ' + solas}${chocan && solas !== 1 ? ' que no chocan' : ''}</button></div>` : ''}</div>`;
+}
+
 let hayCopia = false;
 
 /** La copia de los datos como estaban antes de la lista única. */
@@ -119,13 +170,14 @@ export function renderAvisosLista() {
   const caja = document.getElementById('mdbAvisos');
   if (!caja) return;
   const h = min => (min / 60).toFixed(1) + ' h', resumen = leerClave(CLAVE_RESUMEN, null), dudosas = sinPrecisarTodos(), choques = leerClave(CLAVE_CHOQUES, []);
-  const bajas = (state.db.catalogo || []).filter(c => c?.baja && (MACHINE_DB.some(m => m.id === c.id) || c.code));
+  const bajas = (state.db.catalogo || []).filter(c => c?.baja && !enEspera(c) && (MACHINE_DB.some(m => m.id === c.id) || c.code));
   const opciones = state.LIVE_MACHINE_DB.filter(m => FLEJADORAS.some(f => f.id === m.id)).map(m => `<option value="${escAttr(m.code)}">${esc(nombreArea(m.area))} · ${esc(m.code)}</option>`).join('');
   const bajar = hayCopia ? '<button class="btn" type="button" onclick="bajarCopiaLista()">Bajar la copia de antes</button>' : '';
   caja.innerHTML = [
     resumen?.meses ? `<div class="success"><strong>La app ya usa la lista única de máquinas.</strong> Los totales de paro pueden subir: entran máquinas que antes quedaban fuera. No se cambió ningún minuto.
       <div style="overflow:auto"><table><thead><tr><th>Mes</th><th>Antes contaban</th><th>Ahora cuentan</th><th>Lo que entró</th></tr></thead><tbody>${resumen.meses.filter(m => m.antes !== m.ahora).map(m => `<tr><td>${esc(m.mes)}</td><td>${h(m.antes)}</td><td>${h(m.ahora)}</td><td>${esc(Object.entries(m.entran).map(([k, min]) => k + ' ' + h(min)).join(', '))}</td></tr>`).join('')}</tbody></table></div>
       <div class="actions mt">${bajar}<button class="btn" type="button" onclick="cerrarResumenLista()">Entendido</button></div></div>` : '',
+    avisoSinConfirmar(),
     dudosas.length ? `<div class="notice"><strong>${dudosas.length} registro(s) de una FLEJADORA que no se sabe cuál era.</strong> Siguen contando en el total de la planta. Di cuál era si lo recuerdas; si no, se quedan así.
       ${dudosas.slice(0, 20).map(d => `<div class="item mt" data-ruta="${escAttr(d.ruta)}" data-id="${escAttr(d.id)}"><div style="font-size:13px">${esc([nombreDe(d.ruta), d.fecha, d.minutos === null ? '' : d.minutos + ' min', d.texto].filter(Boolean).join(' · '))}</div>
         <div class="actions mt"><select aria-label="Cuál era"><option value="">¿Cuál era?</option>${opciones}</select><button class="btn" type="button" onclick="precisarDesdeFila(this)">Guardar</button></div></div>`).join('')}${dudosas.length > 20 ? `<div class="muted mt" style="font-size:13px">Se enseñan 20 a la vez.</div>` : ''}</div>` : '',
@@ -146,7 +198,7 @@ export async function iniciarListaUnica() {
     const r = leerClave(CLAVE_RESUMEN, null);
     let otro = null;
     try { otro = sessionStorage.getItem(CLAVE_AVISO); } catch {}
-    if (!otro) toast(r ? 'Lista única de máquinas lista. Ve qué cambió en Base de máquinas.' : 'Lista única de máquinas lista');
+    if (!otro) toast(r || sinConfirmar().length ? 'Lista única de máquinas lista. Ve qué cambió en Base de máquinas.' : 'Lista única de máquinas lista');
   }
   await recuperacion.revisada;
   try { hayCopia = !!localStorage.getItem(CLAVE_COPIA) || (hayIndexedDB() && !!await leerCopiaPrevia(abrirBase(window.indexedDB, 10000), COPIA_LISTA + '_fecha')); } catch {}

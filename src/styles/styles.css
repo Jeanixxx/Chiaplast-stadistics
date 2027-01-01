@@ -366,7 +366,7 @@ table{font-size:14px}th{color:var(--u-gris);font-weight:600;background:var(--u-p
 .toast{border-radius:var(--u-r);font-size:15px}
 /* Tablero del mes */
 .pm-cell,.pm-group{border-radius:var(--u-r-chico);background:var(--u-papel2)}
-.pm-cell{font-size:13px;font-weight:700}.pm-cell.is-long{font-size:12px}.pm-cell small,.pm-day u,.pm-axis span{font-size:12px}
+.pm-cell,.pm-cell.is-long,.pm-cell small{font-size:13px}.pm-cell{font-weight:700}.pm-day u,.pm-axis span{font-size:12px}
 .pm-cell.is-done{background:var(--u-bien-suave);border-color:var(--u-bien)}
 .pm-zone-head span,.pm-kpi span{font:600 14px var(--u-letra)}
 .pm-seg label:has(input:checked),.pm-grease input:checked+span{background:var(--u-bien);color:var(--u-papel)}

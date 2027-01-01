@@ -9,6 +9,10 @@ import { comprobar, ensayar, nombreDe, reporteDeEnsayo } from '../data/limpieza.
 
 import { canon } from '../data/registros.js';
 
+import { enEspera } from '../domain/catalogo.js';
+
+import { state } from '../core/state.js';
+
 /** Respuestas a los dudosos: se guardan en este equipo para poder seguir otro día. */
 const CLAVE = 'SL_LIMPIEZA_RESPUESTAS_V1';
 const A_LA_VISTA = 20;
@@ -51,7 +55,7 @@ function pintar() {
       ${r.dudas.length ? `<div class="actions">${sugeridas.length ? `<button class="btn" type="button" onclick="aceptarSugeridas()">Juntar los ${sugeridas.length} que son iguales en todo, con hora</button>` : ''}<button class="btn" type="button" onclick="verTodosDudosos()">${todos ? 'Ver solo los que faltan' : 'Ver todos'}</button></div>` : ''}
       ${ver.map(d => { const i = r.dudas.indexOf(d); return `<div class="item mt"><div><strong>${esc(d.titulo)}</strong></div>${d.detalle.map(t => `<div style="font-size:13px">${esc(t)}</div>`).join('')}<div class="actions mt">${d.opciones.map(([v, t], j) => `<button class="btn${d.respuesta === v ? ' primary' : ''}" type="button" aria-pressed="${d.respuesta === v}" onclick="responderDudoso(${i},${j})">${esc(t)}</button>`).join('')}</div></div>`; }).join('')}
       ${r.faltan > ver.length && !todos ? `<div class="muted mt" style="font-size:13px">Se enseñan ${ver.length} a la vez.</div>` : ''}</div>
-    <div class="item mt"><strong>3. Pasar a la tabla nueva</strong><div class="muted" style="font-size:13px;margin:4px 0">Solo si la tabla nueva ya existe y está vacía. Antes de darla por lista se comprueba que llegaron todos los registros y las mismas horas por mes. Hazlo cuando ningún equipo tenga cambios por subir.</div>
+    <div class="item mt"><strong>3. Pasar a la tabla nueva</strong><div class="muted" style="font-size:13px;margin:4px 0">Solo si la tabla nueva ya existe y está vacía, y la de hoy ya está cerrada (archivo 2-cerrar-tabla-vieja.sql). Antes de darla por lista se comprueba que llegaron todos los registros y las mismas horas por mes. Hazlo cuando ningún equipo tenga cambios por subir.</div>
       <div class="actions"><button class="btn" type="button" onclick="pasarLimpieza()"${ocupado || (r.faltan ? ' disabled' : '')}>Pasar a la tabla nueva</button></div></div>` : ''}`}`;
 }
 
@@ -84,7 +88,8 @@ export const ensayarLimpieza = () => trabajar('Leyendo toda la nube…', async (
   const subido = await alDia();
   ensayo = await leerVieja();
   const total = ensayo.r.conteo.reduce((a, c) => a + c.antes, 0), quedan = ensayo.r.conteo.reduce((a, c) => a + c.despues, 0);
-  mensaje = { mal: false, texto: ['Ensayo listo. Hay ' + miles(total) + ' registros y quedarían ' + miles(quedan) + '. No se cambió nada.', ...(subido ? [] : ['Este equipo todavía tiene cambios sin subir: no están en el ensayo.'])] };
+  mensaje = { mal: false, texto: ['Ensayo listo. Hay ' + miles(total) + ' registros y quedarían ' + miles(quedan) + '. No se cambió nada.', ...(subido ? [] : ['Este equipo todavía tiene cambios sin subir: no están en el ensayo.']),
+    ...((state.db.catalogo || []).some(enEspera) ? ['Este equipo tiene máquinas por confirmar en Base de máquinas: confírmalas antes de pasar si deben valer para todos.'] : [])] };
 });
 
 function recalcular() { ensayo.r = ensayar(ensayo.filas, leerRespuestas()); pintar(); }
@@ -128,6 +133,10 @@ export const pasarLimpieza = () => trabajar('Revisando la tabla nueva…', async
     const ids = new Set(filas.map(f => f.id)), ajenas = (await nube.leer(nube.TABLA_NUEVA)).filter(f => !ids.has(f.id)).length;
     if (ajenas) throw new Error('La tabla nueva no está vacía: tiene ' + miles(ajenas) + ' registro(s) que no son de esta limpieza. No se cambió nada.');
   }
+  // Con la tabla de hoy abierta, un equipo sin actualizar seguiría guardando ahí lo que ya nadie lee.
+  const cerrada = await nube.viejaCerrada();
+  if (cerrada === 'no') throw new Error('La tabla de hoy todavía acepta cambios. Corre primero el archivo 2-cerrar-tabla-vieja.sql en el panel de la nube y vuelve a intentarlo. No se cambió nada.');
+  if (cerrada !== 'si') throw new Error('No se pudo comprobar si la tabla de hoy ya está cerrada. ' + cerrada + ' Inténtalo otra vez. No se cambió nada.');
   const total = r.conteo.reduce((a, c) => a + c.despues, 0);
   if (!confirm('Se van a pasar ' + miles(total) + ' registros a la tabla nueva. Desde ese momento todos los equipos con esta versión la usan, y las versiones anteriores dejan de recibir cambios.\n\nLa tabla de hoy se queda completa.\n\n¿Pasar?')) { mensaje = { mal: true, texto: ['No se cambió nada.'] }; return; }
   trabajando = 'Pasando ' + miles(filas.length) + ' registros…'; pintar();

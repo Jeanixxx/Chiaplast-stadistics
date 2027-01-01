@@ -6,9 +6,10 @@
  *  - nuevo: se queda y sube a la tabla nueva;
  *  - cambiado aquí y distinto en la nube: queda el que se cambió más tarde y se enseñan los dos, para que la persona decida.
  */
+import { enEspera, esTablero, juntarTableros } from '../domain/catalogo.js';
 import { clavePersona, idPersona } from '../domain/uuid.js';
 import { numero } from '../domain/saneo.js';
-import { COLECCIONES, asegurarIds, conMarcas, firma, horaDe, idDe, leer, leerFilaNube, poner, sinMarcas } from './registros.js';
+import { COLECCIONES, asegurarIds, compararEnEspera, conMarcas, firma, horaDe, idDe, leer, leerFilaNube, poner, sinMarcas } from './registros.js';
 
 /** Registros sin subir que chocaron con la nube y faltan de revisar. */
 export const CLAVE_CHOQUES = 'SL_CHOQUES_TABLA_NUEVA_V1';
@@ -32,7 +33,11 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
     const out = [], lugar = new Map();
     const dejar = fila => {
       const id = idDe(fila), i = lugar.get(id);
-      if (i === undefined) { lugar.set(id, out.length); out.push(fila); } else if (ms(horaDe(fila)) > ms(horaDe(out[i]))) out[i] = fila;
+      if (i === undefined) { lugar.set(id, out.length); out.push(fila); }
+      else if (esTablero(fila) && esTablero(out[i])) {
+        const junta = sinMarcas(juntarTableros(fila, out[i]));
+        if (firma(k, junta) !== firma(k, sinMarcas(out[i]))) out[i] = conMarcas(junta, id, ahora);
+      } else if (ms(horaDe(fila)) > ms(horaDe(out[i]))) out[i] = fila;
     };
     filas.forEach(f => {
       if (!f || typeof f !== 'object') return;
@@ -40,6 +45,10 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
       const sinSubir = !vieja || (vieja.deleted ? hora > ms(vieja.updatedAt) : hora > ms(vieja.updatedAt) && firma(k, vieja.record) !== firma(k, mio));
       // Una persona sin subir puede estar ya en la nube con otro identificador.
       const n = directas.get(id) || origen.get(id)?.n || (k === 'meal.employees' ? directas.get(idPersona(mio.nombre)) : undefined);
+      if (enEspera(f)) { // falta que la persona la confirme: no es un cambio suyo ni choca
+        dejar(n && !n.deleted && compararEnEspera(f, n.record) ? conMarcas(n.record, n.id, n.updatedAt) : f);
+        return;
+      }
       if (!n || n.collection !== k) {
         if (vieja?.deleted && !sinSubir) return; // ya estaba borrado en la nube
         const fijo = k === 'meal.employees' && clavePersona(mio.nombre) ? idPersona(mio.nombre) : '';
@@ -50,10 +59,9 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
       if (n.deleted) { if (sinSubir && hora > ms(n.updatedAt)) dejar(f); return; }
       const suya = conMarcas(n.record, n.id, n.updatedAt);
       if (!sinSubir || firma(k, n.record) === firma(k, mio)) { dejar(suya); return; }
-      if (k === 'pmChecks' && mio._syncKind === 'pmBoard' && n.record._syncKind === 'pmBoard') { // el tablero del mes se suma
-        const suyas = n.record.board?.done || {}, mias = mio.board?.done || {};
-        const faltan = Object.keys(mias).some(c => !(c in suyas));
-        dejar(faltan ? conMarcas({ ...n.record, board: { ...n.record.board, done: { ...mias, ...suyas } }, updatedAt: ahora }, n.id, ahora) : suya);
+      if (k === 'pmChecks' && esTablero(mio) && esTablero(n.record)) { // el tablero del mes se suma
+        const junta = juntarTableros(mio, n.record);
+        dejar(firma(k, junta) === firma(k, n.record) ? suya : conMarcas({ ...junta, updatedAt: ahora }, n.id, ahora));
         return;
       }
       const aqui = k === 'meal.employees' ? { ...mio, id: numero(n.record.id) || mio.id } : mio, gana = hora > ms(n.updatedAt) ? 'aqui' : 'nube';

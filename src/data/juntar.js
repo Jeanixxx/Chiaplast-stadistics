@@ -11,12 +11,15 @@
  *  - Lista de máquinas: desde la lista única se juntan los cambios de cada quien por máquina; ante la duda manda el equipo.
  *  - Máquinas recién instaladas que nadie ha tocado toman el identificador del archivo, para no subirse repetidas a la nube.
  */
-import { CLAVE_BORRADOS, CLAVE_CATALOGO, CLAVE_DB, CLAVE_FINANZAS, CLAVE_FOTOS, CLAVE_HORAS_CONFIG, ESPEJOS, ETIQUETAS, MARCAS, RE_LISTA_PREVENTIVOS, RE_TABLERO_MES,
+import { CLAVE_BORRADOS, CLAVE_CATALOGO, CLAVE_DB, CLAVE_FINANZAS, CLAVE_FOTOS, CLAVE_HORAS_CONFIG, CLAVE_TABLA, ESPEJOS, ETIQUETAS, MARCAS, RE_LISTA_PREVENTIVOS, RE_TABLERO_MES,
   claves, esObjeto, huella, idDe, leerJson, leerLocales, mesesEnBase } from './respaldo.js';
 import { mealVacio, seed } from './seed.js';
+import { canon } from './registros.js';
 import { leerFinanzas } from '../domain/finanzas.js';
 import { numero } from '../domain/saneo.js';
+import { esTablero, juntarTableros } from '../domain/catalogo.js';
 
+const marcasDe = t => [t.board?.done || {}, t.board?.quitadas || {}];
 const copia = x => JSON.parse(JSON.stringify(x));
 const horaDe = fila => {
   const t = Array.isArray(fila) ? fila.slice(-2).find(x => typeof x === 'string' && x.startsWith('__cloudts:'))?.slice(10) : fila._cloudUpdatedAt;
@@ -102,11 +105,11 @@ function juntarBases(aqui, archivo, { borrados, codigos, conNube, ahora }) {
       if (k === 'machines' && !conNube && idDe(f) && idDe(f) !== idDe(mia) && !horaDe(mia)) { // recién instalada, sin tocar
         filas[i] = { ...copia(f), dailyTarget: mia.dailyTarget };
         if (!igual) cambiadas++;
-      } else if (k === 'pmChecks' && f._syncKind === 'pmBoard' && idDe(f) !== idDe(mia)) {
-        // El mismo mes empezado en dos equipos: se suman las palomitas.
-        const mias = esObjeto(mia.board?.done) ? mia.board.done : {}, suyas = esObjeto(f.board?.done) ? f.board.done : {};
-        if (!Object.keys(suyas).some(m => !(m in mias))) return;
-        filas[i] = { ...mia, board: { ...mia.board, v: 1, month: mia.month, done: { ...copia(suyas), ...mias } }, updatedAt: ahora, _cloudUpdatedAt: ahora };
+      } else if (k === 'pmChecks' && esTablero(f) && esTablero(mia) && (idDe(f) !== idDe(mia) || horaDe(f) > horaDe(mia))) {
+        // El mismo mes en dos equipos: se suman las palomitas, menos las que se quitaron después. El mismo tablero más viejo no aporta nada.
+        const junta = juntarTableros(copia(f), mia);
+        if (canon(marcasDe(junta)) === canon(marcasDe(mia))) return;
+        filas[i] = { ...junta, updatedAt: ahora, _cloudUpdatedAt: ahora };
         cambiadas++;
       } else if (!igual && horaDe(f) > horaDe(mia)) {
         filas[i] = idDe(mia) ? conId(copia(f), idDe(mia)) : copia(f);
@@ -238,6 +241,7 @@ export function planDeJuntar(almacen, dbActual, respaldo, { enNube = new Set(), 
   if (listas.nuevos || listas.cambian) resumen.listas = listas;
 
   plan.set(CLAVE_DB, JSON.stringify(db));
+  plan.set(CLAVE_TABLA, null); // el archivo puede ser de antes de la limpieza: al recargar se vuelve a reconocer registro por registro
   // Copias que la app vuelve a escribir sola: si quedaran, al abrir se mezclarían versiones anteriores.
   ESPEJOS.forEach(k => plan.set(k, null));
   claves(almacen).forEach(k => { if (RE_TABLERO_MES.test(k) && !(k in locales) && !plan.has(k)) plan.set(k, null); });

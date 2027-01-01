@@ -11,9 +11,11 @@ import { entregarArchivo } from './descargas.js';
 
 import { anotarGuardadoPendiente, estaBloqueado } from './bloqueo.js';
 
-import { anotarCambios, deshacerUltimo, hayParaDeshacer, olvidarUltimo, tomarBase } from './deshacer.js';
+import { anotarCambios, anotarRecibido, deshacerUltimo, hayParaDeshacer, olvidarUltimo, tomarBase } from './deshacer.js';
 
 import { asegurarIds } from '../data/registros.js';
+
+import { juntarVentanas } from '../data/ventanas.js';
 
 import { recuperacion } from './recuperacion.js';
 
@@ -68,8 +70,28 @@ export function toggleFocusMode(){
   toast(on?'Modo enfoque activado':'Modo enfoque desactivado');
 }
 
-/** Hooks de guardado: el sincronizador se registra aquí (antes se reemplazaba save() globalmente). ajuste: se guardó un ajuste sin pasar por save(). */
-export const saveHooks = { before: [], after: [], fail: [], ajuste: [] };
+/** Hooks de guardado: el sincronizador se registra aquí (antes se reemplazaba save() globalmente). ajuste: se guardó un ajuste sin pasar por save(). recibido: se tomó algo de otra ventana ([{ruta, id}]). */
+export const saveHooks = { before: [], after: [], fail: [], ajuste: [], recibido: [] };
+
+/**
+ * Otra ventana de la app guardó después de esta: lo que hay aquí está atrasado y guardarlo borraría lo de la otra.
+ * Se junta registro por registro, sin perder lo que la persona acaba de capturar en ninguna. Se llama antes de guardar y de sincronizar.
+ */
+export function juntarOtraVentana(){
+  if(!recuperacion.otraGuardo || !state._prevDbJson) return;
+  const suya=JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')||'null');
+  if(suya){
+    asegurarIds(suya);
+    const tomados=juntarVentanas(JSON.parse(state._prevDbJson),state.db,suya);
+    if(tomados.some(t=>t.ruta==='catalogo')) syncMachines();
+    anotarRecibido(state.db,tomados);
+    saveHooks.recibido.forEach(fn=>fn(tomados));
+    state._prevDbJson=JSON.stringify(suya);
+    try{ services.invalidateHistoryCache(); }catch{}
+    if(tomados.length) setTimeout(()=>services.render(),0); // ya con lo de esta ventana guardado
+  }
+  recuperacion.otraGuardo=false;
+}
 
 /**
  * Guarda la base. Devuelve true si quedó en el equipo. Si devuelve false ya avisó «No se guardó» y la memoria volvió a lo
@@ -87,6 +109,7 @@ export function save({sola=false,deshacer=false}={}){
   }
   try{
     asegurarIds(state.db);
+    juntarOtraVentana();
     saveHooks.before.forEach(fn=>fn());
     persistDb(sola,deshacer);
   }catch(error){
