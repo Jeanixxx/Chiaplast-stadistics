@@ -9,12 +9,16 @@ import { argJs, badge, esc, escAttr, save, toast } from '../core/ui.js';
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
 
-import { MACHINE_TARGETS, allMachineIds, filaDe, isAllAreas, nombreArea, parseLocalDate } from '../domain/machines.js';
+import { MACHINE_TARGETS, allMachineIds, filaDe, isAllAreas, nombreArea } from '../domain/machines.js';
 
 import { kgDe } from '../domain/catalogo.js';
 import { numero } from '../domain/saneo.js';
 
-import { downtimeMinutes, eventsInPeriod, fueraDeLista, periodMinutes, productionHybrid, sinPrecisar, textoFueraDeLista } from '../domain/production.js';
+import { preventivos } from '../domain/preventivos.js';
+
+import { eventsInPeriod, fueraDeLista, numerosDe, productionHybrid, sinPrecisar, textoFueraDeLista } from '../domain/production.js';
+
+import { tarjeta, tarjetaDeFallas, tarjetaSimple, verHoras } from '../features/formulas.js';
 
 import { safeChartDestroy } from '../ui/charts.js';
 
@@ -55,10 +59,21 @@ function getBacklogStats(){
 const kgEstimados=est=>est.sinKg.length && !est.rows.length?'sin dato':est.waste.toLocaleString('es-MX',{maximumFractionDigits:0});
 const textoSinKg=est=>est.sinKg.length?' · sin dato de kg, no entran: '+est.sinKg.slice(0,6).join(', ')+(est.sinKg.length>6?'…':''):'';
 
+/** Preventivos con folio de esa máquina en las fechas del periodo. Van aparte: lo que se paró por ellos se captura como paro. */
+function textoDeFolios(fila, n){
+  const suyos=fila?preventivos(state.db.pmChecks).filter(r=>r.folio && r.maquinaId===fila.id && r.tipo!=='correctivo' && !r.alcance && r.fecha>=n.desde && r.fecha<=n.hastaPeriodo):[];
+  if(!suyos.length) return '';
+  const con=suyos.filter(r=>r.minutos!==null), sin=suyos.length-con.length;
+  return 'Preventivos con folio en el periodo: '+suyos.length+(con.length?', '+verHoras(con.reduce((a,r)=>a+r.minutos,0)):'')+(sin?', '+sin+' sin duración':'')+'; no se suman al paro';
+}
+
+/** Renglón de un paro: al tocarlo se abre. El botón de la fecha es para el teclado; el toque llega al renglón. */
+const filaDeParo=e=>`<tr class="paro-fila" onclick="window.abrirParo?.(${argJs(e.paro_.clave)})"><td><button type="button" class="enlace" aria-label="${escAttr('Abrir el paro del '+e.date)}">${esc(e.date)}</button></td><td>${esc(e.type)}</td><td>${Number(e.minutes)||0}${e.parte?` <span class="muted">de ${e.paro_.minutos}</span>`:''}</td><td>${esc(e.componente||'—')}</td><td>${esc(e.desc)}</td></tr>`;
+
 export function renderSemanaPlanta(){
   const period=services.getDashPeriod();
   const evs=eventsInPeriod(null, period, true, state.dashRefDate);
-  const mins=downtimeMinutes(evs);
+  const n=numerosDe(null, period, state.dashRefDate);
   const hybrid=productionHybrid(evs);
   const bk=getBacklogStats();
   const byM={};
@@ -88,14 +103,13 @@ export function renderSemanaPlanta(){
   }
   const kpis=document.getElementById('spKpis');
   if(kpis){
-    kpis.innerHTML=[
-      ['Alcance',areaTxt,state.selectedMachine||'Todas las máquinas'],
-      ['Paro total',(mins/60).toFixed(1)+' h',evs.length+' eventos'+(fuera?' · '+fuera:'')],
+    kpis.innerHTML=tarjetaSimple('Alcance',areaTxt,state.selectedMachine||'Todas las máquinas')+tarjeta('total',n,'',{antes:true,mas:fuera?' · '+fuera:''})+tarjetaDeFallas(n)
+      +['mttr','mtbf','disponibilidad'].map(que=>tarjeta(que,n,'',{antes:true})).join('')+[
       ['Kg desperdiciados A (reportado)',hybrid.reported.waste.toLocaleString('es-MX',{maximumFractionDigits:0}),'Dato 2 del reporte diario'],
       ['Kg desperdiciados B (estimado)',kgEstimados(hybrid.estimated),'Capacidad × paro'+textoSinKg(hybrid.estimated)],
       ['Backlog ratio',bk.ratio.toFixed(2)+' sem.',bk.ratio>=2&&bk.ratio<=4?'En meta 2–4':'Fuera de meta'],
       ['OT críticas',bk.criticas.length,bk.abiertas.length+' OT abiertas']
-    ].map(x=>`<div class="card kpi"><div class="label">${esc(x[0])}</div><div class="value" style="font-size:22px">${esc(String(x[1]))}</div><div class="sub">${esc(x[2])}</div></div>`).join('');
+    ].map(x=>tarjetaSimple(...x)).join('');
   }
 
   document.getElementById('spTopMachines').innerHTML=topM.length?topM.map((r,i)=>`
@@ -186,24 +200,10 @@ export function renderFichaMaquina(){
   if(!mid){ box.innerHTML='<div class="empty">Selecciona una máquina</div>'; return; }
   const period=services.getDashPeriod();
   const evs=eventsInPeriod(mid, period, false, state.dashRefDate);
-  const mins=downtimeMinutes(evs);
-  const totalMin=periodMinutes(period, state.dashRefDate);
-  const avail=Math.max(0,100-(mins/totalMin*100));
+  const n=numerosDe([mid], period, state.dashRefDate);
   const daily=kgDe(MACHINE_TARGETS[mid]), fila=filaDe(mid);
   const hybrid=productionHybrid(evs);
   const pred=typeof predecirProximaFalla==='function'?predecirProximaFalla(mid):null;
-  // MTBF / MTTR simple
-  const sorted=evs.map(e=>({d:parseLocalDate(e.date),min:Number(e.minutes)||0})).filter(x=>!isNaN(x.d)).sort((a,b)=>a.d-b.d);
-  let mtbf=null, mttr=null;
-  if(sorted.length>=2){
-    let sum=0,n=0;
-    for(let i=1;i<sorted.length;i++){
-      const diff=(sorted[i].d-sorted[i-1].d)/(1000*60*60*24);
-      if(diff>0&&diff<400){sum+=diff;n++;}
-    }
-    if(n) mtbf=sum/n;
-  }
-  if(sorted.length) mttr=sorted.reduce((a,x)=>a+x.min,0)/sorted.length/60;
   const comps={};
   evs.forEach(e=>{
     let c=e.componente; if((!c||c==='No especificado')&&e.desc){Object.assign(e,camposClasificacion(e.desc));c=e.componente;}
@@ -212,17 +212,19 @@ export function renderFichaMaquina(){
   const topComp=Object.entries(comps).sort((a,b)=>b[1]-a[1]).slice(0,5);
   const ots=(state.db.workOrders||[]).filter(x=>x.machine===mid&&x.status!=='Cerrada');
   const pms=(state.db.pm||[]).filter(p=>p[0]===mid).slice(0,8);
-  const area=nombreArea(fila?.area)||'—';
+  const area=nombreArea(fila?.area)||'—', folios=textoDeFolios(fila, n);
 
   box.innerHTML=`
   <div class="grid kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
-    <div class="card kpi"><div class="label">Máquina</div><div class="value" style="font-size:20px">${esc(mid)}</div><div class="sub">Área ${esc(area)}${fila?.porConfirmar?' · Por confirmar':''}</div></div>
-    <div class="card kpi"><div class="label">Capacidad</div><div class="value" style="font-size:20px">${daily===null?'sin dato':daily.toLocaleString('es-MX')}</div><div class="sub">kg / día</div></div>
-    <div class="card kpi"><div class="label">Disponibilidad</div><div class="value" style="font-size:20px">${avail.toFixed(1)}%</div><div class="sub">${(mins/60).toFixed(1)} h paro</div></div>
-    <div class="card kpi"><div class="label">Eventos</div><div class="value" style="font-size:20px">${evs.length}</div><div class="sub">en el periodo</div></div>
-    <div class="card kpi"><div class="label">MTBF</div><div class="value" style="font-size:20px">${mtbf!=null?mtbf.toFixed(1)+' d':'—'}</div><div class="sub">intervalo medio</div></div>
-    <div class="card kpi"><div class="label">MTTR</div><div class="value" style="font-size:20px">${mttr!=null?mttr.toFixed(2)+' h':'—'}</div><div class="sub">duración media</div></div>
+    ${tarjetaSimple('Máquina',mid,'Área '+area+(fila?.porConfirmar?' · Por confirmar':''))}
+    ${tarjetaSimple('Capacidad',daily===null?'sin dato':daily.toLocaleString('es-MX'),'kg / día')}
+    ${tarjeta('disponibilidad',n,mid,{antes:true})}
+    ${tarjeta('total',n,mid,{antes:true})}
+    ${tarjetaDeFallas(n)}
+    ${tarjeta('mtbf',n,mid,{antes:true})}
+    ${tarjeta('mttr',n,mid,{antes:true})}
   </div>
+  ${folios?`<p class="muted mt" id="fichaFolios">${esc(folios)}</p>`:''}
   <div class="grid layout2 mt">
     <div class="card">
       <div class="section-title">Kg en el periodo</div>
@@ -251,7 +253,7 @@ export function renderFichaMaquina(){
   <div class="card mt">
     <div class="section-title">Últimos eventos</div>
     ${evs.length?`<table><thead><tr><th>Fecha</th><th>Tipo</th><th>Min</th><th>Componente</th><th>Descripción</th></tr></thead><tbody>
-      ${evs.slice(0,15).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.type)}</td><td>${Number(e.minutes)||0}</td><td>${esc(e.componente||'—')}</td><td>${esc(e.desc)}</td></tr>`).join('')}
+      ${[...evs].sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,15).map(filaDeParo).join('')}
     </tbody></table>`:'<div class="empty">Sin eventos en el periodo</div>'}
   </div>`;
 }

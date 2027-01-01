@@ -238,7 +238,7 @@
           <button class="tab" onclick="setMachinePeriod('month',this)">Mes</button>
         </div>
       </div>
-      <div class="grid kpis mt" id="machinePeriodKpis" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
+      <div class="grid kpis mt" id="machinePeriodKpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></div>
     </div>
     <div class="grid layout3 mt">
       <div class="card"><div class="section-title">% parado vs operativo</div><div class="chartbox"><canvas id="machineDowntimePie"></canvas></div></div>
@@ -288,7 +288,7 @@
     <div class="section-title">Comparativo kg desperdiciados — Método A vs B</div>
     <p class="muted" style="font-size:13px;margin:0 0 10px">
       <strong>A (reporte diario):</strong> el Dato 2 (desperdicio) más alto de cada máquina y día.
-      <strong>B (estimado):</strong> capacidad diaria del catálogo × (minutos de paro ÷ 1440).
+      <strong>B (estimado):</strong> capacidad diaria del catálogo × (horas de paro ÷ horas que trabaja el área al día).
       La diferencia es esperada: no miden lo mismo.
     </p>
     <div class="grid kpis" id="spKgCompare" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"></div>
@@ -460,6 +460,7 @@
         <button class="btn primary" onclick="agregarMaquinaDB()">+ Añadir máquina</button>
         <button class="btn" onclick="resetMachineDB()">Restaurar catálogo original</button>
         <button class="btn" onclick="abrirLimpieza()">Limpiar duplicados</button>
+        <button type="button" class="btn" onclick="verComoSeCuenta()">Cómo se cuentan los paros</button>
         <button type="button" class="btn" data-plano hidden onclick="abrirPlano()">Plano de la planta</button>
       </div>
     </div>

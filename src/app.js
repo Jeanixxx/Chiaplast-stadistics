@@ -33,6 +33,7 @@ import { abrirLimpieza, aceptarSugeridas, bajarEnsayo, ensayarLimpieza, pasarLim
 import { bajarCopiaLista, cerrarResumenLista, compartirLista, decidirMaquina, precisarDesdeFila, resolverChoque } from './features/lista-unica.js';
 import { abrirFichaDudosa, abrirPlano, cerrarPlano } from './features/plano.js';
 import { traerPreventivos } from './features/recibir-preventivos.js';
+import { guardarCuenta, verComoSeCuenta, verFormula, volverAFormula } from './features/formulas.js';
 import './bootstrap.js';
 import { mtAddNote, mtAddReminder, mtAddTask, mtCompleteReminder, mtDeleteNote, mtDeleteReminder, mtDeleteTask, mtMoveTask, mtPmAllOk, mtPmCsv, mtPmReset, mtPmSetDate, mtSaveDaily, mtSavePreventive, mtShiftMonth, mtUpdatePmChecklist } from './tools/maintenance-tools.js';
 import './sync/supabase-sync.js';
@@ -72,6 +73,7 @@ Object.assign(window, {
   fichaUsarFiltro,
   generarSemanaComidas,
   guardarCrew,
+  guardarCuenta,
   hardRefreshApp,
   historyDeleteRow,
   historyDeleteSelected,
@@ -153,7 +155,10 @@ Object.assign(window, {
   undoLastChange,
   updateMaquinaDB,
   usarHorasRealesFin,
+  verComoSeCuenta,
+  verFormula,
   verTodosDudosos,
+  volverAFormula,
 });
 
 // Service worker: solo cachea la interfaz estática (ver sw.js).
