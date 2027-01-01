@@ -34,6 +34,15 @@ create policy "registros: agregar con sesion" on public.chiaplast_registros for 
 drop policy if exists "registros: cambiar con sesion" on public.chiaplast_registros;
 create policy "registros: cambiar con sesion" on public.chiaplast_registros for update to authenticated using (true) with check (true);
 
+-- Si ya se corrió etapa-6/1-tablets.sql, la cuenta de una tablet tampoco entra a esta tabla.
+do $$
+begin
+  if to_regprocedure('public.chiaplast_es_tablet()') is not null then
+    drop policy if exists "tablets: aqui no entran" on public.chiaplast_registros;
+    create policy "tablets: aqui no entran" on public.chiaplast_registros as restrictive for all to authenticated using (not (select public.chiaplast_es_tablet())) with check (not (select public.chiaplast_es_tablet()));
+  end if;
+end $$;
+
 -- Tiempo real, si el proyecto lo usa.
 do $$
 begin
