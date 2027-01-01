@@ -17,14 +17,24 @@ const sumarDias = (fecha, n) => { const d = parseLocalDate(fecha); d.setDate(d.g
 
 // ---------- Cómo se cuenta: lo que la planta todavía no confirma ----------
 
-/** db.cuenta = { horas: { cam: 16 }, apagon: 'si' | 'no', mismoDia: 'dos' | 'una' }. Lo que falta se supone y se dice. */
+/** db.cuenta = { horas: { Cam: 16 }, descanso: { Cam: '0' }, apagon: 'si' | 'no', mismoDia: 'dos' | 'una' }. descanso: día de la semana de '0' (domingo) a '6', o 'no' si trabaja los 7. Lo que falta se supone y se dice. */
 export const HORAS_SUPUESTAS = 24;
 export function leerCuenta(db) {
-  const c = db?.cuenta || {}, horas = {};
+  const c = db?.cuenta || {}, horas = {}, descanso = {};
   Object.entries(c.horas || {}).forEach(([area, h]) => { const n = numero(h); if (n > 0 && n <= 24) horas[area] = n; });
-  return { horas, apagonEsFalla: c.apagon === 'si', mismoDia: c.mismoDia === 'una' ? 'una' : 'dos', confirmado: { apagon: ['si', 'no'].includes(c.apagon), mismoDia: ['una', 'dos'].includes(c.mismoDia) } };
+  Object.entries(c.descanso || {}).forEach(([area, d]) => { if (/^([0-6]|no)$/.test(String(d))) descanso[area] = String(d); });
+  return { horas, descanso, apagonEsFalla: c.apagon === 'si', mismoDia: c.mismoDia === 'una' ? 'una' : 'dos', confirmado: { apagon: ['si', 'no'].includes(c.apagon), mismoDia: ['una', 'dos'].includes(c.mismoDia) } };
 }
 export const horasDeArea = (cuenta, area) => cuenta.horas[area] || HORAS_SUPUESTAS;
+/** dia: AAAA-MM-DD. Sin contestar se cuentan los 7 días. */
+export const descansaEse = (cuenta, area, dia) => /^[0-6]$/.test(cuenta.descanso[area] || '') && parseLocalDate(dia).getDay() === Number(cuenta.descanso[area]);
+/** Cuántos días trabaja el área entre dos fechas, las dos incluidas. */
+export function diasDeTrabajo(cuenta, area, desde, hasta) {
+  const dias = diasEntre(desde, hasta), d = cuenta.descanso[area] || '';
+  if (!dias || !/^[0-6]$/.test(d)) return dias;
+  const faltan = (Number(d) - parseLocalDate(desde).getDay() + 7) % 7; // del primer día al primer descanso
+  return dias - (faltan < dias ? Math.floor((dias - 1 - faltan) / 7) + 1 : 0);
+}
 
 /** Qué es un paro según su tipo. 'otro' suma en las horas, pero no es falla ni preventivo. */
 export function claseDe(tipo) {
@@ -201,15 +211,16 @@ export function indicadores({ paros, maquinas, desde, hasta, hoy, cuenta, hayReg
   let suma = 0, tramos = 0;
   porMaquina.forEach(f => { const i = intervaloMedio(f, cuenta.mismoDia); if (i) { suma += i.suma; tramos += i.tramos; } });
 
-  // Disponibilidad: cada máquina-día no puede perder más horas de las que trabaja su área.
+  // Disponibilidad: cada máquina-día no puede perder más horas de las que trabaja su área, y en su día de descanso no pierde ninguna.
   const dias = diasEntre(desde, limite);
-  let programadas = 0, perdidas = 0, sobrante = 0;
+  let programadas = 0, perdidas = 0, sobrante = 0, enDescanso = 0;
   const encimados = []; // más de 24 h de paro en un día de una máquina
-  maquinas.forEach(m => { if (!m.soloSuma && !m.fuera) programadas += dias * horasDeArea(cuenta, m.area) * 60; });
+  maquinas.forEach(m => { if (!m.soloSuma && !m.fuera) programadas += diasDeTrabajo(cuenta, m.area, desde, limite) * horasDeArea(cuenta, m.area) * 60; });
   porDia.forEach((min, k) => {
     const [maquina, dia] = k.split('\n'), m = suyas.get(maquina), tope = horasDeArea(cuenta, m.area) * 60;
     if (min > DIA + 1e-6) encimados.push({ maquina, dia, min });
     if (m.fuera || dia > limite) return;
+    if (descansaEse(cuenta, m.area, dia)) { enDescanso += min; return; }
     perdidas += Math.min(min, tope); sobrante += Math.max(0, min - tope);
   });
   return {
@@ -219,7 +230,7 @@ export function indicadores({ paros, maquinas, desde, hasta, hoy, cuenta, hayReg
     mtbf: suma ? suma / tramos : null, sumaDias: suma, tramos,
     sinRegistros: !hayRegistros, encimados,
     disponibilidad: hayRegistros && programadas > 0 ? Math.max(0, 100 * (programadas - perdidas) / programadas) : null,
-    programadas: programadas / 60, perdidas: perdidas / 60, sobrante: sobrante / 60, dias, hasta: limite, enCurso: limite < hasta,
+    programadas: programadas / 60, perdidas: perdidas / 60, sobrante: sobrante / 60, enDescanso: enDescanso / 60, descansan: dias > 0 && !programadas && maquinas.some(m => !m.soloSuma && !m.fuera), dias, hasta: limite, enCurso: limite < hasta,
   };
 }
 

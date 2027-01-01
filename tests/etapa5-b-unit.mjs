@@ -43,10 +43,10 @@ test('y su cuenta con palabras, con lo que entró y lo que no', () => {
   assert.deepEqual(e.disponibilidad.cuenta, ['1 máquina × 31 días × 24 h = 744 h de trabajo', '(744 h − 10 h de paro) ÷ 744 h = 98.7 %']);
   assert.deepEqual([e.total.paros.length, e.mttr.paros.length, e.mtbf.paros.length, e.disponibilidad.paros.length], [4, 3, 3, 4]);
   assert.deepEqual(e.mttr.fuera, [['Preventivo', '1 · 4.0 h']]); assert.deepEqual(e.disponibilidad.entra, [['Fallas', '3 · 6.0 h'], ['Preventivo', '1 · 4.0 h']]);
-  assert.deepEqual([e.total.supuestos.length, e.mttr.supuestos.length, e.mtbf.supuestos.length, e.disponibilidad.supuestos], [0, 2, 2, ['DIM trabaja 24 h al día.']]);
+  assert.deepEqual([e.total.supuestos.length, e.mttr.supuestos.length, e.mtbf.supuestos.length, e.disponibilidad.supuestos], [0, 2, 2, ['DIM trabaja 24 h al día.', 'DIM trabaja los 7 días de la semana.']]);
 });
 test('lo que se contesta cambia los números y deja de ser supuesto', () => {
-  poner(EJEMPLO(), { cuenta: { horas: { Dim: 16 }, mismoDia: 'una', apagon: 'no' } });
+  poner(EJEMPLO(), { cuenta: { horas: { Dim: 16 }, descanso: { Dim: 'no' }, mismoDia: 'una', apagon: 'no' } });
   const x = agosto();
   assert.deepEqual(CLAVES.map(k => M.verNumero(k, x)), ['10.0 h', '3.0 h', '10.0 d', '98.0 %']);
   assert.deepEqual(CLAVES.flatMap(k => M.explicar(k, x).supuestos), []);
@@ -71,6 +71,11 @@ test('la razón es la de ese caso, y solo si movió el número', () => {
   assert.deepEqual([razones('total', x), M.razonesDe('total', x).antes, x.total], ['dias', 0, 1440]);
   poner([ev('2026-08-01', 1440)], { cuenta: { horas: { Dim: 16 } } }); x = agosto();
   assert.equal(razones('disponibilidad', x), 'horas,tope');
+  poner(EJEMPLO(), { cuenta: { descanso: { Dim: '0' } } }); x = agosto();
+  assert.equal(razones('disponibilidad', x), 'descanso'); assert.equal(M.verNumero('disponibilidad', x), '98.9 %');
+  const e = M.explicar('disponibilidad', x);
+  assert.deepEqual(e.cuenta, ['1 máquina × 26 días × 24 h = 624 h de trabajo', 'DIM descansa los domingos: ese día no cuenta.', '(624 h − 7 h de paro) ÷ 624 h = 98.9 %']);
+  assert.deepEqual([e.fuera, e.supuestos], [[['Paros en el día de descanso del área', '3.0 h']], ['DIM trabaja 24 h al día.']]);
 });
 test('al azar: paso a paso se llega siempre al número nuevo, y se parte del de antes', () => {
   let semilla = 7;
@@ -80,7 +85,7 @@ test('al azar: paso a paso se llega siempre al número nuevo, y se parte del de 
     const fecha = () => { const d = dia(); return d + (d.endsWith('3') ? al(2) : 1 + al(9)); };
     const events = Array.from({ length: al(9) }, (_, i) => ev(fecha(), [0, 30, 90, 1440, 4000, 9000][al(6)], { machine: ['BM-3', 'BM-4'][al(2)], paro: 'p' + i, type: ['CORRECTIVO', 'PREVENTIVO', 'Apagón', 'NOTA'][al(4)], start: ['', '08:00', '23:30'][al(3)], ...(i && !al(4) ? { repetidoDe: 'p' + al(i) } : {}) }));
     const workOrders = Array.from({ length: al(3) }, (_, i) => ({ id: 'OT-' + i, date: fecha(), machine: 'BM-3', fault: 'orden ' + i, status: 'Abierta', downtime: al(5), technician: 'Técnico 1' }));
-    poner(events, { workOrders, cuenta: { horas: al(2) ? { Dim: [8, 16, 24][al(3)] } : {}, mismoDia: ['una', 'dos'][al(2)], apagon: ['si', 'no'][al(2)] } });
+    poner(events, { workOrders, cuenta: { horas: al(2) ? { Dim: [8, 16, 24][al(3)] } : {}, descanso: al(2) ? { Dim: ['0', '3', '6', 'no'][al(4)] } : {}, mismoDia: ['una', 'dos'][al(2)], apagon: ['si', 'no'][al(2)] } });
     const x = agosto(), antes = M.numerosDeAntes(x);
     CLAVES.forEach(k => { const r = M.razonesDe(k, x); cerca(r.antes, antes[k], k + ' antes'); cerca(r.ahora, x[k], k + ' vuelta ' + v); if (Math.abs(r.antes - r.ahora) > 1e-7) assert.ok(r.pasos.length, 'hay razón'); });
     const dos = agosto(['BM-3', 'BM-4']); cerca(M.razonesDe('total', dos).ahora, dos.total, 'total de dos');

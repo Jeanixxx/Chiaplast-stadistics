@@ -45,13 +45,16 @@ function tempCanvas(w,h){
 const PERIODOS={day:'Día',week:'Semana',month:'Mes'};
 const enDias=n=>n.mtbf===null?'sin dato':fijo(n.mtbf)+' días';
 
+const DIAS=['domingos','lunes','martes','miércoles','jueves','viernes','sábados'];
 /** Cómo se contó, con lo que la planta todavía no confirma dicho como supuesto. maquinas: las de numerosDe. */
 function comoSeConto(maquinas){
   const cuenta=leerCuenta(state.db), supuesto=' (supuesto, falta confirmar)', areas=[...new Set(maquinas.filter(m=>!m.soloSuma).map(m=>m.area))];
-  const conocidas=areas.filter(a=>cuenta.horas[a]), faltan=areas.filter(a=>!cuenta.horas[a]), nombres=l=>l.map(a=>nombreArea(a)||'Sin área').join(', ');
+  const conocidas=areas.filter(a=>cuenta.horas[a]), faltan=areas.filter(a=>!cuenta.horas[a]), sinDescanso=areas.filter(a=>!cuenta.descanso[a]), nombres=l=>l.map(a=>nombreArea(a)||'Sin área').join(', ');
   return 'Cómo se contó: '+[
     ...conocidas.map(a=>nombres([a])+' trabaja '+cuenta.horas[a]+' h por día (confirmado)'),
     ...(faltan.length?[HORAS_SUPUESTAS+' h por día en '+nombres(faltan)+supuesto]:[]),
+    ...areas.filter(a=>cuenta.descanso[a]).map(a=>nombres([a])+(cuenta.descanso[a]==='no'?' trabaja los 7 días':' descansa los '+DIAS[cuenta.descanso[a]])+' (confirmado)'),
+    ...(sinDescanso.length?['los 7 días en '+nombres(sinDescanso)+supuesto]:[]),
     (cuenta.mismoDia==='una'?'varias fallas del mismo día en una máquina son una':'dos fallas el mismo día son dos')+(cuenta.confirmado.mismoDia?'':supuesto),
     'un apagón suma horas de paro y '+(cuenta.apagonEsFalla?'sí':'no')+' es falla'+(cuenta.confirmado.apagon?'':supuesto)
   ].join('; ')+'. Lo que se marcó como repetido cuenta una vez.';

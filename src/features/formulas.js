@@ -16,7 +16,7 @@ import { iso, isAllAreas, nombreArea, parseLocalDate } from '../domain/machines.
 
 import { seComparan } from '../domain/numeros-anteriores.js';
 
-import { CLASES, HORAS_SUPUESTAS, esFalla, horasDeArea, leerCuenta } from '../domain/paros.js';
+import { CLASES, HORAS_SUPUESTAS, diasDeTrabajo, esFalla, horasDeArea, leerCuenta } from '../domain/paros.js';
 
 import { en90Dias, esCorto, numerosDe, numerosDeAntes, razonesDe } from '../domain/production.js';
 
@@ -26,6 +26,7 @@ const el = id => document.getElementById(id);
 const num = (n, d = 1) => Number(n).toLocaleString('es-MX', { maximumFractionDigits: d });
 const cuantos = (n, uno, varios) => num(n, 0) + ' ' + (n === 1 ? uno : varios);
 const listar = l => (l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l.join(''));
+const DIAS = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
 const POR_CONFIRMAR = 'Supuesto, falta confirmar';
 
 const NOMBRES = { total: 'Paro total', mttr: 'MTTR', mtbf: 'MTBF', disponibilidad: 'Disponibilidad' };
@@ -102,6 +103,7 @@ const RAZONES = {
   mismoDia: n => (n.cuenta.mismoDia === 'una' ? 'Dos fallas el mismo día en la misma máquina cuentan como una.' : 'Dos fallas el mismo día cuentan las dos: antes ese tramo de 0 días se saltaba.'),
   hoy: () => 'El periodo sigue en curso: se cuenta hasta hoy. Antes entraban también los días que faltan.',
   horas: n => 'Se usan las ' + num(horasDeArea(n.cuenta, n.maquinas[0].area)) + ' h que trabaja el área al día, no 24.',
+  descanso: n => 'El área descansa los ' + DIAS[n.cuenta.descanso[n.maquinas[0].area]] + ': ese día no cuenta como de trabajo.',
   tope: () => 'En un día no se pierden más horas de las que trabaja el área.',
   sinRegistros: () => 'Nadie capturó paros en esas fechas, en ninguna máquina: no se sabe si no pararon o si falta capturarlos.',
 };
@@ -114,9 +116,10 @@ function porQue(que, n) {
 
 // ---------- La cuenta de cada número, en palabras ----------
 
-/** Áreas de esas máquinas cuyas horas de trabajo nadie ha confirmado. */
-const sinHoras = n => [...new Set(conHorario(n).map(m => m.area))].filter(a => !n.cuenta.horas[a]);
-const supuestoHoras = n => { const a = sinHoras(n); return a.length ? [listar(a.map(x => nombreArea(x) || 'Sin área')) + (a.length > 1 ? ' trabajan ' : ' trabaja ') + HORAS_SUPUESTAS + ' h al día.'] : []; };
+/** Áreas de esas máquinas que nadie ha contestado. que: 'horas' o 'descanso'. */
+const sinContestar = (n, que) => [...new Set(conHorario(n).map(m => m.area))].filter(a => !n.cuenta[que][a]).map(x => nombreArea(x) || 'Sin área');
+const supuestoHoras = n => [['horas', HORAS_SUPUESTAS + ' h al día'], ['descanso', 'los 7 días de la semana']].map(([que, cuanto]) => [sinContestar(n, que), cuanto]).filter(([a]) => a.length)
+  .map(([a, cuanto]) => listar(a) + (a.length > 1 ? ' trabajan ' : ' trabaja ') + cuanto + '.');
 const supuestoFallas = n => [
   ...(n.cuenta.confirmado.mismoDia ? [] : ['Dos fallas el mismo día en la misma máquina son dos fallas.']),
   ...(n.cuenta.confirmado.apagon ? [] : ['Un apagón no cuenta como falla.']),
@@ -176,14 +179,16 @@ export function explicar(que, n) {
   const cuentan = new Set(conHorario(n).map(m => m.id)), suyos = n.dentro.filter(x => cuentan.has(x.paro.evento.machine)), noCuentan = fueraConParos(n);
   const porArea = new Map(), van = suyos.filter(x => x.trozos.some(t => t.dia <= n.hasta)), sinSaber = sumaDe(n.dentro.filter(x => !conocida.has(x.paro.evento.machine)), x => x.min);
   const despues = sumaDe(suyos, x => sumaDe(x.trozos.filter(t => t.dia > n.hasta), t => t.min)), faltan = Math.round((parseLocalDate(n.hastaPeriodo) - parseLocalDate(n.hasta)) / 86400000);
-  conHorario(n).forEach(m => { const h = horasDeArea(n.cuenta, m.area); porArea.set(h, (porArea.get(h) || 0) + 1); });
+  conHorario(n).forEach(m => { const h = horasDeArea(n.cuenta, m.area), d = diasDeTrabajo(n.cuenta, m.area, n.desde, n.hasta), k = h + '·' + d, g = porArea.get(k) || { h, d, k: 0 }; g.k++; porArea.set(k, g); });
+  const descansos = [...new Set(conHorario(n).map(m => m.area))].filter(a => diasDeTrabajo(n.cuenta, a, n.desde, n.hasta) < n.dias);
   return {
     formula: 'De las horas que trabaja la planta se quitan las horas de paro de cualquier tipo. Lo que queda, en porcentaje, es la disponibilidad.',
-    cuenta: n.disponibilidad === null ? [!n.dias ? 'El periodo aún no empieza.' : n.sinRegistros ? 'No hay paros capturados en estas fechas, en ninguna máquina. No se sabe si no pararon o si falta capturarlos.' : 'No hay máquinas en lo que se está viendo.']
-      : [...[...porArea].map(([h, k]) => cuantos(k, 'máquina', 'máquinas') + ' × ' + cuantos(n.dias, 'día', 'días') + ' × ' + num(h) + ' h = ' + num(k * n.dias * h) + ' h de trabajo'),
+    cuenta: n.disponibilidad === null ? [!n.dias ? 'El periodo aún no empieza.' : n.descansan ? 'El área descansa ese día: no hay horas de trabajo que contar.' : n.sinRegistros ? 'No hay paros capturados en estas fechas, en ninguna máquina. No se sabe si no pararon o si falta capturarlos.' : 'No hay máquinas en lo que se está viendo.']
+      : [...[...porArea.values()].filter(g => g.d).map(({ h, d, k }) => cuantos(k, 'máquina', 'máquinas') + ' × ' + cuantos(d, 'día', 'días') + ' × ' + num(h) + ' h = ' + num(k * d * h) + ' h de trabajo'),
+        ...descansos.map(a => nombreArea(a) + ' descansa los ' + DIAS[n.cuenta.descanso[a]] + ': ese día no cuenta.'),
         '(' + num(n.programadas) + ' h − ' + num(n.perdidas) + ' h de paro) ÷ ' + num(n.programadas) + ' h = ' + verNumero('disponibilidad', n), ...(n.paros ? [] : ['Sin paros capturados: de otras máquinas sí hay en estas fechas.'])],
     entra: clases.map(c => [c, sumaDe(van.filter(x => x.paro.clase === c), x => sumaDe(x.trozos.filter(t => t.dia <= n.hasta), t => t.min)), van.filter(x => x.paro.clase === c).length]).filter(([, , k]) => k).map(([c, min, k]) => [CLASES[c], conHoras(k, min)]),
-    fuera: [...(n.sobrante ? [['Horas que pasan de las que trabaja el área en un día', num(n.sobrante) + ' h']] : []), ...(faltan > 0 && n.dias ? [['Días que faltan del periodo', num(faltan, 0)]] : []),
+    fuera: [...(n.enDescanso ? [['Paros en el día de descanso del área', verHoras(n.enDescanso * 60)]] : []), ...(n.sobrante ? [['Horas que pasan de las que trabaja el área en un día', num(n.sobrante) + ' h']] : []), ...(faltan > 0 && n.dias ? [['Días que faltan del periodo', num(faltan, 0)]] : []),
       ...(despues ? [['Horas de paro con fecha posterior a hoy', verHoras(despues)]] : []), ...(sinSaber ? [['De una FLEJADORA que no se sabe cuál era', verHoras(sinSaber)]] : []),
       ...(noCuentan.length ? [[listar(noCuentan) + ': por confirmar, no ' + (noCuentan.length > 1 ? 'cuentan' : 'cuenta') + ' en el total de máquinas', verHoras(sumaDe(n.dentro.filter(x => noCuentan.includes(x.paro.evento.machine)), x => x.min))]] : []), ...repetidos],
     paros: van, supuestos: supuestoHoras(n), avisos: avisosDeEncimados(n, n.hasta),
@@ -232,6 +237,8 @@ export function verFormula(que, maquina = '') {
 
 // ---------- Cómo se cuentan los paros ----------
 
+const DESCANSOS = [['', 'Sin contestar (se cuentan los 7 días)'], ['no', 'No descansa, trabaja los 7 días'], ...['1', '2', '3', '4', '5', '6', '0'].map(d => [d, 'Descansa los ' + DIAS[d]])];
+const opcionesDe = (opciones, puesta) => opciones.map(([v, t]) => `<option value="${v}"${v === puesta ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const PREGUNTAS = [
   ['apagon', '¿Un apagón cuenta como falla?', [['', 'Sin contestar (se cuenta como que no)'], ['no', 'No, solo suma horas de paro'], ['si', 'Sí, cuenta como falla']]],
   ['mismoDia', 'Dos fallas el mismo día en la misma máquina', [['', 'Sin contestar (se cuentan como dos)'], ['dos', 'Son dos fallas'], ['una', 'Son una sola falla']]],
@@ -244,12 +251,13 @@ const estadoDe = contestado => (contestado ? '<span class="badge b-ok">Contestad
 export function verComoSeCuenta(regreso = false) {
   if (!regreso) vista = null;
   const c = leerCuenta(state.db), areas = state.AREA_ORDER;
-  pintado = { apagon: c.confirmado.apagon ? (c.apagonEsFalla ? 'si' : 'no') : '', mismoDia: c.confirmado.mismoDia ? c.mismoDia : '', horas: Object.fromEntries(areas.map(a => [a, c.horas[a] ? String(c.horas[a]) : ''])) };
+  pintado = { apagon: c.confirmado.apagon ? (c.apagonEsFalla ? 'si' : 'no') : '', mismoDia: c.confirmado.mismoDia ? c.mismoDia : '', horas: Object.fromEntries(areas.map(a => [a, c.horas[a] ? String(c.horas[a]) : ''])), descanso: Object.fromEntries(areas.map(a => [a, c.descanso[a] || ''])) };
   abrirVentana('Cómo se cuentan los paros', `<p class="muted">Cambiar esto vuelve a calcular los números en todos los equipos. No toca ningún paro.</p>
     <form onsubmit="guardarCuenta(event)" novalidate>
-      <section class="cuenta-parte"><h3>Horas que trabaja cada área al día</h3><p class="muted">Vacío = ${HORAS_SUPUESTAS} h, mientras nadie lo confirme. Si de verdad trabaja las ${HORAS_SUPUESTAS} h, escribe ${HORAS_SUPUESTAS}.</p>
-        ${areas.map((a, i) => `<div class="cuenta-pregunta" data-pregunta="horas-${i}"><label for="cuentaHoras${i}">${esc(nombreArea(a))}</label><input id="cuentaHoras${i}" type="number" inputmode="decimal" min="0.5" max="24" step="0.5" placeholder="${HORAS_SUPUESTAS}" value="${escAttr(pintado.horas[a])}">${estadoDe(c.horas[a])}</div>`).join('')}</section>
-      ${PREGUNTAS.map(([campo, texto, opciones]) => `<div class="cuenta-pregunta" data-pregunta="${campo}"><label for="cuenta_${campo}">${esc(texto)}</label><select id="cuenta_${campo}">${opciones.map(([v, t]) => `<option value="${v}"${v === pintado[campo] ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>${estadoDe(c.confirmado[campo])}</div>`).join('')}
+      <section class="cuenta-parte"><h3>Cuánto trabaja cada área</h3><p class="muted">Vacío = ${HORAS_SUPUESTAS} h, mientras nadie lo confirme. Si de verdad trabaja las ${HORAS_SUPUESTAS} h, escribe ${HORAS_SUPUESTAS}. Un paro en el día de descanso suma horas de paro, pero no baja la disponibilidad.</p>
+        ${areas.map((a, i) => `<div class="cuenta-pregunta" data-pregunta="horas-${i}"><label for="cuentaHoras${i}">${esc(nombreArea(a))}, horas al día</label><input id="cuentaHoras${i}" type="number" inputmode="decimal" min="0.5" max="24" step="0.5" placeholder="${HORAS_SUPUESTAS}" value="${escAttr(pintado.horas[a])}">${estadoDe(c.horas[a])}</div>
+          <div class="cuenta-pregunta" data-pregunta="descanso-${i}"><label for="cuentaDescanso${i}">${esc(nombreArea(a))}, descanso</label><select id="cuentaDescanso${i}">${opcionesDe(DESCANSOS, pintado.descanso[a])}</select>${estadoDe(c.descanso[a])}</div>`).join('')}</section>
+      ${PREGUNTAS.map(([campo, texto, opciones]) => `<div class="cuenta-pregunta" data-pregunta="${campo}"><label for="cuenta_${campo}">${esc(texto)}</label><select id="cuenta_${campo}">${opcionesDe(opciones, pintado[campo])}</select>${estadoDe(c.confirmado[campo])}</div>`).join('')}
       <div class="actions mt"><button type="submit" class="btn primary">Guardar</button>${vista ? '<button type="button" class="btn" onclick="volverAFormula()">Volver a la cuenta</button>' : ''}</div>
     </form>`);
 }
@@ -259,9 +267,11 @@ export function volverAFormula() { if (vista) verFormula(vista.que, vista.maquin
 /** Guarda solo lo que se cambió en la ventana: lo que otro equipo contestó mientras estaba abierta se queda. */
 export function guardarCuenta(e) {
   e?.preventDefault();
-  const actual = state.db.cuenta || {}, nueva = { ...actual, horas: { ...actual.horas } };
+  const actual = state.db.cuenta || {}, nueva = { ...actual, horas: { ...actual.horas }, descanso: { ...actual.descanso } };
   let mala = null;
   state.AREA_ORDER.forEach((a, i) => {
+    const d = el('cuentaDescanso' + i).value;
+    if (d !== pintado.descanso[a]) { if (d) nueva.descanso[a] = d; else delete nueva.descanso[a]; }
     const campo = el('cuentaHoras' + i), texto = campo.value.trim(), h = Number(texto), mal = campo.validity?.badInput || (texto !== '' && !(h > 0 && h <= 24));
     campo.setAttribute('aria-invalid', mal ? 'true' : 'false');
     if (mal) { mala ||= campo; return; }
@@ -270,7 +280,7 @@ export function guardarCuenta(e) {
   });
   if (mala) { mala.focus(); toast('Las horas van de más de 0 a 24, o vacío si no se sabe', 'err'); return; }
   PREGUNTAS.forEach(([campo]) => { const v = el('cuenta_' + campo).value; if (v === pintado[campo]) return; if (v) nueva[campo] = v; else delete nueva[campo]; });
-  if (!Object.keys(nueva.horas).length) delete nueva.horas;
+  ['horas', 'descanso'].forEach(k => { if (!Object.keys(nueva[k]).length) delete nueva[k]; });
   if (canon(nueva) === canon(actual)) { toast('No cambió nada'); return; }
   // La primera vez se parte de «nada contestado», no de «no existe»: así deshacer también llega a los demás equipos.
   if (!state.db.cuenta) { state.db.cuenta = {}; tomarBase(state.db); }

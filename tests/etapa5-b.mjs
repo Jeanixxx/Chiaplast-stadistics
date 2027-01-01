@@ -67,7 +67,7 @@ await caso('3) Cómo se cuentan los paros: contestar, regresar a sin contestar, 
   const paros = JSON.stringify((await e.db()).events);
   await periodo(e, 'month', '2026-08-15'); await e.ir('tarjetas');
   await e.boton('Cómo se cuentan los paros', '#tarjetas');
-  const dim = await area('DIM'), i = dim.replace('cuentaHoras', 'horas-');
+  const dim = await area('DIM, horas al día'), i = dim.replace('cuentaHoras', 'horas-'), des = dim.replace('Horas', 'Descanso'), j = dim.replace('cuentaHoras', 'descanso-');
   check(await estado(i) === 'Supuesto, falta confirmar' && await estado('apagon') === 'Supuesto, falta confirmar' && await estado('mismoDia') === 'Supuesto, falta confirmar', 'de entrada todo es supuesto');
   await guardar(); check(await cuenta() === undefined && /No cambió nada/.test(await e.texto('toast')), 'guardar sin cambiar no escribe nada');
   await e.poner({ [dim]: '30' }); await guardar();
@@ -81,9 +81,10 @@ await caso('3) Cómo se cuentan los paros: contestar, regresar a sin contestar, 
   await e.page.evaluate(() => { window.closeModal(); window.undoLastChange(); });
   check(await cuenta() === '{}' && ver(await ficha(e), 'MTTR', 'Disponibilidad') === '2.0 h | 98.7 %', 'Deshacer regresa a sin contestar');
   await tocarNumero(e, '#fichaContent', 'disponibilidad'); await e.boton('Cómo se cuentan los paros', '#modal');
-  await e.poner({ [dim]: '24', cuenta_apagon: 'no' }); await guardar(); await e.boton('Volver a la cuenta', '#modal');
-  check(/^Disponibilidad BM-3/.test(await ventana(e)) && !/falta confirmar/.test(await ventana(e)), 'desde la cuenta se va y se regresa; 24 confirmadas ya no son supuesto');
-  await e.boton('Cómo se cuentan los paros', '#modal'); await e.poner({ [dim]: '', cuenta_apagon: '' }); await guardar();
+  await e.poner({ [dim]: '24', [des]: '0', cuenta_apagon: 'no' }); await guardar(); await e.boton('Volver a la cuenta', '#modal');
+  check(/^Disponibilidad BM-3/.test(await ventana(e)) && !/falta confirmar/.test(await ventana(e)), 'desde la cuenta se va y se regresa; 24 h y el descanso confirmados ya no son supuesto');
+  check(/26 días × 24 h = 624 h de trabajo.*DIM descansa los domingos.*\(624 h − 7 h de paro\) ÷ 624 h = 98\.9 %/.test(await ventana(e)) && /Paros en el día de descanso del área3\.0 h/.test(await ventana(e)), 'el domingo no cuenta como de trabajo y se dice: ' + (await ventana(e)).slice(0, 500));
+  await e.boton('Cómo se cuentan los paros', '#modal'); check(await estado(j) === 'Contestado', 'el descanso queda contestado'); await e.poner({ [dim]: '', [des]: '', cuenta_apagon: '' }); await guardar();
   check(await cuenta() === '{}' && await estado(i) === 'Supuesto, falta confirmar' && await estado('apagon') === 'Supuesto, falta confirmar', 'se puede regresar a sin contestar');
   await e.poner({ [dim]: '12' }); await e.llena(true); await guardar(); await e.llena(false);
   check(/No se guardó/.test(await e.texto('toast')) && await e.valor(dim) === '12' && await cuenta() === '{}', 'si no cabe se dice y lo escrito sigue ahí');

@@ -51,6 +51,20 @@ test('con horas de área menores, un día no pierde más de lo que trabaja', () 
   const r = contar(base([ev('2026-08-01', 1440)]), '2026-08-01', '2026-08-02', undefined, { horas: { dim: 16 } });
   assert.deepEqual([r.programadas, r.perdidas, r.sobrante, r.disponibilidad], [32, 16, 8, 50]);
 });
+test('el día de descanso no es de trabajo: su paro suma horas, es falla y no baja la disponibilidad', () => {
+  const r = contar(EJEMPLO(), ...AGOSTO, undefined, { descanso: { dim: '0' } }); // agosto de 2026 tiene 5 domingos, y el día 2 es uno
+  assert.deepEqual([r.programadas, r.perdidas, r.enDescanso, r.sobrante, r.total, r.fallas], [624, 7, 3, 0, 600, 3]); cerca(r.disponibilidad, 100 * 617 / 624); cerca(r.mtbf, 5);
+  const d = contar(EJEMPLO(), '2026-08-02', '2026-08-02', undefined, { descanso: { dim: '0' } });
+  assert.deepEqual([d.disponibilidad, d.descansan, d.total], [null, true, 180]);
+  assert.equal(contar(EJEMPLO(), ...AGOSTO, undefined, { descanso: { dim: 'no' } }).programadas, 744); assert.equal(contar(EJEMPLO(), ...AGOSTO, undefined, { descanso: { dim: '9' } }).programadas, 744, 'un dato que no es un día se ignora');
+});
+test('los días de trabajo salen igual contados uno por uno, con cualquier descanso y periodo', () => {
+  const dia = i => { const d = new Date(2026, 7, 1 + i); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  for (const d of ['0', '1', '2', '3', '4', '5', '6', 'no']) for (let a = 0; a < 9; a++) for (let largo = 0; largo < 40; largo++) {
+    const cuenta = M.leerCuenta({ cuenta: { descanso: { x: d } } }), dias = Array.from({ length: largo }, (_, i) => dia(a + i));
+    assert.equal(M.diasDeTrabajo(cuenta, 'x', dia(a), dia(a + largo - 1)), dias.filter(f => !M.descansaEse(cuenta, 'x', f)).length, [d, a, largo].join());
+  }
+});
 test('un apagón suma horas de paro y no es falla, salvo que la planta diga otra cosa', () => {
   const db = base([ev('2026-08-01', 60), ev('2026-08-03', 60, { type: 'Apagón' })]);
   assert.deepEqual([contar(db, ...AGOSTO).fallas, contar(db, ...AGOSTO).total], [1, 120]);

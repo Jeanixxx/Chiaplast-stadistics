@@ -49,6 +49,7 @@ export const textoAparte = n => [['preventivo', 'preventivo', 'preventivos'], ['
 /** Por qué no hay disponibilidad, o que es de 100 porque nadie capturó un paro. '' si salió de paros. */
 export function notaSinParos(n) {
   if (!n.dias) return 'el periodo aún no empieza';
+  if (n.descansan) return 'día de descanso';
   if (n.sinRegistros) return 'no hay paros capturados en estas fechas';
   return n.paros ? '' : 'sin paros capturados';
 }

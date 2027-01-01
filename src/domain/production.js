@@ -4,7 +4,7 @@ import { state } from '../core/state.js';
 
 import { MACHINE_TARGETS, allMachineIds, enAlcance, filaDe, isAllAreas, iso, parseKg, parseLocalDate } from './machines.js';
 
-import { armarParos, enFechas, horasDeArea, indicadores, leerCuenta } from './paros.js';
+import { armarParos, descansaEse, enFechas, horasDeArea, indicadores, leerCuenta } from './paros.js';
 
 import { numerosAnteriores, porQueCambio } from './numeros-anteriores.js';
 
@@ -205,6 +205,7 @@ function productionFromCapacityAndDowntime(evs){
     const machine=x.machine;
     if(!machine || machine==='SIN ASIGNAR') return;
     diasDe(x).forEach(({dia:day,min})=>{
+      if(descansaEse(cuenta,filaDe(machine)?.area,day)) return; // ese día no se iba a producir
       const key=machine+'|'+day;
       if(!map[key]) map[key]={machine,day,dailyKg:kgDe(MACHINE_TARGETS[machine]),minutes:0};
       map[key].minutes+=min;

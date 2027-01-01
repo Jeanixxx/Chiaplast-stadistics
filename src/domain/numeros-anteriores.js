@@ -3,7 +3,7 @@
  * Nada más las usa. Puro: recibe los eventos guardados.
  */
 import { iso, parseLocalDate } from './dates.js';
-import { claseDe, esFalla, horasDeArea, intervaloMedio, trozosDe } from './paros.js';
+import { claseDe, descansaEse, diasDeTrabajo, esFalla, horasDeArea, intervaloMedio, trozosDe } from './paros.js';
 
 export const DIAS_DE_COMPARACION = 31;
 /** true mientras no pasen 31 días desde que este equipo abrió por primera vez la versión con las cuentas nuevas. */
@@ -72,7 +72,9 @@ export function porQueCambio({ que, eventos, paros, maquinas, desde, hasta, hoy,
     paso('dias', libre(porDias(hasta), diasDe(hasta)));
     paso('hoy', libre(porDias(limite), diasDe(limite)));
     paso('horas', libre(porDias(limite), diasDe(limite), horas));
-    paso('tope', libre(sumar([...porDia.values()], m => Math.min(m, horas)), diasDe(limite), horas));
+    const { area } = maquinas[0], trabaja = diasDeTrabajo(cuenta, area, desde, limite), deTrabajo = [...porDia].filter(([dia]) => !descansaEse(cuenta, area, dia)).map(([, m]) => m);
+    paso('descanso', libre(sumar(deTrabajo, m => m), trabaja, horas));
+    paso('tope', libre(sumar(deTrabajo, m => Math.min(m, horas)), trabaja, horas));
     if (!hayRegistros) paso('sinRegistros', null);
   }
   return { antes, ahora: va, pasos };

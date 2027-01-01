@@ -221,8 +221,8 @@ Un paro es una sola fila de `events`. Su orden (`workOrders[].paro`) y su rengl�
 - **Paro total:** la suma de todos los paros del periodo. Uno de varios días se reparte entre sus días.
 - **MTTR:** horas de las fallas entre el número de fallas con duración.
 - **MTBF:** promedio de días entre una falla y la siguiente de la misma máquina.
-- **Disponibilidad:** horas que trabaja menos horas de paro, entre horas que trabaja. El periodo en curso se cuenta hasta hoy.
+- **Disponibilidad:** horas que trabaja menos horas de paro, entre horas que trabaja. El periodo en curso se cuenta hasta hoy. El día de descanso del área no es de trabajo: su paro suma horas de paro, pero no baja la disponibilidad.
 
-Falta que la planta confirme tres supuestos, que se contestan en la app, en «Cómo se cuentan los paros»: cuántas horas trabaja cada área al día (24), si un apagón es falla (no) y si dos fallas el mismo día son una o dos (dos). Un paro repetido que se junta sigue guardado con `repetidoDe` y se puede separar.
+Falta que la planta confirme tres supuestos, que se contestan en la app, en «Cómo se cuentan los paros»: cuántas horas trabaja cada área al día y qué día descansa (24 h, los 7 días), si un apagón es falla (no) y si dos fallas el mismo día son una o dos (dos). Un paro repetido que se junta sigue guardado con `repetidoDe` y se puede separar.
 
 `src/domain/numeros-anteriores.js` guarda las cuentas de la 1.5.0 para enseñarlas junto a las nuevas durante 31 días; después se puede quitar.

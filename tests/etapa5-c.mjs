@@ -135,14 +135,14 @@ if (conPantalla) await caso('8) PDF: los números del ejemplo y cómo se contó'
   let t = await texto(e);
   check(/Informe de mantenimiento [^ ]+ BM-3/.test(t) && /Periodo: Mes, del 2026-12-01 al 2026-12-31/.test(t), 'con una máquina en el filtro el título dice cuál');
   check(/Disponibilidad: 98\.7 % · Máquinas en alcance: 1 /.test(t) && /Paro total: 10\.0 h en 4 paros \(fallas 6\.0 h, preventivo 4\.0 h\)/.test(t) && /Fallas: 3 · MTTR: 2\.0 h · MTBF: 5\.0 días/.test(t), t.slice(0, 420));
-  check(/Cómo se contó: 24 h por día en DIM \(supuesto, falta confirmar\); dos fallas el mismo día son dos \(supuesto, falta confirmar\); un apagón suma horas de paro y no es falla \(supuesto, falta confirmar\)/.test(t), 'dice los supuestos');
+  check(/Cómo se contó: 24 h por día en DIM \(supuesto, falta confirmar\); los 7 días en DIM \(supuesto, falta confirmar\); dos fallas el mismo día son dos \(supuesto, falta confirmar\); un apagón suma horas de paro y no es falla \(supuesto, falta confirmar\)/.test(t), 'dice los supuestos');
   await e.poner({ sidePeriodSelect: 'day', sideRefDateInput: '2026-12-12' });
   check(/MTBF: sin dato en el periodo; en los últimos 90 días, 5\.0 días/.test(await texto(e)), 'en un día con una falla: el MTBF de 90 días, con su rótulo');
   await fin(e);
   const b = await con({ events: [ev('2027-01-01', 'BM-3', 5 * 1440)], cuenta: { horas: { Dim: 16 }, apagon: 'no', mismoDia: 'una' } }, { fecha: '2027-01-05T10:00' });
   await b.poner({ sidePeriodSelect: 'month', machineSelect: 'BM-3' });
   t = await texto(b);
-  check(/Disponibilidad: 0\.0 % \(hasta el 2027-01-05\)/.test(t) && /DIM trabaja 16 h por día \(confirmado\); varias fallas del mismo día en una máquina son una; un apagón suma horas de paro y no es falla\./.test(t), 'parada del 1 al 5, vista el 5: 0 %; lo confirmado no sale como supuesto: ' + t.slice(0, 500));
+  check(/Disponibilidad: 0\.0 % \(hasta el 2027-01-05\)/.test(t) && /DIM trabaja 16 h por día \(confirmado\); los 7 días en DIM \(supuesto, falta confirmar\); varias fallas del mismo día en una máquina son una; un apagón suma horas de paro y no es falla\./.test(t), 'parada del 1 al 5, vista el 5: 0 %; lo confirmado no sale como supuesto: ' + t.slice(0, 500));
   await fin(b);
   const c = await con({ events: EJEMPLO() });
   await c.poner(DICIEMBRE);
