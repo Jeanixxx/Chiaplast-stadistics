@@ -1,2 +1,4 @@
 *.bat text eol=crlf whitespace=cr-at-eol
 src/data/catalogo-maquinas.json -text
+# Mismo archivo, byte por byte, que en Informes
+src/plano/plano.js -text

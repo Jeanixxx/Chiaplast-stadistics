@@ -14,6 +14,8 @@ import { renderMealBoard, renderMealEmpleados, renderMealHistorial } from '../fe
 import { renderNegligencia } from '../features/purchases.js';
 
 
+import { refrescarPlano } from '../features/plano.js';
+
 import { renderTeam } from '../features/team.js';
 
 import { renderBacklog, renderFichaMaquina, renderSemanaPlanta, renderTableroCompra } from '../views/backlog.js';
@@ -29,12 +31,12 @@ import { renderPmRecommendations } from '../views/pm-recommendations.js';
 Object.assign(VIEW_CONFIG, {
   dashboard:{title:'Dashboard',render:renderDashboard},
   semanaPlanta:{title:'Semana de la planta',render:renderSemanaPlanta},
-  fichaMaquina:{title:'Ficha de máquina',render:renderFichaMaquina},
+  fichaMaquina:{title:'Ficha de máquina',render:()=>{renderFichaMaquina();refrescarPlano();}},
   preventivo:{title:'Preventivos',render:()=>{renderPm();renderPmRecommendations();}},
   predictivo:{title:'Predictivo',render:renderPredictive},
   correctivo:{title:'Correctivos / OT',render:renderWO},
   eventos:{title:'Fallas y eventos',render:renderEvents},
-  tarjetas:{title:'Base de máquinas',render:()=>{renderCards();}},
+  tarjetas:{title:'Base de máquinas',render:()=>{renderCards();refrescarPlano();}},
   historial:{title:'Historial',render:renderHistory},
   importar:{title:'Reporte diario'},
   mensual:{title:'Reporte mensual'},

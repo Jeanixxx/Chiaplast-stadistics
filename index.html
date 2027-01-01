@@ -10,6 +10,7 @@
 <title>Chiaplast · Gestión integral</title>
 <link rel="stylesheet" href="uniforme.css">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="plano.css">
 
 </head>
 <body>
@@ -305,6 +306,7 @@
       </div>
       <button class="btn primary" onclick="renderFichaMaquina()">Ver ficha</button>
       <button class="btn" onclick="fichaUsarFiltro()">Usar máquina del filtro</button>
+      <button type="button" class="btn" data-plano hidden onclick="abrirPlano()">Plano de la planta</button>
     </div>
   </div>
   <div id="fichaContent" class="mt"></div>
@@ -458,6 +460,7 @@
         <button class="btn primary" onclick="agregarMaquinaDB()">+ Añadir máquina</button>
         <button class="btn" onclick="resetMachineDB()">Restaurar catálogo original</button>
         <button class="btn" onclick="abrirLimpieza()">Limpiar duplicados</button>
+        <button type="button" class="btn" data-plano hidden onclick="abrirPlano()">Plano de la planta</button>
       </div>
     </div>
     <div id="limpieza" class="item mt" hidden></div>
@@ -1017,8 +1020,22 @@ Ejemplo:
   <div id="modalBody"></div>
 </div>
 </div>
+<dialog id="planoVentana" aria-labelledby="planoTitulo">
+  <div class="plano-cabeza">
+    <div class="flex"><h2 id="planoTitulo">Plano de la planta</h2><button type="button" class="btn" onclick="cerrarPlano()">Cerrar</button></div>
+    <p id="planoPeriodo"></p>
+    <div id="planoDuda" class="notice" role="status"></div>
+  </div>
+  <div class="plano-cuerpo">
+    <ul class="plano-reglas" id="planoReglas" aria-label="Qué quiere decir cada color"></ul>
+    <div id="planoDibujo"></div>
+    <details class="plano-lista"><summary>Ver lo mismo en lista</summary><div id="planoLista"></div></details>
+  </div>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<!-- plano-datos: la compilación pone aquí el acomodo de la planta solo si el archivo existe -->
+<script src="plano.js" defer></script>
 <script src="app.js" defer></script>
 </body>
 </html>

@@ -110,6 +110,10 @@ Altas, cambios de kg o de área y bajas se guardan como diferencias con esa list
 
 La primera vez que se abre la 1.4.0, los datos del equipo se pasan a esta lista: todo o nada y con copia de antes. Base de máquinas enseña las horas de paro por mes antes y después; pueden subir, porque entran máquinas que antes no se contaban. Un paro de «FLEJADORA» que no dice de qué área era cuenta en el total de la planta hasta que alguien diga cuál fue.
 
+### Plano de la planta
+
+En Base de máquinas y en Ficha de máquina hay un botón «Plano de la planta». Colorea cada máquina con los datos del periodo elegido y, al tocarla, abre su ficha. El acomodo de la planta es información de la empresa y no está en el repositorio: va en `src/plano/plano-datos.js`, que se copia a mano antes de `npm run build` (git lo ignora). Sin ese archivo la app arma y funciona igual, sin el botón. Una compilación hecha con el archivo lo lleva dentro: no se publica en una página abierta.
+
 ### Deshacer
 
 Deshacer repone solo los registros que se cambiaron en ese equipo. Si otra persona los cambió después, los deja como están y lo dice.
@@ -161,6 +165,7 @@ src/
   ui/                    Navegación, modales, gráficas
   views/                 Una vista por módulo: dashboard, operaciones, preventivo, historial, backlog...
   tools/maintenance-tools.js  Kanban, recordatorios, notas técnicas, chequeos diarios y preventivo
+  plano/plano.js, plano.css  Dibujo del plano; plano.js es el mismo archivo, byte por byte, que en la app de tablet (features/plano.js decide los colores)
   sync/supabase-sync.js  Autenticación y sincronización con Supabase (usa saveHooks; no reemplaza funciones globales)
   styles/styles.css      Estilos
 pwa/sw.template.js       Plantilla del service worker (el build genera versión de caché y lista de precarga)
@@ -174,6 +179,7 @@ tests/etapa2-unit.mjs    Lógica de la etapa 2: duraciones, cambio de día, fina
 tests/etapa2.mjs         Pruebas en navegador de la etapa 2 (memoria llena, reloj, menú, importar)
 tests/etapa3-unit.mjs    Lógica de la etapa 3: lista única, identificadores, conversión, deshacer y limpieza
 tests/etapa3.mjs         Pruebas en navegador de la etapa 3 (sincronización, conversión, tabla nueva, cerrar sesión)
+tests/plano.mjs          Plano de la planta con un acomodo inventado, y la app sin el acomodo
 supabase/etapa-3/        Pasos de SQL de la tabla nueva, para correr a mano
 ```
 

@@ -7,7 +7,7 @@ import { argJs, avisarNoGuardo, descargarArchivo, esc, save, toast } from '../co
 
 import { filaDe, nombreArea } from '../domain/machines.js';
 
-import { PM_ITEMS, PM_LAYOUT, marcaDe, quitarMarca, verEtiqueta, zonaDe } from '../domain/catalogo.js';
+import { PM_ITEMS, PM_LAYOUT, marcaDe, marcasDelMes, quitarMarca, tablerosDe, verEtiqueta, zonaDe } from '../domain/catalogo.js';
 
 
 import { VIEW_CONFIG } from '../core/services.js';
@@ -180,11 +180,11 @@ var monthName=function(m,short){var p=m.split('-').map(Number);return new Date(p
 var daysIn=function(m){var p=m.split('-').map(Number);return new Date(p[0],p[1],0).getDate();};
 
 /** Tablero de un mes. Dos equipos que empezaron el mes sin verse dejan dos: las marcas de los dos cuentan (pmDone). */
-function pmBoards(month){return state.db.pmChecks.filter(function(x){return x&&x._syncKind==='pmBoard'&&x.month===month;});}
+function pmBoards(month){return tablerosDe(state.db.pmChecks,month);}
 
 function pmRec(month,create){var r=state.db.pmChecks.find(function(x){return x&&x._syncKind==='pmBoard'&&x.month===month;});if(!r&&create){r={id:'board:'+month,_syncKind:'pmBoard',month:month,board:{v:1,month:month,savedAt:0,done:{}}};state.db.pmChecks.push(r);}if(r&&(!r.board||!r.board.done))r.board={v:1,month:month,savedAt:0,done:{}};return r;}
 
-function pmDone(month){return Object.assign.apply(null,[{}].concat(pmBoards(month).map(function(r){return r.board&&r.board.done;}).reverse()));}
+function pmDone(month){return marcasDelMes(state.db.pmChecks,month);}
 
 function pmTouch(r){r.board.savedAt=Date.now();r.updatedAt=new Date().toISOString();}
 

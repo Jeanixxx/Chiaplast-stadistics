@@ -1,0 +1,67 @@
+/* Plano de la planta. La primera parte acompaña a plano.js y es la misma en las dos apps. */
+.plano{--plano-aten:#8a5200;display:flex;flex-direction:column;gap:10px;min-width:0;color:var(--ink)}
+.plano-barra{display:flex;align-items:center;gap:8px}
+.plano-areas{display:flex;gap:6px;flex:1 1 0;min-width:0;overflow-x:auto;padding:3px}
+.plano-areas button,.plano-zoom button{flex:none;min-height:44px;min-width:44px;padding:0 13px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-size:15px;font-weight:700;cursor:pointer}
+.plano-areas button[aria-pressed=true]{background:var(--focus);border-color:var(--focus);color:var(--surface)}
+.plano-zoom{display:flex;gap:6px;flex:none}
+.plano-zoom button{font-size:22px;line-height:1}
+.plano-zoom button:disabled{opacity:.45;cursor:default}
+.plano-marco{overflow:auto;max-height:72vh;border:1px solid var(--line);border-radius:12px;background:var(--surface);overscroll-behavior:contain}
+.plano svg{display:block;margin:0 auto;font-weight:700}
+.plano text{fill:var(--ink);pointer-events:none}
+.plano .plano-tenue{fill:var(--muted);font-weight:500}
+.plano-paso{fill:var(--muted);opacity:.12}
+.plano-espacio{fill:none;stroke:var(--muted);stroke-opacity:.45;stroke-width:1}
+.plano-maq{fill:var(--surface);stroke:var(--muted);stroke-width:1.3}
+.plano-maq.bien{fill:var(--ok);stroke:var(--surface)}
+.plano-maq.aten{fill:var(--plano-aten);stroke:var(--surface)}
+.plano-maq.falla{fill:var(--err);stroke:var(--surface)}
+.plano-maq.plano-duda{stroke:var(--ink);stroke-dasharray:4 3}
+.plano .plano-nombre.bien,.plano .plano-nombre.aten,.plano .plano-nombre.falla{fill:var(--surface)}
+.plano-esquina{fill:var(--surface);opacity:.85}
+.plano-toque{fill:transparent}
+.plano [role=button]{cursor:pointer}
+.plano-zona rect{fill:transparent;stroke:var(--muted);stroke-width:2}
+.plano-zona tspan{fill:var(--muted);font-weight:500}
+.plano button:focus-visible,.plano-hoja:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+.plano [role=button]:focus{outline:none}
+.plano [role=button]:focus-visible .plano-maq,.plano-zona:focus-visible rect{stroke:var(--focus);stroke-width:4;stroke-dasharray:none}
+.plano-aviso{margin:0;font-size:15px;line-height:1.45}
+.plano-aviso:empty{display:none}
+.plano-pie{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
+.plano-sueltas{display:flex;flex-direction:column;gap:6px;font-size:15px}
+.plano-sueltas>div{display:flex;flex-wrap:wrap;gap:8px}
+.plano-suelta{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:48px;padding:4px 14px;border:1px dashed var(--muted);border-radius:10px;background:var(--surface);color:var(--ink);font-size:15px;font-weight:700;cursor:pointer}
+.plano-suelta small{color:var(--muted);font-size:13px;font-weight:500}
+.plano-suelta.bien{background:var(--ok);border-color:var(--ok);color:var(--surface)}
+.plano-suelta.aten{background:var(--plano-aten);border-color:var(--plano-aten);color:var(--surface)}
+.plano-suelta.falla{background:var(--err);border-color:var(--err);color:var(--surface)}
+.plano-suelta:is(.bien,.aten,.falla) small{color:inherit}
+@media(prefers-color-scheme:dark){.plano{--plano-aten:#f0b95a}}
+[data-theme=dark] .plano{--plano-aten:#f0b95a}
+[data-theme=light] .plano{--plano-aten:#8a5200}
+@media(forced-colors:active){.plano-maq{fill:Canvas;stroke:CanvasText}.plano-maq.bien{fill:Highlight}.plano .plano-nombre.bien{fill:HighlightText}}
+
+/* ===== Statistics: ventana del plano. Los colores salen de uniforme.css. ===== */
+#planoVentana{--ink:var(--u-tinta);--surface:var(--u-papel);--muted:var(--u-gris);--line:var(--u-linea);--focus:var(--u-azul-letra);--ok:var(--u-bien);--err:var(--u-falla);
+  width:min(1100px,calc(100vw - 30px));max-width:none;max-height:calc(100vh - 30px);max-height:calc(100dvh - 30px);padding:0;overflow:hidden;border:1px solid var(--u-linea);border-radius:var(--u-r);background:var(--u-papel);color:var(--u-tinta);font-size:15px}
+#planoVentana[open]{display:flex;flex-direction:column}
+#planoVentana::backdrop{background:rgba(0,0,0,.65)}
+#planoVentana .plano{--plano-aten:var(--u-aten)}
+.plano-cabeza{flex:none;padding:12px 16px;border-bottom:1px solid var(--u-linea)}
+.plano-cabeza h2{margin:0;font-size:20px;font-weight:700}
+.plano-cabeza p{margin:4px 0 0;color:var(--u-gris);font-size:14px}
+#planoDuda:empty{display:none}
+#planoDuda{margin:10px 0 0;color:var(--u-tinta);overflow-wrap:anywhere}
+#planoDuda .btn{display:block;margin-top:8px}
+.plano-cuerpo{flex:1 1 auto;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:12px 16px 16px}
+.plano-reglas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:6px 16px;margin:0 0 12px;padding:0;list-style:none;font-size:14px;line-height:1.4}
+.plano-reglas li{display:flex;gap:8px}
+.plano-reglas i{flex:none;width:18px;height:14px;margin-top:3px;border:1.5px solid var(--u-gris);border-radius:3px}
+.plano-reglas .falla i{background:var(--u-falla);border-color:var(--u-falla)}.plano-reglas .aten i{background:var(--u-aten);border-color:var(--u-aten)}.plano-reglas .bien i{background:var(--u-bien);border-color:var(--u-bien)}
+.plano-lista{margin-top:12px;font-size:14px}
+.plano-lista summary{display:flex;align-items:center;min-height:44px;font-weight:600;color:var(--u-azul-letra);cursor:pointer}
+.plano-lista summary:focus-visible{outline:2px solid var(--u-azul-letra);outline-offset:2px}
+.plano-lista p{margin:0 0 8px;overflow-wrap:anywhere}
+@media(max-width:760px){#planoVentana{width:100vw;height:100vh;height:100dvh;max-height:none;margin:0;border:0;border-radius:0}#planoVentana .plano-marco{max-height:60vh}.plano-cabeza,.plano-cuerpo{padding-left:12px;padding-right:12px}}

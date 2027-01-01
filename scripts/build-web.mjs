@@ -1,6 +1,7 @@
 // Construye la app web/PWA en dist/: empaqueta src/ con esbuild (sin CDN) y genera el service worker.
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, rm, copyFile, readFile, writeFile, readdir } from 'node:fs/promises';
 import { resolve, join, relative } from 'node:path';
 
@@ -39,6 +40,15 @@ await copyFile(join(root, 'src/styles/uniforme.css'), join(dist, 'uniforme.css')
 await mkdir(join(dist, 'fuentes'), { recursive: true });
 for (const fuente of await readdir(join(root, 'src/styles/fuentes'))) await copyFile(join(root, 'src/styles/fuentes', fuente), join(dist, 'fuentes', fuente));
 for (const icono of ['chiaplast.svg', 'logo-chiaplast.png']) await copyFile(join(root, 'icons', icono), join(dist, 'icons', icono));
+// Plano de la planta. El acomodo (plano-datos.js) es información de la empresa y no está en el repositorio: sin él la app arma igual y el botón no sale.
+for (const file of ['plano.js', 'plano.css']) await copyFile(join(root, 'src/plano', file), join(dist, file));
+const acomodo = join(root, 'src/plano/plano-datos.js');
+if (existsSync(acomodo)) {
+  const pagina = await readFile(join(dist, 'index.html'), 'utf8'), conPlano = pagina.replace(/<!-- plano-datos:.*?-->/, '<script src="plano-datos.js" defer></script>');
+  if (conPlano === pagina) throw new Error('index.html: falta el lugar de plano-datos');
+  await copyFile(acomodo, join(dist, 'plano-datos.js'));
+  await writeFile(join(dist, 'index.html'), conPlano);
+}
 
 // 3) Service worker: lista de precarga = archivos reales de dist; versión = hash del contenido.
 async function listFiles(dir) {

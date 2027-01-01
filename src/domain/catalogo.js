@@ -181,6 +181,9 @@ export function marcaDe(hechas, item) {
   const id = [item.id, ...item.antes].find(k => hechas?.[k]);
   return id ? hechas[id] : undefined;
 }
+/** Marcas de un mes. Dos equipos que empezaron el mes sin verse dejan dos tableros: cuentan las de los dos. */
+export const tablerosDe = (checks, mes) => (checks || []).filter(x => x && x._syncKind === 'pmBoard' && x.month === mes);
+export const marcasDelMes = (checks, mes) => Object.assign({}, ...tablerosDe(checks, mes).map(r => r.board?.done).reverse());
 /** Quita la marca de una casilla con cualquiera de sus identificadores. */
 export function quitarMarca(hechas, item) { [item.id, ...item.antes].forEach(k => { delete hechas[k]; }); }
 
