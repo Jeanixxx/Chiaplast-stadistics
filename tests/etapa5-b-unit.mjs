@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 const dir = await mkdtemp(join(tmpdir(), 'chiaplast-etapa5b-')), entrada = join(dir, 'entrada.js'), out = join(dir, 'modulos.mjs');
 const de = (nombres, archivo) => `export ${nombres} from ${JSON.stringify(resolve('src', archivo))};`;
-await writeFile(entrada, [de('*', 'domain/production.js'), de('*', 'domain/paros.js'), de('*', 'domain/numeros-anteriores.js'), de('{ explicar, parado, verNumero, verParado }', 'features/formulas.js'), de('{ state }', 'core/state.js'),
+await writeFile(entrada, [de('*', 'domain/production.js'), de('*', 'domain/paros.js'), de('*', 'domain/numeros-anteriores.js'), de('{ explicar }', 'features/formulas.js'), de('*', 'domain/ver-numeros.js'), de('{ state }', 'core/state.js'),
   de('{ AJUSTES, asegurarIds, idAjuste }', 'data/registros.js'), de('*', 'core/deshacer.js'), de('{ juntarVentanas }', 'data/ventanas.js'), de('{ crearRespaldo, leerRespaldo }', 'data/respaldo.js'), de('{ planDeJuntar }', 'data/juntar.js'), de('{ comprobar, ensayar }', 'data/limpieza.js')].join('\n'));
 await writeFile(join(dir, 'nada.js'), 'export default class{}\nexport class jsPDF{}\nexport const createClient=null;');
 await build({ entryPoints: [entrada], bundle: true, format: 'esm', outfile: out, logLevel: 'silent', alias: Object.fromEntries(['chart.js/auto', 'jspdf', '@supabase/supabase-js'].map(k => [k, join(dir, 'nada.js')])) });
@@ -94,6 +94,42 @@ test('se pide una máquina o todas: las mismas horas', () => {
   poner([ev('2026-08-02', 60), ev('2026-08-03', 90, { machine: 'BK-1' }), ev('2026-08-04', 30, { machine: 'NO EXISTE' })]);
   const suma = ['BM-3', 'BK-1'].reduce((a, m) => a + agosto([m]).total, 0);
   assert.deepEqual([suma, agosto(['BM-3', 'BK-1', 'BM-3']).total, agosto(['BM-3', 'BM-3']).programadas], [150, 150, 744], 'una máquina repetida en la lista no cuenta doble');
+});
+
+// ---------- Lo que encontró la revisión ----------
+test('un solo redondeo: la mitad sube, y con paro la disponibilidad nunca se escribe 100.0', () => {
+  assert.deepEqual([69, 63, 261, 60, 0, 90000].map(M.verHoras), ['1.2 h', '1.1 h', '4.4 h', '1.0 h', '0.0 h', '1,500.0 h']);
+  assert.deepEqual([100, 99.97, 99.94, 0].map(p => [M.verNumero('disponibilidad', { disponibilidad: p }), M.verParado({ disponibilidad: p })].join()), ['100.0 %,0.0 %', '99.9 %,0.1 %', '99.9 %,0.1 %', '0.0 %,100.0 %']);
+  assert.deepEqual([['total', 69], ['mttr', 2.75], ['mtbf', 9], ['mtbf', null], ['disponibilidad', 83.87]].map(x => M.verComoAntes(...x)), ['1.1 h', '2.75 h', '9.0 d', '—', '83.9%'], 'como los escribía la 1.5.0');
+});
+test('sin ningún registro en la planta no hay disponibilidad; con los de otra máquina sí, y lo dice', () => {
+  poner([ev('2026-07-31', 60)]); let x = agosto();
+  assert.deepEqual([x.disponibilidad, M.notaSinParos(x), razones('disponibilidad', x)], [null, 'no hay paros capturados en estas fechas', 'sinRegistros']);
+  poner([ev('2026-08-05', 60, { machine: 'NO EXISTE' })]); x = agosto();
+  assert.deepEqual([x.disponibilidad, M.notaSinParos(x), razones('disponibilidad', x)], [100, 'sin paros capturados', '']);
+  poner([ev('2026-07-31', 2880)]); x = agosto(); assert.deepEqual([M.notaSinParos(x), x.vienen, x.fallas, M.textoFallas(x)], ['', 1, 0, '1 que viene de antes'], 'un paro que sigue desde antes sí es un registro');
+});
+test('fallas: las que vienen de antes van aparte, también con «una»', () => {
+  const varias = () => [ev('2026-07-31', 2880), ev('2026-07-31', 1500), ev('2026-08-04', 60), ev('2026-08-04', 30)];
+  poner(varias()); let x = agosto(); assert.deepEqual([x.fallas, x.vienen, M.textoFallas(x), x.minDeFalla], [2, 2, '2 fallas y 2 que vienen de antes', 1440 + 60 + 90]);
+  poner(varias(), { cuenta: { mismoDia: 'una' } }); x = agosto(); assert.equal(M.textoFallas(x), '1 falla y 1 que viene de antes');
+  poner([]); assert.equal(M.textoFallas(agosto()), '0 fallas');
+});
+test('fallas del mismo día: el MTBF es «sin dato», no 0.0', () => {
+  poner([ev('2026-08-04', 60), ev('2026-08-04', 30)]); const x = agosto();
+  assert.deepEqual([x.mtbf, M.soloMismoDia(x), M.razonesDe('mtbf', x).ahora], [null, true, null]);
+  poner([ev('2026-08-04', 60)]); assert.equal(M.soloMismoDia(agosto()), false);
+});
+test('máquina que no cuenta: suma horas y tiene MTBF; en grupo no entra en la disponibilidad, sola sí', () => {
+  poner([ev('2026-08-02', 1440, { machine: 'HORNO M' }), ev('2026-08-06', 60, { machine: 'HORNO M' })]);
+  const dos = agosto(['BM-3', 'HORNO M']), sola = agosto(['HORNO M']);
+  assert.deepEqual([dos.total, dos.mtbf, dos.programadas, dos.perdidas, dos.disponibilidad], [1500, 4, 744, 0, 100]);
+  assert.deepEqual([sola.mtbf, sola.programadas, sola.perdidas], [4, 744, 25]);
+  assert.deepEqual(M.explicar('disponibilidad', dos).fuera, [['HORNO M: por confirmar, no cuenta en el total de máquinas', '25.0 h']]);
+});
+test('más de 24 h en un día: avisa en el total y en la disponibilidad, y no cambia la cuenta', () => {
+  poner([ev('2026-08-11', 900), ev('2026-08-11', 600), ev('2026-08-12', 1440)]); const x = agosto(), dice = ['BM-3, 11/08: los paros suman 25.0 h en un día; hay paros encimados'];
+  assert.deepEqual([M.explicar('total', x).avisos, M.explicar('disponibilidad', x).avisos, x.total, x.perdidas], [dice, dice, 2940, 48]);
 });
 
 // ---------- El ajuste «cómo se cuenta» ----------

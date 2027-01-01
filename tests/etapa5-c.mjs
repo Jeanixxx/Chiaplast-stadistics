@@ -37,13 +37,14 @@ await caso('2) Lo que Predictivo marca en riesgo alto sale en el Dashboard, y to
   await e.ir('dashboard');
   const t = await e.texto('activeAlerts');
   check((await avisos(e)).join() === 'BM-4,BM-3', 'la medición y la máquina en riesgo; ni la que va bien ni la de puros preventivos: ' + (await avisos(e)).join());
-  check(/BM-3 • riesgo alto\s*Máquina: debía fallar hace 5 días; va en el 171 % de su intervalo\s*Balero: debía fallar hace 5 días/.test(t) && /BM-4 • fuera de normal\s*Vibración: 9 mm\/s · Advertencia/.test(t), t);
-  check(!/%/.test(t.replace(/va en el \d+ % de su intervalo/g, '')) && /Se revisaron 2 máquinas/.test(t), 'sin probabilidades; dice cuántas revisó');
+  check(/BM-3 • riesgo alto\s*Máquina: debía fallar hace 5 días; suele fallar cada 7\.0 días y ya lleva 12\s*Balero: debía fallar hace 5 días/.test(t) && /BM-4 • fuera de normal\s*Vibración: 9 mm\/s · Advertencia/.test(t), t);
+  check(!/%/.test(t) && /Se revisaron 2 máquinas/.test(t), 'sin probabilidades; dice cuántas revisó');
   await e.ir('predictivo');
   const altas = await e.page.evaluate(() => [...document.querySelectorAll('#predTableAvanzada tr')].filter(f => f.querySelector('.b-bad')).map(f => f.children[0].textContent + '|' + f.children[1].textContent).join());
   const lista = await e.texto('predNextFailList');
+  check(await e.page.evaluate(() => { const i = [...document.querySelector('#predTableAvanzada').closest('table').querySelectorAll('th')].findIndex(x => /Última falla/.test(x.textContent)); return document.querySelector('#predTableAvanzada tr').children[i].textContent; }) === '2027-01-03', 'la columna «Última falla» trae su fecha');
   check(altas === 'BM-3|Balero' && /BM-3debía fallar hace 5 días/.test(lista) && /BK-1podría fallar en 5 días, hacia el 2027-01-20/.test(lista), 'Predictivo dice lo mismo: ' + altas);
-  check(!/~\s?\d+\s?%|próxima ~/.test(await e.texto('predictivo')) && /Va en el 171 % de su intervalo · intervalo medio 7\.0 días \(3 fallas, del 2026-12-20 al 2027-01-03\)/.test(lista), 'ni porcentajes inventados ni próximas que ya pasaron: ' + lista);
+  check(!/~\s?\d+\s?%|próxima ~/.test(await e.texto('predictivo')) && /Suele fallar cada 7\.0 días y ya lleva 12 · intervalo medio 7\.0 días \(3 fallas, del 2026-12-20 al 2027-01-03\)/.test(lista), 'ni porcentajes inventados ni próximas que ya pasaron: ' + lista);
   check(!/BM-2/.test(lista + await e.texto('predTableAvanzada')), 'los preventivos no predicen fallas');
   await e.ir('dashboard'); await tocar(e, '[data-aviso="BM-3"]');
   check(await e.valor('machineSelect') === 'BM-3' && await e.texto('activeMachineLabel') === 'BM-3', 'abre el detalle de BM-3');
@@ -82,7 +83,7 @@ await caso('4) Equipo: cada trabajo una vez, con las horas del paro, y los preve
   check(/Técnico 12 trabajos4\.0 h · dificultad/.test(r) && /Técnico 22 trabajos2\.5 h · 1 sin duración/.test(r), 'por persona: ' + r);
   await e.page.evaluate(() => window.selectTeamPerson('Técnico 2'));
   const t = await e.texto('personJobsList');
-  check(/Preventivo · BM-1.*2\.50 h · Liberada · MTTO-2027-K7-1/.test(t) && /Preventivo · BM-2.*sin duración · Liberada/.test(t) && !/0\.00 h/.test(t), 'sin minutos se dice «sin duración»: ' + t);
+  check(/Preventivo · BM-1.*2\.5 h · Liberada · MTTO-2027-K7-1/.test(t) && /Preventivo · BM-2.*sin duración · Liberada/.test(t) && !/0\.00 h/.test(t), 'sin minutos se dice «sin duración»: ' + t);
   await fin(e);
 });
 
@@ -90,7 +91,7 @@ await caso('5) Justificación de compras: horas de las fallas, y lo dice', async
   const e = await con({ events: [...EJEMPLO(), ev('2026-12-22', 'BM-3', 60, { type: 'Apagón' }), ev('2026-12-20', 'BM-4', 60, { type: 'PREVENTIVO' })], cuenta: { apagon: 'no' } });
   await e.poner(DICIEMBRE); await e.ir('financiero'); await e.poner({ finMachine: 'BM-3' });
   let nota = await e.texto('finNota');
-  check(await e.valor('finHorasHombre') === '6' && /Horas de paro: 6 h de 3 fallas de BM-3, del 2026-12-01 al 2026-12-31\. 2 paros que no son falla no se contaron \(preventivo, apagones\)\./.test(nota), nota);
+  check(await e.valor('finHorasHombre') === '6' && /Horas de paro: 6\.0 h de 3 fallas de BM-3, del 2026-12-01 al 2026-12-31\. 2 paros que no son falla no se contaron \(preventivo, apagones\)\./.test(nota), nota);
   await e.poner({ finMachine: 'BM-4' });
   check(await e.valor('finHorasHombre') === '' && /BM-4 no tiene fallas registradas .*: escribe las horas a mano\. 1 paro que no es falla no se contó \(preventivo\)/.test(await e.texto('finNota')), 'sin fallas no toma las horas del preventivo');
   await e.poner({ finMachine: 'BM-3', finCostoRefaccion: '1000', finCostoHora: '100', finPerdidaProd: '100' });
@@ -118,7 +119,7 @@ await caso('7) El plano separa fallas y otros igual', async () => {
   await e.ir('tarjetas');
   await e.page.evaluate(() => { const D = HTMLDialogElement.prototype; if (!D.showModal) { D.showModal = function () { this.setAttribute('open', ''); }; D.close = function () { this.removeAttribute('open'); }; } window.abrirPlano(); });
   const t = await e.texto('planoLista');
-  check(/Falla \(2\):[^.]*BM-3, 1 falla/.test(t) && /Falla \(2\):[^.]*BM-5, 1 falla/.test(t) && /Por atender \(1\): BM-4, 1 evento/.test(t), 'un sensor es falla, un apagón no, y un paro que sigue desde ayer se ve hoy: ' + t.slice(0, 200));
+  check(/Falla \(2\):[^.]*BM-3, 1 falla/.test(t) && /Falla \(2\):[^.]*BM-5, 1 que viene de antes/.test(t) && /Por atender \(1\): BM-4, 1 evento/.test(t), 'un sensor es falla, un apagón no, y un paro que sigue desde ayer se ve hoy: ' + t.slice(0, 200));
   await fin(e);
 });
 
@@ -148,6 +149,12 @@ if (conPantalla) await caso('8) PDF: los números del ejemplo y cómo se contó'
   t = await texto(c, ['Dash', 'Mach', 'Team', 'Events']);
   check(/Paro total: 10\.0 h en 4 paros/.test(t) && /Eventos: 4 · Horas paradas: 10\.0 h/.test(t) && /Total eventos en alcance: 4/.test(t), 'los demás bloques suman lo mismo');
   await fin(c);
+  const d = await con({ events: [ev('2026-12-02', 'BM-3', 60, { desc: 'Cambio de balero', tecnico: 'Técnico 1' }), ev('2026-12-03', 'BK-1', 120, { desc: 'Ajuste de cuchilla', tecnico: 'Técnico 2' })] });
+  await d.poner(DICIEMBRE); await d.ir('informes'); await d.poner({ reportMachine: 'BM-3' });
+  t = await texto(d, ['Mach', 'Team', 'Parts']);
+  check(/Ranking componentes \/ refacciones de BM-3 Balero: 1x/.test(t) && !/Cuchilla|cuchilla/.test(t), 'PDF de una máquina: solo sus refacciones y sus incidencias');
+  check(/Desempeño de personal en BM-3/.test(t) && /Técnico 1: 1 trabajo · 1\.0 h/.test(t) && /Técnico 2: 0 trabajos/.test(t), 'y solo los trabajos en esa máquina: ' + t.slice(-300));
+  await fin(d);
 });
 
 if (conPantalla) await caso('9) En teléfono de 412 px nada se sale', async () => {

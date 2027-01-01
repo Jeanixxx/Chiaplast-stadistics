@@ -37,7 +37,7 @@ test('una fecha que ya pasó se dice como atraso; la que falta, como próxima', 
   const en = hoy => predecir(EJEMPLO(), hoy).maquinas[0];
   assert.deepEqual([en('2026-08-21'), en('2026-08-18'), en('2026-08-17'), en('2026-08-16'), en('2026-08-13')].map(r => [M.cuandoFalla(r), r.nivel]), [
     ['debía fallar hace 4 días', 'alta'], ['debía fallar hace 1 día', 'alta'], ['podría fallar hoy', 'alta'], ['podría fallar en 1 día, hacia el 2026-08-17', 'media'], ['podría fallar en 4 días, hacia el 2026-08-17', 'baja']]);
-  assert.equal(M.vaEn(en('2026-08-18')), 'va en el 120 % de su intervalo');
+  assert.equal(M.vaEn(en('2026-08-18')), 'suele fallar cada 5.0 días y ya lleva 6');
 });
 test('nunca dice «debía fallar» con riesgo menor que alto, aunque el intervalo no sea entero', () => {
   const db = base([ev('2026-08-01'), ev('2026-08-03'), ev('2026-08-06'), ev('2026-08-08')]); // 7/3 = 2.33 días
