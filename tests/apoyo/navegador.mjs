@@ -30,18 +30,34 @@ export class Nube {
   envios = [];         // [{ tabla, n }]
   buzon = null;        // [] al «correr» supabase/etapa-6/1-tablets.sql: lo que mandan las tablets
   tablets = [];        // las dadas de alta: { nombre, activa, equipo, version, pendientes, visto_en, ultimo_envio }
+  etapa7 = false;      // true al «correr» supabase/etapa-7/1-pendientes.sql: la clase pendiente y las columnas pendientes_en y areas
   cuentas = {};        // correo -> usuario, para entrar; un usuario que empieza con «tablet» es de una tablet
   sinBuzon = '';       // 'red' o 'permiso': falla solo la lectura de lo de las tablets
   lecturasBuzon = 0;
   /** Una tablet deja renglones: { llave, clase, fecha, registro, orden?, recibido_en? }. La llave repetida no entra otra vez. */
   dejar(...renglones) {
+    if (!this.etapa7 && renglones.some(r => r.clase === 'pendiente')) throw new Error('Esa nube no recibe pendientes: falta la etapa 7');
     renglones.forEach(r => { if (!this.buzon.some(x => x.llave === r.llave)) this.buzon.push({ equipo: 'K7', recibido_en: new Date(Date.UTC(2027, 0, 9, 12, 0, this.buzon.length)).toISOString(), orden: Math.max(0, ...this.buzon.map(x => x.orden)) + 1, ...r }); });
   }
-  leerDeTablets({ tabla, igual, mayor, por, limite }) {
+  /** Un cambio que una tablet le hace a un pendiente, como renglón del buzón. */
+  static pendiente(tipo, id, cambios, mas = {}, suyo = {}) {
+    const modificado = mas.modificado || new Date(Date.UTC(2027, 0, 9, 12, 0, 0, Nube.hechos++)).toISOString(), registro = { v: 1, tipo, id, modificado, cambios, ...mas };
+    return { llave: ['pendiente', tipo, id, modificado].join('|'), clase: 'pendiente', fecha: '2027-01-09', registro, ...suyo };
+  }
+  static hechos = 0;
+  /** Lo que recibe la tablet, con los mismos campos que chiaplast_tablet_pendientes (supabase/etapa-7); queda anotado cuándo lo pidió. */
+  pedirPendientes(nombre, areas, ahora = new Date().toISOString()) {
+    const t = this.tablets.find(x => x.nombre === nombre), tipo = { kanban: 'tarea', reminders: 'recordatorio' }, seVe = ['id', 'title', 'machine', 'machineLabel', 'due', 'owner', 'details', 'status', 'date', 'time', 'done', 'createdAt', 'tarea'], filas = [...(this.nuevas || this.filas).values()].filter(f => tipo[f.datos.collection]);
+    Object.assign(t, { pendientes_en: ahora, visto_en: ahora, areas });
+    return { hora: ahora, pendientes: filas.filter(f => !f.datos.deleted).map(f => ({ nube: f.id, tipo: tipo[f.datos.collection], actualizado: f.datos.clientUpdatedAt, envio: f.datos.record.envio ?? null, registro: Object.fromEntries(Object.entries(f.datos.record).filter(([k]) => seVe.includes(k))) })),
+      borrados: filas.filter(f => f.datos.deleted).map(f => f.id), envios: this.buzon.filter(f => f.clase === 'pendiente').map(({ orden, recibido_en, registro }) => ({ orden, recibido_en, registro })) };
+  }
+  leerDeTablets({ tabla, igual, mayor, por, limite, columnas = '' }) {
     this.lecturasBuzon++;
     if (this.sinBuzon === 'red') return JSON.stringify({ error: 'Failed to fetch' });
     if (this.sinBuzon === 'permiso') return JSON.stringify({ error: { code: '42501', message: 'permission denied for table ' + tabla } });
     if (!this.buzon) return JSON.stringify({ error: { code: 'PGRST205', message: 'Could not find the table' } });
+    if (tabla === 'chiaplast_tablets' && !this.etapa7 && /pendientes_en/.test(columnas)) return JSON.stringify({ error: { code: '42703', message: 'column chiaplast_tablets.pendientes_en does not exist' } });
     const filas = (tabla === 'chiaplast_tablets' ? this.tablets : this.buzon).filter(f => Object.entries(igual).every(([k, v]) => f[k] === v) && Object.entries(mayor).every(([k, v]) => f[k] > v));
     return JSON.stringify({ total: filas.length, filas: filas.sort((a, b) => (a[por] < b[por] ? -1 : 1)).slice(0, Math.min(this.tope, limite ?? Infinity)) });
   }

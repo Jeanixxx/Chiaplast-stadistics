@@ -6,8 +6,8 @@ const NUEVA = 'chiaplast_registros', DE_TABLETS = ['chiaplast_tablet_envios', 'c
 const noExiste = tabla => ((tabla === NUEVA && !window.nubeNueva) || (DE_TABLETS.includes(tabla) && !window.nubeTablets) ? { code: 'PGRST205', message: "Could not find the table 'public." + tabla + "' in the schema cache" } : null);
 
 /** Se arma encadenando y se ejecuta al esperarla, como la real. El tope de filas por respuesta lo pone la nube de la prueba. */
-function consulta(tabla, count) {
-  const pide = { tabla, desde: null, orden: false, limite: null, id: null, igual: {}, mayor: {}, por: '' };
+function consulta(tabla, count, columnas) {
+  const pide = { tabla, desde: null, orden: false, limite: null, id: null, igual: {}, mayor: {}, por: '', columnas };
   const q = {
     // Cada columna aparte; el identificador, además, como lo piden las tablas de siempre.
     gt(columna, valor) { if (columna === 'id') pide.desde = valor; pide.mayor[columna] = valor; return q; },
@@ -42,7 +42,7 @@ export function createClient(url, clave) {
       },
     },
     from: tabla => ({
-      select: (_columnas, { count } = {}) => consulta(tabla, count),
+      select: (columnas, { count } = {}) => consulta(tabla, count, columnas),
       upsert: async (filas, { ignoreDuplicates = false } = {}) => {
         if (noExiste(tabla)) return { error: noExiste(tabla) };
         const r = await window.nubeEscribir(JSON.stringify(filas), ignoreDuplicates, tabla);

@@ -24,16 +24,16 @@ El workflow **Build Android APK** genera una de dos cosas:
 
 ## Versión
 
-El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.7.0 es 10700.
+El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.8.0 es 10800.
 
 Para avisar de una versión nueva, la app lee `statistics.json` del almacén **privado** `chiaplast-versiones` de Supabase, solo con sesión iniciada. Si no existe, no dice nada. Formato:
 
 ```json
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "notas": "Qué cambia, en una línea",
-  "windows": { "archivo": "Chiaplast-1.7.0.exe", "sha256": "64 caracteres" },
-  "android": { "archivo": "chiaplast-1.7.0.apk", "sha256": "64 caracteres" }
+  "windows": { "archivo": "Chiaplast-1.8.0.exe", "sha256": "64 caracteres" },
+  "android": { "archivo": "chiaplast-1.8.0.apk", "sha256": "64 caracteres" }
 }
 ```
 
@@ -55,7 +55,7 @@ Cada máquina, persona, ajuste y preventivo tiene un identificador que sale de s
 
 ### Limpiar duplicados y tabla nueva
 
-Lo que ya está repetido en la nube se junta en una tabla aparte; la de hoy no se borra ni se cambia. Los pasos, en este orden y con todos los equipos ya en 1.6.0 o más nueva y sincronizados (la 1.5.0 no sabe qué paros ya se juntaron o se separaron, y la 1.4.0 juntaría dos folios de la misma máquina y el mismo día):
+Lo que ya está repetido en la nube se junta en una tabla aparte; la de hoy no se borra ni se cambia. Los pasos, en este orden y con todos los equipos ya en 1.6.0 o más nueva y sincronizados, y si las tablets ya mandan pendientes, desde uno con la 1.8.0 (las anteriores no conservan qué se eliminó, y una tablet podría regresarlo; la 1.5.0 no sabe qué paros ya se juntaron o se separaron, y la 1.4.0 juntaría dos folios de la misma máquina y el mismo día):
 
 1. En Supabase, editor de SQL: `supabase/etapa-3/1-tabla-nueva.sql` y después `supabase/etapa-3/2-cerrar-tabla-vieja.sql`. Desde el segundo, las versiones anteriores siguen abriendo y guardando en su equipo, pero ya no suben.
 2. En la app, Base de máquinas, botón **Limpiar duplicados**: «Ensayar» dice cuántos registros hay y cuántos quedarían, sin cambiar nada; «Revisar» pregunta lo que la app no puede decidir; «Pasar a la tabla nueva» comprueba que la de hoy ya esté cerrada, copia, vuelve a leer, compara y solo entonces marca la tabla como lista.
@@ -70,7 +70,7 @@ Con las reglas nuevas, cualquier cuenta con sesión puede leer y escribir. Por e
 ```bash
 npm ci          # dependencias exactas (lockfile)
 npm run build   # genera dist/: bundle JavaScript, HTML, CSS, manifest y service worker
-npm test        # unitarias, respaldo, humo y etapas 1 a 4 en Chromium sobre dist/ (requiere Playwright; ver abajo)
+npm test        # unitarias, respaldo, humo y etapas 1 a 7 en Chromium sobre dist/ (requiere Playwright; ver abajo)
 ```
 
 - Las librerías (Chart.js, jsPDF y Supabase) se empaquetan dentro de `dist/app.js`; ya no se cargan desde CDN.
@@ -190,6 +190,7 @@ src/
   data/dias-vistos.js    Últimos siete días de recorridos vistos, en IndexedDB
   domain/tablets.js      Cómo va cada tablet y cómo se acomoda un día de recorridos (puro)
   views/tablets.js       Tarjeta «Tablets» y recorridos del día
+  views/pendientes.js    En qué tablets está cada pendiente y cuáles nacieron en una
   sync/buzon.js          Lecturas del buzón de las tablets; nunca escribe
   sync/consultas.js      Qué respondió la nube: sin red, sin permiso, no existe
   sync/nube-prueba.js    Nube de prueba de la compilación de prueba
@@ -211,8 +212,13 @@ tests/plano.mjs          Plano de la planta con un acomodo inventado, y la app s
 tests/etapa6-unit.mjs    Lógica de la etapa 6: buzón, avance, tres equipos al azar
 tests/etapa6.mjs         Pruebas en navegador de la etapa 6 (tablets, recorridos, cuenta de tablet, nube de prueba)
 tests/etapa6-sql.sh      El SQL de la etapa 6 en un PostgreSQL propio y desechable
+tests/etapa7-unit.mjs    Lógica de la etapa 7: la regla de los envíos, en qué tablets está, equipos y una tablet al azar
+tests/etapa7.mjs         Pruebas en navegador de la etapa 7 (Kanban, Recordatorios, tarjeta «Tablets»)
+tests/etapa7-sql.sh      El SQL de la etapa 7; con JSON=json, con la columna como está en la nube de trabajo
+tests/datos/envios-casos.json  La regla de los envíos en casos: el mismo archivo, byte por byte, que en la app de tablet
 supabase/etapa-3/        Pasos de SQL de la tabla nueva, para correr a mano
 supabase/etapa-6/        Pasos de SQL del buzón de las tablets, para correr a mano
+supabase/etapa-7/        Paso de SQL de los pendientes de las tablets, para correr a mano
 ```
 
 Convenciones: los módulos se comunican por `import`/`export`; el estado compartido vive solo en `state`. Las capas bajas (núcleo, dominio, features) no importan vistas ni modales: llaman a `services`, que `bootstrap.js` completa. El grafo de imports no tiene ciclos. Solo los handlers que el HTML invoca (`onclick="..."`) se exponen en `window`.
@@ -266,3 +272,29 @@ Las tablets con Informes 1.5.0 pueden dejar en la nube sus preventivos y sus rec
 Si después se corre `supabase/etapa-3/1-tabla-nueva.sql`, también le pone el candado a la tabla nueva. Para parar todo, `supabase/etapa-6/4-regresar.sql`: el buzón deja de recibir y lo que llegó se queda.
 
 **Nube de prueba.** En un proyecto nuevo de Supabase, primero `supabase/etapa-6/0-proyecto-de-prueba.sql`, que crea vacía la tabla de Statistics y se niega a correr donde ya exista; después los pasos de arriba. La compilación de prueba no trae escrita la dirección de trabajo y no la acepta. En el panel de sincronización, «Conectar a una nube de prueba» pide la dirección y la clave pública de otro proyecto de Supabase. Al entrar con una cuenta de ese proyecto, los datos de ese dispositivo se suben ahí. La dirección y la clave se guardan solo en el dispositivo y no van en el respaldo.
+
+## Pendientes y recordatorios con las tablets (1.8.0)
+
+Lo que se pone en Kanban y en Recordatorios llega a las tablets con Informes 1.6.0 y suena en ellas. Lo que se pone, se mueve, se termina o se atiende en una tablet regresa solo. Las pantallas siguen en su lugar.
+
+**Cuándo suena en la tablet.** Un recordatorio, a su fecha y hora; sin hora, a las 8:00 a. m. Una tarea con fecha límite, ese día a las 8:00 a. m., si no está terminada. Suena en las tablets del área de su máquina; lo general, en todas. **La tablet recibe los pendientes mientras tiene la app abierta** (al abrir, al volver, al regresar la red y cada 5 minutos); ya que llegó, suena aunque la app esté cerrada. Si llega con su hora ya pasada, no suena: sale «Vencido».
+
+**En qué tablets está.** Cada recordatorio pendiente y cada tarea con fecha límite dicen «Ya está en Tablet DIM» o «Todavía no llega a ninguna tablet», en ámbar si faltan menos de 2 horas. También dicen si no va a sonar: no hay tablets, ninguna es de esa área o la nube todavía no les manda pendientes. Nunca dicen que sonó, porque no se sabe. Se compara la hora en que cada tablet pidió la lista con la hora en que subió el pendiente (`subidoEn`, en la fila de la nube). La tarjeta «Tablets» solo agrega cuándo recibió pendientes una tablet que no los pide o que lleva más de un día sin pedirlos.
+
+**Lo que llega de una tablet.** Cada cambio es un renglón del buzón con la clase `pendiente`, con su propio avance de lectura (`db.buzon.pendientes`) y las mismas reglas que los preventivos. La regla para aplicarlo (`src/domain/pendientes.js`) es la misma en las dos apps y se prueba con los mismos casos:
+
+- Cada registro lleva el número del último renglón que ya trae (`envio`): repetirlo no cambia nada.
+- Si una tarea se movió en los dos lados, queda lo más nuevo: la hora del cambio en la computadora (`estadoEn`) contra la hora en que el de la tablet llegó a la nube. Una computadora con el reloj mal puesto decide mal.
+- Lo que se eliminó en Statistics no revive. Desde una tablet solo se elimina lo que nació en una; lleva «De la tablet».
+- Lo recibido no aparece en Deshacer. Deshacer un movimiento propio cuenta como un cambio nuevo.
+- Terminar una tarea atiende los avisos que se programaron para ella en una tablet. Eliminarla no los quita.
+- Una computadora con la 1.7.0 o anterior recibe todo por la tabla de siempre y no estorba, pero no dice en qué tablets está cada uno.
+
+**Prenderlo**, después de los pasos de «Tablets (1.7.0)» y en este orden:
+
+1. Statistics 1.8.0 en las computadoras. Puede ir antes que nada: sin el paso 2 dice «Las tablets todavía no reciben pendientes: no va a sonar.».
+2. En el editor de SQL: `supabase/etapa-7/1-pendientes.sql`. No cambia datos y se puede correr más de una vez. Si no se ha corrido `supabase/etapa-6/1-tablets.sql`, se detiene y lo dice.
+3. Otra vez `supabase/etapa-6/3-revisar.sql`: no debe salir ningún «ARREGLAR».
+4. Informes 1.6.0 en las tablets.
+
+El orden completo de los SQL en un proyecto de prueba: `etapa-6/0-proyecto-de-prueba.sql`, `etapa-6/1-tablets.sql`, `etapa-6/2-archivos.sql`, `etapa-7/1-pendientes.sql` y `etapa-6/3-revisar.sql`. En la nube de trabajo es el mismo sin el primero. Para apagarlo, `supabase/etapa-7/2-regresar.sql`: las tablets dejan de recibir y lo que ya les llegó se queda en ellas.

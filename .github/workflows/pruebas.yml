@@ -10,6 +10,7 @@ on:
       - etapa-4-registro-preventivo
       - etapa-5-paros-y-numeros
       - etapa-6-conectar
+      - etapa-7-pendientes
   workflow_dispatch:
 
 permissions:
@@ -46,6 +47,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: SIN_PG=1 bash tests/etapa6-sql.sh
+      - run: SIN_PG=1 bash tests/etapa7-sql.sh
+      # Así está la columna en la nube de trabajo: json, no jsonb.
+      - run: SIN_PG=1 JSON=json bash tests/etapa7-sql.sh
 
   web:
     runs-on: ubuntu-24.04 # Playwright 1.56 todavía no conoce ubuntu 26.04, que ahora es "latest"
@@ -75,13 +79,13 @@ jobs:
       - name: Install Chromium for the tests
         run: npx playwright install --with-deps chromium
 
-      # Incluye unitarias, respaldo, humo y etapas 1 a 6. Usan una nube falsa; no se conectan a Supabase.
+      # Incluye unitarias, respaldo, humo y etapas 1 a 7. Usan una nube falsa; no se conectan a Supabase.
       # En paralelo y hasta el final: si una falla, las demás también dicen su resultado.
       - name: Run tests
         run: |
           mkdir -p /tmp/salida; mal=0
           npm run test:unit || mal=1
-          for t in smoke etapa1 etapa2 etapa3 etapa4 etapa5-a etapa5-b etapa5-c etapa5-d etapa6 plano; do node tests/$t.mjs > /tmp/salida/$t.txt 2>&1 & echo "$! $t" >> /tmp/salida/lista; done
+          for t in smoke etapa1 etapa2 etapa3 etapa4 etapa5-a etapa5-b etapa5-c etapa5-d etapa6 etapa7 plano; do node tests/$t.mjs > /tmp/salida/$t.txt 2>&1 & echo "$! $t" >> /tmp/salida/lista; done
           while read -r p t; do wait "$p" || { mal=1; echo "FAIL $t"; }; done < /tmp/salida/lista
           cat /tmp/salida/*.txt; exit $mal
 

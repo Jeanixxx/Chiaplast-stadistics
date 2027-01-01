@@ -1,0 +1,81 @@
+// Pruebas en navegador de la etapa 7: Kanban y Recordatorios con las tablets. Nube falsa dentro de este proceso; no se conecta a nada.
+import { Nube, espera, preparar } from './apoyo/navegador.mjs';
+
+const { equipo, check, caso, terminar } = await preparar('etapa7');
+const FECHA = '2027-01-15T10:00', P = Nube.pendiente, hora = (h, m, d = 15) => new Date(2027, 0, d, h, m).toISOString();
+const TABLET = { nombre: 'Tablet DIM', activa: true, equipo: 'K7', version: '1.6.0', pendientes: 0, visto_en: hora(9, 56), ultimo_envio: null, pendientes_en: null, areas: null };
+const nubeCon = (...renglones) => { const n = Object.assign(new Nube(), { buzon: [], etapa7: true, tablets: [{ ...TABLET }] }); n.dejar(...renglones); return n; };
+const TAREA = { title: 'Cambiar banda', machine: 'FLEJADORA', machineLabel: 'BSL · FLEJADORA', due: '2027-01-18', owner: 'Técnico 1', details: '', status: 'todo', createdAt: hora(8, 0) };
+const AVISO = { title: 'Engrasar', machine: '', machineLabel: 'General', date: '2027-01-18', time: '', owner: '', details: '', done: false, createdAt: hora(8, 0) };
+const deTablet = (tipo, id, cambios, mas = {}) => P(tipo, id, cambios, { nuevo: true, ...mas }, { recibido_en: hora(9, 58) });
+const acabar = async (...es) => { check(es.every(e => !e.errores.length), 'sin errores ' + es.flatMap(e => e.errores).slice(0, 2).join(' | ')); await Promise.all(es.map(e => e.context.close())); };
+const abrir = async (nube, mas = {}) => { const e = await equipo(nube, { sesion: true, fecha: FECHA, ...mas }); await e.page.waitForFunction(() => /completada|Error/.test(document.getElementById('supabaseSyncStatus').textContent)); await espera(60); return e; };
+const quieto = async e => { await e.sincronizar(); await espera(60); };
+const tablero = e => e.texto('mtKanbanBoard'), lista = e => e.texto('mtReminderRows');
+const llegadas = (e, vista) => e.page.evaluate(v => [...document.querySelectorAll(`#${v} [data-llegada]`)].map(x => (x.hidden ? '' : x.textContent + (x.classList.contains('b-warn') ? ' (ámbar)' : ''))).join(' | '), vista);
+const ponerAviso = async (e, campos) => { await e.ir('mtReminders'); await e.poner({ mtReminderTitle: 'Aviso', mtReminderMachine: '', mtReminderDate: '2027-01-15', mtReminderTime: '', ...campos }); await e.boton('Guardar recordatorio', '#mtReminders'); };
+const tarjeta = e => e.page.evaluate(() => document.querySelector('#mtPreventive [data-tablets]').textContent.replace(/\s+/g, ' ').trim());
+
+await caso('1) Lo de la tablet llega solo a su lugar, con un aviso por vuelta', async () => {
+  const nube = nubeCon(deTablet('tarea', 'z', TAREA), deTablet('recordatorio', 'z', AVISO)), e = await abrir(nube);
+  check(await e.texto('toast') === 'Las tablets cambiaron 2 pendientes', 'avisa: ' + await e.texto('toast'));
+  await e.ir('mtKanban'); check(/Por hacer 1Cambiar banda De la tabletBSL · FLEJADORA BSL · 2027-01-18 · Técnico 1/.test(await tablero(e)), 'en Por hacer, con la FLEJADORA de su área: ' + await tablero(e));
+  await e.ir('mtReminders'); check(/2027-01-18 Engrasar De la tabletGeneral—Pendiente/.test(await lista(e)), 'en Recordatorios: ' + await lista(e));
+  await e.page.evaluate(() => { document.getElementById('toast').textContent = ''; }); await quieto(e); check(await e.texto('toast') === '', 'volver a leer no avisa');
+  await e.ir('mtKanban'); nube.dejar(deTablet('tarea', 'z', { status: 'done' })); await e.page.evaluate(() => window.nubeAvisar('chiaplast_tablet_envios', { clase: 'pendiente' }));
+  await e.aviso('Las tablets cambiaron 1 pendiente'); check(/Terminado 1Cambiar banda/.test(await tablero(e)), 'en tiempo real pasa a Terminado sin tocar nada');
+  await e.page.evaluate(() => window.undoLastChange()); check(/No hay cambios para deshacer/.test(await e.texto('toast')), 'no es algo que deshacer');
+  nube.dejar({ llave: 'preventivo|p|1|x', clase: 'preventivo', fecha: '2027-01-15', registro: { v: 1, id: 'p', folio: 'F-1', revision: 1, maquinaId: 'DIM:BM-1', fecha: '2027-01-15', hora: '08:40', estado: 'liberada', puntos: [], mediciones: [], pruebas: [], origen: 'informes', creado: hora(8, 0), modificado: hora(8, 0) } }, deTablet('recordatorio', 'z', { done: true }));
+  await quieto(e); check(await e.texto('toast') === 'Llegó 1 preventivo de las tablets. Las tablets cambiaron 1 pendiente', 'los dos avisos en uno: ' + await e.texto('toast'));
+  const viejo = await abrir(nube, { conBuzon: false }); await viejo.ir('mtKanban'); check(/Cambiar banda/.test(await tablero(viejo)), 'un equipo que no conoce el buzón también lo ve'); await acabar(e, viejo);
+});
+
+await caso('2) Cada 2 minutos, aunque no haya tiempo real', async () => {
+  const nube = nubeCon(), e = await abrir(nube), mirar = () => e.page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }), lecturas = nube.lecturas;
+  await e.reloj('2027-01-15T10:03'); await mirar(); await espera(200); check(nube.lecturas === lecturas, 'sin nada nuevo no baja toda la nube');
+  nube.dejar(deTablet('tarea', 'z', TAREA)); await e.reloj('2027-01-15T10:06'); await mirar(); await e.aviso('Las tablets cambiaron 1 pendiente'); await acabar(e);
+});
+
+await caso('3) En qué tablets está cada recordatorio', async () => {
+  const nube = nubeCon(), e = await abrir(nube); await ponerAviso(e, { mtReminderTime: '11:30' });
+  check(await llegadas(e, 'mtReminders') === 'Todavía no llega a ninguna tablet (ámbar)', 'faltan menos de 2 horas: ámbar: ' + await llegadas(e, 'mtReminders'));
+  await e.ir('mtKanban'); await e.poner({ mtTaskTitle: 'Con fecha', mtTaskMachine: 'BK-1', mtTaskDue: '2027-01-20' }); await e.boton('Agregar tarea', '#mtKanban'); await e.poner({ mtTaskTitle: 'Sin fecha' }); await e.boton('Agregar tarea', '#mtKanban');
+  check(await llegadas(e, 'mtKanban') === ' | Todavía no llega a ninguna tablet', 'la tarea sin fecha no dice nada: ' + await llegadas(e, 'mtKanban'));
+  await quieto(e); nube.pedirPendientes('Tablet DIM', ['DIM'], hora(10, 20)); await e.reloj('2027-01-15T10:21'); await e.page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }); await espera(150);
+  check(await llegadas(e, 'mtKanban') === ' | Ninguna tablet es de CAM: no va a sonar.', 'una tarea de otra área: ' + await llegadas(e, 'mtKanban'));
+  await e.ir('mtReminders'); check(await llegadas(e, 'mtReminders') === 'Ya está en Tablet DIM', 'al pedir la lista la tablet: ' + await llegadas(e, 'mtReminders'));
+  await e.boton('Atender', '#mtReminderRows'); check(await llegadas(e, 'mtReminders') === '' && /Atendido/.test(await lista(e)) && !/Regresar/.test(await lista(e)), 'atendido ya no dice nada');
+  check((await e.db()).reminders[0].estadoEn > hora(10, 20), 'y queda cuándo se atendió'); await acabar(e);
+  const sin = await abrir(new Nube()); await ponerAviso(sin, {}); check(await llegadas(sin, 'mtReminders') === 'No hay tablets conectadas: no va a sonar.', 'sin tablets lo dice');
+  const sin7 = await abrir(Object.assign(nubeCon(), { etapa7: false })); await ponerAviso(sin7, {}); check(await llegadas(sin7, 'mtReminders') === 'Las tablets todavía no reciben pendientes: no va a sonar.', 'con la nube sin la etapa 7 también');
+  await sin7.ir('mtPreventive'); check(/Tablet DIMAl corrienteÚltima señal: hace 4 min · sin pendientes · Informes 1\.6\.0$/.test(await tarjeta(sin7)), 'y la tarjeta «Tablets» sale como siempre: ' + await tarjeta(sin7)); await acabar(sin, sin7);
+});
+
+await caso('4) El texto de Recordatorios dice lo cierto', async () => {
+  const e = await abrir(nubeCon()), t = await e.page.evaluate(() => document.getElementById('mtReminders').textContent);
+  check(!/permisos del navegador/.test(t) && /suenan en las tablets de esa área con Informes 1\.6\.0; los generales, en todas\. Sin hora, suenan a las 8:00 a\. m\. La tablet los recibe al tener la app abierta; después suenan aunque esté cerrada\./.test(t), 'dónde, cuándo y qué hace falta'); await acabar(e);
+});
+
+await caso('5) Texto de la tablet con HTML: se ve tal cual y no se ejecuta', async () => {
+  const feo = '<img src=x onerror="window.__mal=1">\'"', nube = nubeCon(deTablet('tarea', feo, { ...TAREA, title: feo, details: feo, owner: feo, machine: feo, machineLabel: feo }), deTablet('recordatorio', feo, { ...AVISO, title: feo, details: feo, machine: feo }));
+  nube.tablets[0].nombre = feo; nube.tablets[0].pendientes_en = hora(9, 59); const e = await abrir(nube), limpio = () => e.page.evaluate(() => document.querySelectorAll('main img').length === 0 && !window.__mal);
+  await e.ir('mtKanban'); check((await tablero(e)).includes('<img src=x') && (await llegadas(e, 'mtKanban')).startsWith('Ya está en <img') && await limpio(), 'Kanban'); await e.boton('Terminar', '#mtKanbanBoard'); check(/Terminado 1/.test(await tablero(e)), 'y sus botones sirven');
+  await e.ir('mtReminders'); check((await lista(e)).includes('<img src=x') && await limpio(), 'Recordatorios'); await e.boton('Atender', '#mtReminderRows'); check(/Atendido/.test(await lista(e)), 'y sus botones también'); await acabar(e);
+});
+
+await caso('6) Mover, deshacer y eliminar desde los botones de siempre', async () => {
+  const nube = nubeCon(deTablet('tarea', 'z', TAREA)), e = await abrir(nube), fila = () => nube.de('kanban')[0]?.datos.record; await e.ir('mtKanban');
+  await e.boton('En proceso', '#mtKanbanBoard'); const uno = (await e.db()).kanban[0].estadoEn; check(uno > hora(9, 59), 'mover anota cuándo'); nube.dejar(deTablet('tarea', 'z', { status: 'done', details: 'Ya quedó' })); await quieto(e);
+  check(/En proceso 1Cambiar banda.*Ya quedó/.test(await tablero(e)) && fila().status === 'doing', 'lo que se movió aquí después se queda, y el detalle de la tablet entra: ' + await tablero(e));
+  await e.boton('Terminar', '#mtKanbanBoard'); await e.page.evaluate(() => window.undoLastChange()); check(/En proceso 1/.test(await tablero(e)) && (await e.db()).kanban[0].estadoEn > uno, 'Deshacer lo regresa, con hora nueva');
+  await e.boton('Eliminar', '#mtKanbanBoard'); await quieto(e); nube.dejar(deTablet('tarea', 'z', { status: 'todo' })); await quieto(e); check(!/Cambiar banda/.test(await tablero(e)) && nube.de('kanban', true).length === 1, 'eliminado no revive'); await acabar(e);
+});
+
+await caso('7) La tarjeta «Tablets» con la etapa 7', async () => {
+  const nube = nubeCon({ ...P('tarea', 'x', null), recibido_en: hora(9, 0) }, deTablet('tarea', 'y', TAREA, { v: 2 })); nube.tablets = [{ ...TABLET, pendientes_en: hora(9, 56) }, { ...TABLET, nombre: 'Tablet vieja', version: '1.5.0' }, { ...TABLET, nombre: 'Tablet lenta', pendientes_en: hora(18, 12, 13) }];
+  const e = await abrir(nube); await e.ir('mtPreventive'); const t = await tarjeta(e);
+  check(/Tablet DIMAl corrienteÚltima señal: hace 4 min · nada por enviar · Informes 1\.6\.0Tablet lenta/.test(t) && /Tablet vieja.*todavía no recibe pendientes de Statistics · Informes 1\.5\.0/.test(t) && /Tablet lenta.*recibió pendientes 13 ene 6:12 p\. m\./.test(t), 'solo dice lo que aporta: ' + t);
+  check(/1 pendiente llegó de una versión más nueva de Informes/.test(t) && /1 cambio de Kanban o Recordatorios llegó dañado y no se guardó/.test(t), 'y lo que no se pudo leer'); await acabar(e);
+});
+
+terminar();

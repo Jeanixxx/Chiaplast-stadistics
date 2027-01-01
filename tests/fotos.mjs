@@ -75,5 +75,21 @@ for (const [tam, ancho, alto] of [['tel', 412, 892], ['pc', 1280, 800]]) {
     await t.page.evaluate(() => document.querySelector('.rec-fila .b-bad').closest('.rec-fila').click()); await foto(t.page, tam + '-6-recorrido');
   }
   await t.context.close();
+  // Etapa 7: pendientes y recordatorios con las tablets. La versión de antes no los conoce.
+  const nube7 = Object.assign(new Nube(), { buzon: [], etapa7: true }), k = await equipo(nube7, { sesion: true, fecha: '2027-01-15T10:00', ancho, alto });
+  if (await k.page.evaluate(() => !/permisos del navegador/.test(document.getElementById('mtReminders').textContent))) {
+    const en = (d, h, m) => senal(d, h, m), tabletas = (cam, dim) => [['Tablet CAM', ['CAM', 'IMP'], cam], ['Tablet DIM', ['DIM', 'BSL'], dim]].map(([nombre, areas, pendientes_en]) => ({ nombre, activa: true, equipo: 'K7', version: '1.6.0', pendientes: 0, visto_en: en(15, 9, 58), pendientes_en, areas }));
+    nube7.tablets = tabletas(en(15, 9, 58), en(15, 9, 58)); await k.sincronizar();
+    await k.page.evaluate(() => {
+      const pon = c => Object.entries(c).forEach(([id, v]) => { document.getElementById(id).value = v; });
+      [['Revisar chumacera', 'BM-2', '2027-01-18', 'Técnico 1', 'Hace ruido al arrancar'], ['Pedir resistencias', 'BK-3', '2027-01-16', 'Técnico 2', ''], ['Pintar guardas', '', '', '', 'Las de la entrada']].forEach(([mtTaskTitle, mtTaskMachine, mtTaskDue, mtTaskOwner, mtTaskDetails]) => { pon({ mtTaskTitle, mtTaskMachine, mtTaskDue, mtTaskOwner, mtTaskDetails }); mtAddTask(); });
+      [['Engrasar rodillos', 'BM-3', '2027-01-16', '09:30', 'Técnico 1', ''], ['Junta de seguridad', '', '2027-01-18', '', '', 'Sala de capacitación']].forEach(([mtReminderTitle, mtReminderMachine, mtReminderDate, mtReminderTime, mtReminderOwner, mtReminderDetails]) => { pon({ mtReminderTitle, mtReminderMachine, mtReminderDate, mtReminderTime, mtReminderOwner, mtReminderDetails }); mtAddReminder(); });
+    });
+    nube7.dejar(Nube.pendiente('tarea', 'z', { title: 'Cambiar banda', machine: 'FLEJADORA', machineLabel: 'BSL · FLEJADORA', due: '2027-01-19', owner: 'Técnico 3', details: '', status: 'doing', createdAt: en(15, 9, 0) }, { nuevo: true }, { recibido_en: en(15, 9, 59) }), Nube.pendiente('recordatorio', 'r', { title: 'Revisar fuga de aire', machine: 'BK-1', machineLabel: 'CAM · BK-1', date: '2027-01-17', time: '', owner: '', details: '', done: false, createdAt: en(15, 9, 0) }, { nuevo: true }, { recibido_en: en(15, 9, 59) }));
+    await k.sincronizar(); nube7.tablets = tabletas(en(15, 9, 58), en(15, 10, 5)); await k.sincronizar();
+    await k.page.evaluate(() => { const c = { mtReminderTitle: 'Llevar muestra al laboratorio', mtReminderMachine: 'BK-2', mtReminderDate: '2027-01-15', mtReminderTime: '11:15' }; Object.entries(c).forEach(([id, v]) => { document.getElementById(id).value = v; }); mtAddReminder(); });
+    for (const [v, nombre] of [['mtKanban', 'kanban'], ['mtReminders', 'recordatorios']]) { await k.ir(v); await k.page.evaluate(() => { closeMobileMenu(); document.getElementById('toast').classList.remove('show'); scrollTo(0, 0); }); await foto(k.page, tam + '-7-' + nombre, true); }
+  }
+  await k.context.close();
 }
 process.exit(0);

@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import vm from 'node:vm';
 
 const dir = await mkdtemp(join(tmpdir(), 'chiaplast-ligero-')), entrada = join(dir, 'entrada.js'), salida = join(dir, 'app.js');
-const PIEZAS = [['core/ui.js', 'save, undoLastChange'], ['core/state.js', 'state'], ['core/services.js', 'services'], ['domain/preventivos.js', 'aMano, leerArchivo, poner, prever, preventivos, quitar']];
+const PIEZAS = [['core/ui.js', 'save, undoLastChange'], ['core/state.js', 'state'], ['core/services.js', 'services'], ['domain/preventivos.js', 'aMano, leerArchivo, poner, prever, preventivos, quitar'], ['domain/pendientes.js', 'atender, mover']];
 await writeFile(entrada, PIEZAS.map(([archivo, nombres]) => `import { ${nombres} } from ${JSON.stringify(resolve('src', archivo))};`).join('\n') + `\nimport ${JSON.stringify(resolve('src/sync/supabase-sync.js'))};\nglobalThis.App = { ${PIEZAS.map(([, nombres]) => nombres).join(', ')} };`);
 await writeFile(join(dir, 'nada.js'), 'export default class{}\nexport class jsPDF{}');
 await build({ entryPoints: [entrada], bundle: true, format: 'iife', outfile: salida, logLevel: 'silent', define: { __CHIAPLAST_VERSION__: '"0"' },
