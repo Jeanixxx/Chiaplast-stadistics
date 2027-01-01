@@ -218,7 +218,7 @@ tests/etapa7-sql.sh      El SQL de la etapa 7; con JSON=json, con la columna com
 tests/datos/envios-casos.json  La regla de los envíos en casos: el mismo archivo, byte por byte, que en la app de tablet
 supabase/etapa-3/        Pasos de SQL de la tabla nueva, para correr a mano
 supabase/etapa-6/        Pasos de SQL del buzón de las tablets, para correr a mano
-supabase/etapa-7/        Paso de SQL de los pendientes de las tablets, para correr a mano
+supabase/etapa-7/        SQL de los pendientes de las tablets, para correr a mano: 1-pendientes.sql, 2-regresar.sql y 3-tablet-perdida.sql
 ```
 
 Convenciones: los módulos se comunican por `import`/`export`; el estado compartido vive solo en `state`. Las capas bajas (núcleo, dominio, features) no importan vistas ni modales: llaman a `services`, que `bootstrap.js` completa. El grafo de imports no tiene ciclos. Solo los handlers que el HTML invoca (`onclick="..."`) se exponen en `window`.
@@ -277,24 +277,26 @@ Si después se corre `supabase/etapa-3/1-tabla-nueva.sql`, también le pone el c
 
 Lo que se pone en Kanban y en Recordatorios llega a las tablets con Informes 1.6.0 y suena en ellas. Lo que se pone, se mueve, se termina o se atiende en una tablet regresa solo. Las pantallas siguen en su lugar.
 
-**Cuándo suena en la tablet.** Un recordatorio, a su fecha y hora; sin hora, a las 8:00 a. m. Una tarea con fecha límite, ese día a las 8:00 a. m., si no está terminada. Suena en las tablets del área de su máquina; lo general, en todas. **La tablet recibe los pendientes mientras tiene la app abierta** (al abrir, al volver, al regresar la red y cada 5 minutos); ya que llegó, suena aunque la app esté cerrada. Si llega con su hora ya pasada, no suena: sale «Vencido».
+**Cuándo suena en la tablet.** Un recordatorio, a su fecha y hora; sin hora, a las 8:00 a. m. Una tarea con fecha límite, ese día a las 8:00 a. m., si no está terminada. Suena en las tablets del área de su máquina; lo general, en todas. **La tablet recibe los pendientes mientras tiene la app abierta** (al abrir, al volver, al regresar la red y cada 5 minutos); ya que llegó, suena aunque la app esté cerrada. Si llega con su hora ya pasada, no suena: sale «Vencido». En la tablet tienen que estar permitidos los avisos de Informes.
 
-**En qué tablets está.** Cada recordatorio pendiente y cada tarea con fecha límite dicen «Ya está en Tablet DIM» o «Todavía no llega a ninguna tablet», en ámbar si faltan menos de 2 horas. También dicen si no va a sonar: no hay tablets, ninguna es de esa área o la nube todavía no les manda pendientes. Nunca dicen que sonó, porque no se sabe. Se compara la hora en que cada tablet pidió la lista con la hora en que subió el pendiente (`subidoEn`, en la fila de la nube). La tarjeta «Tablets» solo agrega cuándo recibió pendientes una tablet que no los pide o que lleva más de un día sin pedirlos.
+**En qué tablets está.** Cada recordatorio pendiente y cada tarea con fecha límite dicen «Ya está en Tablet DIM» o «Todavía no llega a ninguna tablet», en ámbar si faltan menos de 2 horas. También dicen si no va a sonar: no hay tablets, ninguna es de esa área o la nube todavía no les manda pendientes. Si la tablet avisó que le falta un permiso, dicen «Está en Tablet DIM, pero ahí no suena: falta un permiso en la tablet.», y la tarjeta «Tablets» también. Nunca dicen que sonó, porque no se sabe. Se compara la hora en que cada tablet pidió la lista con la hora en que subió el pendiente (`subidoEn`, en la fila de la nube). Además, la tarjeta «Tablets» solo agrega cuándo recibió pendientes una tablet que no los pide o que lleva más de un día sin pedirlos.
 
 **Lo que llega de una tablet.** Cada cambio es un renglón del buzón con la clase `pendiente`, con su propio avance de lectura (`db.buzon.pendientes`) y las mismas reglas que los preventivos. La regla para aplicarlo (`src/domain/pendientes.js`) es la misma en las dos apps y se prueba con los mismos casos:
 
 - Cada registro lleva el número del último renglón que ya trae (`envio`): repetirlo no cambia nada.
-- Si una tarea se movió en los dos lados, queda lo más nuevo: la hora del cambio en la computadora (`estadoEn`) contra la hora en que el de la tablet llegó a la nube. Una computadora con el reloj mal puesto decide mal.
-- Lo que se eliminó en Statistics no revive. Desde una tablet solo se elimina lo que nació en una; lleva «De la tablet».
-- Lo recibido no aparece en Deshacer. Deshacer un movimiento propio cuenta como un cambio nuevo.
-- Terminar una tarea atiende los avisos que se programaron para ella en una tablet. Eliminarla no los quita.
+- Si una tarea se movió en los dos lados, queda lo más nuevo: la hora del cambio en la computadora (`estadoEn`) contra la hora en que el de la tablet llegó a la nube. La tablet manda también qué hora tenía el cambio que estaba viendo (`visto`): lo que se hizo después de verlo entra aunque esa computadora tenga el reloj adelantado.
+- Lo que se eliminó en Statistics no revive. Desde una tablet solo se elimina lo que nació en una; lleva «De la tablet». De lo que nació en una computadora, una tablet solo cambia si está por hacer, en proceso, terminado o atendido.
+- Lo recibido no aparece en Deshacer. Deshacer un movimiento propio cuenta como un cambio nuevo. Deshacer un borrado vuelve a leer el buzón desde ahí: entra lo que las tablets le hicieron mientras no estaba.
+- Terminar una tarea atiende los avisos que se programaron para ella en una tablet; si se reabre en Statistics, regresan esos y no los que ya estaban atendidos. Atender uno no termina la tarea. Eliminarla no los quita.
 - Una computadora con la 1.7.0 o anterior recibe todo por la tabla de siempre y no estorba, pero no dice en qué tablets está cada uno.
 
-**Prenderlo**, después de los pasos de «Tablets (1.7.0)» y en este orden:
+**Prenderlo**, después de los pasos de «Tablets (1.7.0)» y en este orden: primero el SQL, luego las computadoras y al final las tablets.
 
-1. Statistics 1.8.0 en las computadoras. Puede ir antes que nada: sin el paso 2 dice «Las tablets todavía no reciben pendientes: no va a sonar.».
-2. En el editor de SQL: `supabase/etapa-7/1-pendientes.sql`. No cambia datos y se puede correr más de una vez. Si no se ha corrido `supabase/etapa-6/1-tablets.sql`, se detiene y lo dice.
-3. Otra vez `supabase/etapa-6/3-revisar.sql`: no debe salir ningún «ARREGLAR».
-4. Informes 1.6.0 en las tablets.
+1. En el editor de SQL: `supabase/etapa-7/1-pendientes.sql`. No cambia datos y se puede correr más de una vez. Si no se ha corrido `supabase/etapa-6/1-tablets.sql`, se detiene y lo dice.
+2. Otra vez `supabase/etapa-6/3-revisar.sql`: no debe salir ningún «ARREGLAR».
+3. Statistics 1.8.0 en las computadoras.
+4. Informes 1.6.0 en las tablets, con los avisos permitidos.
 
-El orden completo de los SQL en un proyecto de prueba: `etapa-6/0-proyecto-de-prueba.sql`, `etapa-6/1-tablets.sql`, `etapa-6/2-archivos.sql`, `etapa-7/1-pendientes.sql` y `etapa-6/3-revisar.sql`. En la nube de trabajo es el mismo sin el primero. Para apagarlo, `supabase/etapa-7/2-regresar.sql`: las tablets dejan de recibir y lo que ya les llegó se queda en ellas.
+**Si se pierde una tablet**, o alguien más la usa: abre `supabase/etapa-7/3-tablet-perdida.sql` en el editor de SQL, cambia el nombre en la línea marcada y córrelo todo. Esa tablet deja de mandar y de recibir, y los pendientes que puso en las últimas 24 horas se apartan: las demás tablets ya no los ven. No borra nada. Después, cambia la contraseña de esa cuenta en Authentication > Users. Lo que una computadora ya había recogido sigue en Statistics y se elimina ahí.
+
+El orden completo de los SQL en un proyecto de prueba: `etapa-6/0-proyecto-de-prueba.sql`, `etapa-6/1-tablets.sql`, `etapa-6/2-archivos.sql`, `etapa-7/1-pendientes.sql` y `etapa-6/3-revisar.sql`. En la nube de trabajo es el mismo sin el primero. `supabase/etapa-7/3-tablet-perdida.sql` no va en ese orden: solo se corre si se pierde una tablet. Para apagarlo, `supabase/etapa-7/2-regresar.sql`: las tablets dejan de recibir y lo que ya les llegó se queda en ellas.

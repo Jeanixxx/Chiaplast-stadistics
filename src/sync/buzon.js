@@ -46,11 +46,13 @@ export async function numerosDelBuzon(nube, clase, hasta) {
 /** Recorridos de un día ('2027-01-05'), completos. */
 export const leerRecorridos = (nube, dia) => porPaginas(() => nube.from(ENVIOS).select(COLUMNAS).eq('clase', 'recorrido').eq('fecha', dia), 0);
 
-/** conPendientes: esa nube ya les manda los pendientes a las tablets (supabase/etapa-7). Sin eso, la lista se lee como antes. */
+/** conPendientes: esa nube ya les manda los pendientes a las tablets (supabase/etapa-7). Sin eso, o sin la columna suena, la lista se lee como antes. */
 export async function leerTablets(nube) {
   const leer = columnas => pedir(nube.from(TABLETS).select('nombre,activa,equipo,version,pendientes,visto_en,ultimo_envio' + columnas).order('nombre', { ascending: true }));
-  let { data, error } = await leer(',pendientes_en,areas');
-  const conPendientes = error?.code !== '42703'; // no existe esa columna
+  const sinColumna = error => error?.code === '42703';
+  let { data, error } = await leer(',pendientes_en,areas,suena');
+  if (sinColumna(error)) ({ data, error } = await leer(',pendientes_en,areas'));
+  const conPendientes = !sinColumna(error);
   if (!conPendientes) ({ data, error } = await leer(''));
   return error ? { estado: estadoDe(error), filas: [], conPendientes: false } : { estado: 'ok', filas: data || [], conPendientes };
 }

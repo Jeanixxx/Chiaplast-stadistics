@@ -27,7 +27,7 @@ import { anotarQuitadas, enEspera, esTablero, filaParaTodos, juntarTableros, zon
 
 import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
 
-import { TIPO, loQueSuena } from '../domain/pendientes.js';
+import { TIPO, limpiar, loQueSuena } from '../domain/pendientes.js';
 
 import { anotarDeshechos, avanceDe, juntarBuzon, juntarPendientes, regresarAvance } from '../data/buzon.js';
 
@@ -406,7 +406,9 @@ function putLocalRecord(collection, id, record, timestamp) {
     if (!col) return;
     let rows = col.get();
     if (!Array.isArray(rows)) rows = [];
-    const index = rows.findIndex(row => idDe(row) === id), replacement = conMarcas(record || {}, id, timestamp);
+    const index = rows.findIndex(row => idDe(row) === id), limpio = TIPO[collection] ? limpiar(record) : record;
+    // Corregido va un instante después: así también les gana a los equipos que lo tienen como estaba.
+    const replacement = conMarcas(limpio || {}, id, limpio === record ? timestamp : despuesDe(new Date(0).toISOString(), timestamp));
     if (rows[index]?._propio) replacement._propio = 1;
     if (index >= 0) rows[index] = replacement;
     else rows.push(replacement);
@@ -846,7 +848,10 @@ function recibirPendientes({ estado, filas }, hasta, remotos, traian) {
       const atras = Math.min(Infinity, ...[...traian].filter(([id, n]) => ahora.has(id) && ahora.get(id) < n).map(([id]) => ahora.get(id)));
       const r = juntarPendientes({ kanban: state.db.kanban, reminders: state.db.reminders, filas, borrados, horas });
       if (r.tocados.length + r.quitados.length) Object.keys(TIPO).forEach(ruta => { state.db[ruta] = r[ruta]; });
-      state.db.buzon = { ...avanceDe(state.db, nubeEnUso()), pendientes: r.hasta };
+      // Si mientras se leía alguien deshizo un borrado, su avance quedó más atrás: se respeta y se lee otra vez desde ahí.
+      const avance = avanceDe(state.db, nubeEnUso()), regreso = avance.pendientes < hasta;
+      state.db.buzon = { ...avance, pendientes: regreso ? avance.pendientes : r.hasta };
+      if (regreso) otraVuelta = true;
       if (atras < hasta - MARGEN) { regresarAvance(state.db, atras); otraVuelta = true; }
       if (r.quitados.length) setPendingDeletions([...getPendingDeletions(), ...r.quitados.map(({ ruta, id, hora }) => ({ collection: ruta, id, deletedAt: hora }))]);
       const recibidos = [...r.tocados, ...r.quitados];

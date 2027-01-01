@@ -88,7 +88,7 @@ export function juntarBuzon({ checks, buzon, filas, todo = false, lista: maquina
 
 // ---------- Pendientes y recordatorios ----------
 
-/** Un registro cambió por otro que trae menos envíos (una versión anterior, un respaldo): se vuelve a leer desde ahí. Releer no repite nada. */
+/** Un registro cambió por otro que trae menos envíos (una versión anterior, un respaldo) o volvió después de borrarse: se vuelve a leer desde ahí. Releer no repite nada. */
 export function regresarAvance(db, envio) {
   if (db.buzon?.pendientes > envio) db.buzon = { ...db.buzon, pendientes: envio };
 }

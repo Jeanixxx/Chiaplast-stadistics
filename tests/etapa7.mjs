@@ -44,6 +44,9 @@ await caso('3) En qué tablets está cada recordatorio', async () => {
   await quieto(e); nube.pedirPendientes('Tablet DIM', ['DIM'], hora(10, 20)); await e.reloj('2027-01-15T10:21'); await e.page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }); await espera(150);
   check(await llegadas(e, 'mtKanban') === ' | Ninguna tablet es de CAM: no va a sonar.', 'una tarea de otra área: ' + await llegadas(e, 'mtKanban'));
   await e.ir('mtReminders'); check(await llegadas(e, 'mtReminders') === 'Ya está en Tablet DIM', 'al pedir la lista la tablet: ' + await llegadas(e, 'mtReminders'));
+  nube.pedirPendientes('Tablet DIM', ['DIM'], hora(10, 22), false); await e.reloj('2027-01-15T10:24'); await e.page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }); await espera(150);
+  check(await llegadas(e, 'mtReminders') === 'Está en Tablet DIM, pero ahí no suena: falta un permiso en la tablet. (ámbar)', 'llegó, pero ahí no suena: ' + await llegadas(e, 'mtReminders'));
+  await e.ir('mtPreventive'); check(/Tablet DIMAl corriente.*ahí no suenan los avisos: falta un permiso en la tablet · Informes/.test(await tarjeta(e)), 'y la tarjeta «Tablets» también: ' + await tarjeta(e)); await e.ir('mtReminders');
   await e.boton('Atender', '#mtReminderRows'); check(await llegadas(e, 'mtReminders') === '' && /Atendido/.test(await lista(e)) && !/Regresar/.test(await lista(e)), 'atendido ya no dice nada');
   check((await e.db()).reminders[0].estadoEn > hora(10, 20), 'y queda cuándo se atendió'); await acabar(e);
   const sin = await abrir(new Nube()); await ponerAviso(sin, {}); check(await llegadas(sin, 'mtReminders') === 'No hay tablets conectadas: no va a sonar.', 'sin tablets lo dice');
@@ -53,7 +56,7 @@ await caso('3) En qué tablets está cada recordatorio', async () => {
 
 await caso('4) El texto de Recordatorios dice lo cierto', async () => {
   const e = await abrir(nubeCon()), t = await e.page.evaluate(() => document.getElementById('mtReminders').textContent);
-  check(!/permisos del navegador/.test(t) && /suenan en las tablets de esa área con Informes 1\.6\.0; los generales, en todas\. Sin hora, suenan a las 8:00 a\. m\. La tablet los recibe al tener la app abierta; después suenan aunque esté cerrada\./.test(t), 'dónde, cuándo y qué hace falta'); await acabar(e);
+  check(!/permisos del navegador/.test(t) && /suenan en las tablets de esa área con Informes 1\.6\.0; los generales, en todas\. Sin hora, suenan a las 8:00 a\. m\. La tablet los recibe al tener la app abierta; después suenan aunque esté cerrada, si la tablet tiene permitidos los avisos\./.test(t), 'dónde, cuándo y qué hace falta'); await acabar(e);
 });
 
 await caso('5) Texto de la tablet con HTML: se ve tal cual y no se ejecuta', async () => {

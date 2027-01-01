@@ -4,6 +4,7 @@
  */
 import { TIPO, alRegresar, loQueDice } from '../domain/pendientes.js';
 import { alDeshacer, sinHoras } from '../domain/preventivos.js';
+import { regresarAvance } from '../data/buzon.js';
 import { AJUSTES, canon, conMarcas, horaDe, idDe, leer, poner, sinMarcas } from '../data/registros.js';
 
 const TOPE = 15;
@@ -61,10 +62,10 @@ export function olvidarUltimo(db) { pila.pop(); tomarBase(db); }
 
 /** Deshace el último paso sobre la base (la modifica). Devuelve cuántos registros repuso y cuántos no, porque ya no están como la persona los dejó. */
 export function deshacerUltimo(db) {
-  const { cambios } = pila[pila.length - 1];
+  const { cambios } = pila[pila.length - 1], ahora = new Date().toISOString();
   let hechos = 0, ajenos = 0;
   const igual = (actual, esperado, ruta) => { const dice = f => canon(TIPO[ruta] ? loQueDice(f) : sinHoras(f)); return (actual === undefined || actual === null ? null : dice(actual)) === (esperado === null ? null : dice(JSON.parse(esperado))); };
-  const comoEstaba = (ruta, antes, actual) => (TIPO[ruta] ? alRegresar(ruta, antes, actual) : alDeshacer(antes, actual));
+  const comoEstaba = (ruta, antes, actual) => (TIPO[ruta] ? alRegresar(ruta, antes, actual, ahora) : alDeshacer(antes, actual));
   // Primero lo que sobra, al final lo que falta: cada cosa vuelve a su lugar.
   const orden = c => (c.antes === null ? 0 : c.despues === null ? 2 : 1);
   [...cambios].sort((a, b) => orden(a) - orden(b) || a.lugar - b.lugar).forEach(c => {
@@ -77,7 +78,11 @@ export function deshacerUltimo(db) {
     const filas = Array.isArray(leer(db, c.ruta)) ? leer(db, c.ruta) : [], i = filas.findIndex(f => idDe(f) === c.id);
     if (!igual(i < 0 ? null : sinMarcas(filas[i]), c.despues, c.ruta)) { ajenos++; return; }
     if (c.antes === null) filas.splice(i, 1);
-    else if (i < 0) filas.splice(Math.min(c.lugar, filas.length), 0, conMarcas(JSON.parse(c.antes), c.id, ''));
+    else if (i < 0) {
+      const regresa = JSON.parse(c.antes);
+      filas.splice(Math.min(c.lugar, filas.length), 0, conMarcas(regresa, c.id, ''));
+      if (TIPO[c.ruta]) regresarAvance(db, Number(regresa.envio) || 0); // lo que las tablets le hicieron mientras no estaba
+    }
     else filas[i] = conMarcas(comoEstaba(c.ruta, JSON.parse(c.antes), sinMarcas(filas[i])), c.id, horaDe(filas[i]));
     poner(db, c.ruta, filas);
     hechos++;

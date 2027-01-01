@@ -23,7 +23,7 @@ const esDia = v => { const p = DIA.exec(v), d = p && new Date(Date.UTC(+p[1], +p
 export const sinSueltos = t => t.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF\0]/g, x => (x.length === 2 ? x : ''));
 /** El registro con sus textos limpios; el mismo si no había nada que quitar. */
 export function limpiar(r) {
-  const sucios = Object.entries(r || {}).filter(([, v]) => typeof v === 'string' && sinSueltos(v) !== v);
+  const sucios = Object.entries(r && typeof r === 'object' ? r : {}).filter(([, v]) => typeof v === 'string' && sinSueltos(v) !== v);
   return sucios.length ? { ...r, ...Object.fromEntries(sucios.map(([k, v]) => [k, sinSueltos(v)])) } : r;
 }
 const texto = tope => v => (typeof v === 'string' ? sinSueltos(v.trim().slice(0, tope)) : undefined);
@@ -87,12 +87,13 @@ export function aplicar(actual, envio, borrado = false) {
 
 // ---------- Lo que hace la persona ----------
 
-/** Mueve una tarea. Al terminarla se atienden los avisos que se programaron para ella: si no, sonarían en la tablet. */
+/** Mueve una tarea. Al terminarla se atienden los avisos que se programaron para ella: si no, sonarían en la tablet. Al reabrirla regresan solo esos: llevan su misma hora. */
 export function mover(db, id, status, ahora = new Date().toISOString()) {
   const t = db.kanban.find(x => x.id === id);
   if (!t) return false;
+  const suyos = db.reminders.filter(r => r.tarea === id && (status === 'done' ? !r.done : t.status === 'done' && r.done && r.estadoEn && r.estadoEn === t.estadoEn));
+  suyos.forEach(r => Object.assign(r, { done: status === 'done', estadoEn: ahora }));
   Object.assign(t, { status, updatedAt: ahora, estadoEn: ahora });
-  if (status === 'done') db.reminders.filter(r => r.tarea === id && !r.done).forEach(r => Object.assign(r, { done: true, estadoEn: ahora }));
   return true;
 }
 
@@ -144,11 +145,13 @@ export function enQueTablets({ coleccion, registro, tablets, subio = 0, deTablet
   const hora = cuandoSuena(coleccion, registro), filas = tablets.filas || [], decir = (texto, pronto = false) => ({ texto, pronto });
   if (!hora || (!filas.length && !['ok', 'sinBuzon', 'sinNube'].includes(tablets.estado))) return null; // sin la lista no se sabe
   const activas = filas.filter(t => t.activa !== false), area = areaDeTablet(registro, lista), suyas = activas.filter(t => !area || !t.areas?.length || t.areas.includes(area));
-  const estan = suyas.filter(t => subio && ms(t.pendientes_en) > subio).map(t => String(t.nombre || 'Tablet'));
-  if (estan.length) return decir('Ya está en ' + estan.slice(0, 3).join(', ') + (estan.length > 3 ? ' y ' + (estan.length - 3) + ' más' : ''));
+  const estan = suyas.filter(t => subio && ms(t.pendientes_en) > subio), mudas = estan.filter(t => t.suena === false), otras = estan.filter(t => t.suena !== false), pronto = hora - ahora < PRONTO;
+  const nombres = l => l.slice(0, 3).map(t => String(t.nombre || 'Tablet')).join(', ') + (l.length > 3 ? ' y ' + (l.length - 3) + ' más' : ''), falta = 'no suena: falta un permiso en ' + (mudas.length > 1 ? 'esas tablets.' : 'la tablet.');
+  if (otras.length) return decir('Ya está en ' + nombres(otras) + (mudas.length ? '. En ' + nombres(mudas) + ' ' + falta : ''));
+  if (mudas.length) return decir('Está en ' + nombres(mudas) + ', pero ahí ' + falta, pronto);
   if (deTablet) return null; // está en la que lo puso
   if (!activas.length) return decir('No hay tablets conectadas: no va a sonar.');
   if (!tablets.conPendientes) return decir('Las tablets todavía no reciben pendientes: no va a sonar.');
   if (!suyas.length) return decir('Ninguna tablet es de ' + AREAS.get(area) + ': no va a sonar.');
-  return decir('Todavía no llega a ninguna tablet', hora - ahora < PRONTO);
+  return decir('Todavía no llega a ninguna tablet', pronto);
 }

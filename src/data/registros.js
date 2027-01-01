@@ -4,6 +4,7 @@
 import { canon } from '../domain/canon.js';
 import { actualizarFila, filaParaTodos } from '../domain/catalogo.js';
 import { VACIO } from '../domain/finanzas.js';
+import { TIPO, limpiar } from '../domain/pendientes.js';
 import { esRegistro } from '../domain/preventivos.js';
 import { sanearFila } from '../domain/saneo.js';
 import { idFijo, idPersona } from '../domain/uuid.js';
@@ -80,12 +81,13 @@ export const azar = () => {
 /** Identificador fijo de un ajuste: el mismo en todos los equipos. */
 export const idAjuste = clave => idFijo('ajuste', clave);
 
-/** Pone identificador a lo que no lo tenga. Máquinas, personas y preventivos, siempre el mismo en todos los equipos; lo demás, uno al azar. */
+/** Pone identificador a lo que no lo tenga y quita de los pendientes lo que la nube no acepta. Máquinas, personas y preventivos, siempre el mismo en todos los equipos; lo demás, uno al azar. */
 export function asegurarIds(db) {
   if (!db) return;
   COLECCIONES.forEach(k => {
     const filas = leer(db, k);
     if (!Array.isArray(filas)) return;
+    if (TIPO[k]) filas.forEach(f => { const bien = limpiar(f); if (bien !== f) Object.assign(f, bien); });
     let usados = null;
     filas.forEach(f => {
       if (!f || typeof f !== 'object' || idDe(f)) return;

@@ -77,6 +77,14 @@ test('ya está, todavía no, no va a sonar', () => {
   const tarea = mas => M.enQueTablets({ coleccion: 'kanban', registro: { due: '2027-01-12', status: 'todo', ...mas }, tablets: { estado: 'ok', conPendientes: true, filas: [dim] }, subio, ahora })?.texto;
   assert.deepEqual([tarea(), tarea({ due: '' }), tarea({ status: 'done' })], ['Ya está en Tablet DIM', undefined, undefined]);
 });
+test('una tablet que no tiene permitidos los avisos: está ahí, pero no suena', () => {
+  const ahora = new Date(2027, 0, 10, 10, 0), h = (a, b) => new Date(2027, 0, 10, a, b).toISOString(), t = (nombre, suena, mas = {}) => ({ nombre, activa: true, areas: null, pendientes_en: h(9, 5), suena, ...mas });
+  const dice = (filas, registro = {}, mas = {}) => { const r = M.enQueTablets({ coleccion: 'reminders', registro: { date: '2027-01-12', time: '', machine: '', ...registro }, tablets: { estado: 'ok', conPendientes: true, filas }, subio: Date.parse(h(9, 0)), ahora, ...mas }); return r && r.texto + (r.pronto ? ' (ámbar)' : ''); };
+  const NO = 'Está en Tablet DIM, pero ahí no suena: falta un permiso en la tablet.', dim = t('Tablet DIM', false);
+  assert.deepEqual([dice([dim]), dice([dim], { date: '2027-01-10', time: '11:00' }), dice([dim], {}, { deTablet: true }), dice([t('Tablet DIM', null)]), dice([t('Tablet DIM', undefined)]), dice([t('Tablet DIM', true)])], [NO, NO + ' (ámbar)', NO, ...Array(3).fill('Ya está en Tablet DIM')]);
+  assert.equal(dice([dim, t('Tablet 2', false)]), 'Está en Tablet DIM, Tablet 2, pero ahí no suena: falta un permiso en esas tablets.'); assert.equal(dice([dim, t('Tablet CAM', true)]), 'Ya está en Tablet CAM. En Tablet DIM no suena: falta un permiso en la tablet.');
+  assert.deepEqual([dice([{ ...dim, pendientes_en: h(8, 0) }]), dice([dim], { done: true })], ['Todavía no llega a ninguna tablet', null]);
+});
 test('cuándo suena: a su hora; sin hora y las tareas con fecha límite, a las 8:00 a. m.; terminado o sin fecha, nunca', () => {
   const r = (date, time, done = false) => M.cuandoSuena('reminders', { date, time, done }), t = (due, status = 'todo') => M.cuandoSuena('kanban', { due, status, time: '10:00' }), a = (h, m) => new Date(2027, 0, 12, h, m);
   assert.deepEqual([r('2027-01-12', '09:30'), r('2027-01-12', ''), t('2027-01-12'), r('2027-01-12', '', true), r('', '09:30'), t(''), t('2027-01-12', 'done')], [a(9, 30), a(8, 0), a(8, 0), null, null, null, null]);
@@ -84,6 +92,8 @@ test('cuándo suena: a su hora; sin hora y las tareas con fecha límite, a las 8
 test('la tarjeta solo dice cuándo recibió pendientes si aporta', () => {
   const ahora = new Date(2027, 0, 15, 18, 30), t = (pendientes_en, mas = {}) => M.comoRecibe({ activa: true, visto_en: 'x', pendientes_en, ...mas }, ahora);
   assert.deepEqual([t(new Date(2027, 0, 15, 9, 0).toISOString()), t(new Date(2027, 0, 13, 18, 12).toISOString()), t(null), t(null, { activa: false }), t(null, { visto_en: null })], ['', 'recibió pendientes 13 ene 6:12 p. m.', 'todavía no recibe pendientes de Statistics', '', '']);
+  const MUDA = 'ahí no suenan los avisos: falta un permiso en la tablet', bien = new Date(2027, 0, 15, 9, 0).toISOString();
+  assert.deepEqual([t(bien, { suena: false }), t(new Date(2027, 0, 13, 18, 12).toISOString(), { suena: false }), t(bien, { suena: true }), t(bien, { suena: null }), t(bien, { suena: false, activa: false })], [MUDA, 'recibió pendientes 13 ene 6:12 p. m. · ' + MUDA, '', '', '']);
 });
 
 // ---------- Equipos completos con la misma nube ----------
@@ -121,6 +131,30 @@ await caso('cambió en los dos lados: gana el cambio de estado más nuevo, y lo 
     if (!despues) mover(a, 'z', 'doing'); tablet(nube, 'tarea', 'z', { status: 'done', details: 'Lista' }, { nuevo: true }); if (despues) mover(a, 'z', 'doing');
     await a.sincronizar(); const t = a.App.state.db.kanban[0]; igual([t.status, t.details, t.envio], [despues ? 'doing' : 'done', 'Lista', 2]); igual(nubeDe(nube, 'z').datos.record.status, t.status);
   }
+});
+await caso('el reloj adelantado de una computadora no borra lo que la tablet terminó después de verlo', async igual => {
+  for (const vio of [true, false]) {
+    const nube = conBuzon(), a = await equipoLigero(nube, () => reloj.t + 3600000, baseVacia()), b = await nuevo(nube); tablet(nube, 'tarea', 'z', NUEVA, { nuevo: true }); await a.sincronizar(); pasa(); assert.ok(a.App.mover(a.App.state.db, 'z', 'doing', new Date(reloj.t + 3600000).toISOString())); assert.ok(a.App.save()); await a.sincronizar();
+    const r = nubeDe(nube, 'z').datos.record; tablet(nube, 'tarea', 'z', { status: 'done' }, { nuevo: true, ...(vio ? { visto: { estado: r.estadoEn, resto: '' } } : {}) }); await b.sincronizar(); igual(tareas(b), vio ? 'z:done' : 'z:doing'); await quietos(igual, nube, a, b); igual(tareas(a), vio ? 'z:done' : 'z:doing');
+  }
+});
+await caso('de lo que nació en una computadora, una tablet solo cambia el estado, aunque diga que es suyo', async igual => {
+  const nube = conBuzon(), a = await nuevo(nube); await a.sincronizar(); poner(a); await a.sincronizar(); const fila = nubeDe(nube, 'pc').id, ver = () => { const t = a.App.state.db.kanban; return [t.length, t[0]?.title, t[0]?.status]; };
+  tablet(nube, 'tarea', 'pc', { title: 'Otro', details: 'd', status: 'doing' }, { nube: fila }); await a.sincronizar(); igual(ver(), [1, 'De la computadora', 'doing']);
+  tablet(nube, 'tarea', 'pc', { ...NUEVA, title: 'Otro', status: 'done' }, { nuevo: true }); await a.sincronizar(); igual(ver(), [1, 'De la computadora', 'done']); tablet(nube, 'tarea', 'pc', {}, { nuevo: true, baja: true }); await a.sincronizar(); igual(ver(), [1, 'De la computadora', 'done'], 'tampoco lo elimina');
+});
+await caso('deshacer un borrado trae lo que la tablet le hizo, aunque hayan pasado más de 300 renglones o se deshaga a media lectura', async igual => {
+  for (const coleccion of ['kanban', 'reminders']) for (const aMedias of [false, true]) {
+    const nube = conBuzon(), a = await nuevo(nube), tipo = M.TIPO[coleccion], fin = coleccion === 'kanban' ? { status: 'done' } : { done: true }, ruido = n => { for (let i = 0; i < 400; i++) nube.dejar({ ...P('tarea', 'ruido', { details: n + i }), recibido_en: iso(0) }); };
+    tablet(nube, tipo, 'z', { ...(coleccion === 'kanban' ? NUEVA : AVISO) }, { nuevo: true }); await a.sincronizar(); a.App.state.db[coleccion] = []; pasa(); assert.ok(a.App.save()); await a.sincronizar(); tablet(nube, tipo, 'z', { ...fin, details: 'Ya quedó' }, { nuevo: true }); ruido('a'); await a.sincronizar(); igual(a.App.state.db[coleccion].length, 0);
+    if (aMedias) { const leer = nube.leer.bind(nube); nube.leer = async t => { const r = await leer(t); if (/"clase":"pendiente"/.test(t)) { nube.leer = leer; pasa(); a.App.undoLastChange(); } return r; }; await a.sincronizar(); } else { pasa(); a.App.undoLastChange(); }
+    pasa(); await a.sincronizar(); const t = a.App.state.db[coleccion][0]; igual([t?.status ?? t?.done, t?.details, t?.envio, guardada(a).buzon.pendientes], [coleccion === 'kanban' ? 'done' : true, 'Ya quedó', 2, 402], coleccion + (aMedias ? ' a medias' : ''));
+  }
+});
+await caso('un medio emoji no sube, y uno que ya estaba en la nube se corrige sin que una computadora sin actualizar lo regrese', async igual => {
+  const MEDIO = 'Banda \ud83d', LLAVE = ' \ud83d\udd27', nube = conBuzon(), a = await nuevo(nube), vieja = await nuevo(nube, { conBuzon: false }); poner(a, { title: MEDIO, details: 'x\0y' + LLAVE, due: '2027-01-12' }); a.App.state.db.reminders.unshift({ id: 'r', ...AVISO, owner: MEDIO }); assert.ok(a.App.save()); await a.sincronizar();
+  igual([nubeDe(nube, 'pc').datos.record.title, nubeDe(nube, 'pc').datos.record.details, nubeDe(nube, 'r').datos.record.owner], ['Banda ', 'xy' + LLAVE, 'Banda ']); igual(a.App.services.tablets.subio('kanban', a.App.state.db.kanban[0]) > 0, true, 'se sabe que ya subió');
+  const f = nubeDe(nube, 'pc'); nube.filas.set(f.id, { ...f, datos: { ...f.datos, clientUpdatedAt: pasa(), record: { ...f.datos.record, title: MEDIO } } }); const sucia = nubeDe(nube, 'pc').datos.clientUpdatedAt; await vieja.sincronizar(); await a.sincronizar(); igual([nubeDe(nube, 'pc').datos.record.title, nubeDe(nube, 'pc').datos.clientUpdatedAt > sucia], ['Banda ', true], 'con hora nueva, para que también la tome una que no sabe corregirla'); for (let i = 0; i < 2; i++) { await vieja.sincronizar(); await a.sincronizar(); } igual(nubeDe(nube, 'pc').datos.record.title, 'Banda '); await quietos(igual, nube, a, vieja);
 });
 await caso('eliminado en la computadora no revive: ni antes ni después de subirse, ni en un equipo nuevo, ni después de la limpieza', async igual => {
   for (const subido of [true, false]) {
@@ -166,7 +200,10 @@ await caso('un movimiento deshecho le gana a lo que la tablet mandó antes de de
 await caso('terminar una tarea atiende los avisos que se programaron para ella, y Deshacer los regresa', async igual => {
   const nube = conBuzon(), a = await nuevo(nube); tablet(nube, 'tarea', 'z', NUEVA, { nuevo: true }); tablet(nube, 'recordatorio', 'r', { ...AVISO, tarea: 'z' }, { nuevo: true }); tablet(nube, 'recordatorio', 's', AVISO, { nuevo: true }); await a.sincronizar();
   mover(a, 'z', 'doing'); igual(avisos(a), 'r:false,s:false'); mover(a, 'z', 'done'); igual(avisos(a), 'r:true,s:false'); pasa(); a.App.undoLastChange(); igual([tareas(a), avisos(a)], ['z:doing', 'r:false,s:false']);
-  pasa(); a.App.atender(a.App.state.db, 's', pasa()); a.App.save(); igual([avisos(a), a.App.state.db.reminders.find(x => x.id === 's').estadoEn], ['r:false,s:true', new Date(reloj.t).toISOString()]);
+  // Al reabrirla regresan solo los que se atendieron al terminarla; atender uno no la termina.
+  tablet(nube, 'recordatorio', 'q', { ...AVISO, tarea: 'z' }, { nuevo: true }); await a.sincronizar(); a.App.atender(a.App.state.db, 'q', pasa()); a.App.save(); igual([tareas(a), avisos(a)], ['z:doing', 'q:true,r:false,s:false']);
+  mover(a, 'z', 'done'); igual(avisos(a), 'q:true,r:true,s:false'); mover(a, 'z', 'todo'); igual(avisos(a), 'q:true,r:false,s:false'); pasa(); a.App.undoLastChange(); igual([tareas(a), avisos(a)], ['z:done', 'q:true,r:true,s:false'], 'Deshacer la vuelve a terminar con los suyos'); mover(a, 'z', 'doing'); igual(avisos(a), 'q:true,r:false,s:false');
+  pasa(); a.App.atender(a.App.state.db, 's', pasa()); a.App.save(); igual([avisos(a), a.App.state.db.reminders.find(x => x.id === 's').estadoEn], ['q:true,r:false,s:true', new Date(reloj.t).toISOString()]);
 });
 await caso('un respaldo viejo: al restaurarlo se vuelve a leer desde ahí; al juntarlo no se pierde lo de la tablet', async igual => {
   const nube = conBuzon(), a = await nuevo(nube); tablet(nube, 'tarea', 'z', NUEVA, { nuevo: true }); await a.sincronizar(); const vieja = guardada(a); tablet(nube, 'tarea', 'z', { status: 'done', details: 'Lista' }, { nuevo: true }); tablet(nube, 'tarea', 'y', NUEVA, { nuevo: true }); await a.sincronizar(); igual(tareas(a), 'y:todo,z:done');
@@ -208,10 +245,17 @@ await caso('desde cuándo está en la nube lo que va a sonar: cuenta cuando subi
   tablet(nube, 'tarea', 'z', NUEVA, { nuevo: true }); pasa(); pide(); pasa(30); await a.sincronizar(); await new Promise(r => setTimeout(r, 5)); igual(dice(a), 'Ya está en Tablet DIM');
 });
 
+await caso('la nube simulada contesta como el SQL: sin lo recogido, sin las tablets desactivadas, 400 por tablet, 20,000 bytes y la columna suena por pasos', async igual => {
+  const nube = conBuzon(), a = await nuevo(nube), ahora = () => new Date(reloj.t).toISOString(); nube.tablets = [{ nombre: 'A', activa: true }, { nombre: 'B', activa: false }]; const pide = (...x) => nube.pedirPendientes('A', null, ahora(), ...x).envios.length;
+  tablet(nube, 'tarea', 'z', NUEVA, { nuevo: true }, { usuario: 'A' }); igual(pide(), 1); await a.sincronizar(); igual(pide(), 0, 'ya lo recogió una computadora'); tablet(nube, 'tarea', 'y', NUEVA, { nuevo: true }, { usuario: 'B' }); igual(pide(), 0); assert.throws(() => nube.pedirPendientes('B', null), { code: '42501' });
+  for (let i = 0; i < 410; i++) tablet(nube, 'tarea', 'n' + i, NUEVA, { nuevo: true }, { usuario: 'A' }); igual(pide(false), 400); assert.throws(() => tablet(nube, 'tarea', 'x', { ...NUEVA, details: 'a'.repeat(20000) }, { nuevo: true }), /pendiente_corto/);
+  const ver = async () => { await a.sincronizar(); await new Promise(r => setTimeout(r, 5)); const t = a.App.services.tablets.estado(); return [t.estado, t.conPendientes, t.filas[0].suena]; }; igual(await ver(), ['ok', true, false]); nube.sinSuena = true; delete nube.tablets[0].suena; igual(await ver(), ['ok', true, undefined], 'sin esa columna sigue como antes');
+});
+
 // ---------- Computadoras, una sin actualizar, y una tablet al azar ----------
 /** Lo que ve una tablet: la foto con los envíos encima, con la misma regla. */
 const enLaTablet = nube => {
-  nube.tablets = [{ nombre: 'T' }]; const foto = nube.pedirPendientes('T', null), por = new Map(foto.pendientes.map(p => [p.nube, { ...p.registro, envio: p.envio }]));
+  nube.tablets = [{ nombre: 'T' }]; const foto = nube.pedirPendientes('T', null, new Date(reloj.t).toISOString()), por = new Map(foto.pendientes.map(p => [p.nube, { ...p.registro, envio: p.envio }]));
   foto.envios.forEach(e => { const x = M.leerEnvio({ orden: e.orden, recibido_en: e.recibido_en, registro: e.registro }), q = M.aplicar(por.get(x.nube) || null, x, foto.borrados.includes(x.nube)); if (q) por.set(x.nube, q); else por.delete(x.nube); });
   return [...por].map(([id, r]) => id + ':' + (r.status ?? r.done)).sort().join();
 };
@@ -221,7 +265,7 @@ async function ronda(semilla) {
   poner(equipos[0], { id: 'pc' }); await equipos[0].sincronizar(); const filaPc = nubeDe(nube, 'pc').id;
   const pasos = {
     nueva: () => { const id = ids[azar(2)]; if (vivos.has(id)) return; vivos.add(id); tablet(nube, 'tarea', id, NUEVA, { nuevo: true }); },
-    mueve: () => { const id = ids[azar(3)]; if (id !== 'pc' && !vivos.has(id)) return; tablet(nube, 'tarea', id, { status: estados[azar(3)], ...(azar(2) ? { details: 'd' + azar(99) } : {}) }, id === 'pc' ? { nube: filaPc } : { nuevo: true }); },
+    mueve: () => { const id = ids[azar(3)]; if (id !== 'pc' && !vivos.has(id)) return; const r = nube.filas.get(id === 'pc' ? filaPc : M.idDeTablet('tarea', id))?.datos.record, visto = { estado: [r?.estadoEn, r?.updatedAt].sort().pop() || '', resto: r?.editadoEn || '' }; tablet(nube, 'tarea', id, { status: estados[azar(3)], ...(azar(2) ? { details: 'd' + azar(99) } : {}) }, { ...(id === 'pc' ? { nube: filaPc } : { nuevo: true }), ...(azar(3) ? { visto } : {}) }); },
     baja: () => { const id = ids[azar(2)]; if (!vivos.has(id) || azar(3)) return; eliminados.add(id); tablet(nube, 'tarea', id, {}, { nuevo: true, baja: true }); },
     persona: (e, i) => { const t = e.App.state.db.kanban[azar(3)]; if (!t) return; if (i < 2) e.App.mover(e.App.state.db, t.id, estados[azar(3)], new Date(reloj.t + saltos[i]).toISOString()); else Object.assign(t, { status: estados[azar(3)], updatedAt: new Date(reloj.t + saltos[i]).toISOString() }); assert.ok(e.App.save()); },
     quita: e => { const t = e.App.state.db.kanban[azar(3)]; if (!t || azar(4)) return; e.App.state.db.kanban = e.App.state.db.kanban.filter(x => x !== t); assert.ok(e.App.save()); },
