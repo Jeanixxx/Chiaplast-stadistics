@@ -17,6 +17,8 @@ import { corregirParo } from '../domain/paros.js';
 
 import { parosActuales } from '../domain/production.js';
 
+import { verHoras } from '../domain/ver-numeros.js';
+
 import { buscarParo, guardarParos } from './paros.js';
 
 import { CLAVE_CHOQUES } from '../data/cambio-tabla.js';
@@ -175,13 +177,13 @@ export async function bajarCopiaLista() {
 export function renderAvisosLista() {
   const caja = document.getElementById('mdbAvisos');
   if (!caja) return;
-  const h = min => (min / 60).toFixed(1) + ' h', resumen = leerClave(CLAVE_RESUMEN, null), dudosas = sinPrecisarTodos(), choques = leerClave(CLAVE_CHOQUES, []);
+  const resumen = leerClave(CLAVE_RESUMEN, null), dudosas = sinPrecisarTodos(), choques = leerClave(CLAVE_CHOQUES, []);
   const bajas = (state.db.catalogo || []).filter(c => c?.baja && !enEspera(c) && (MACHINE_DB.some(m => m.id === c.id) || c.code));
   const opciones = state.LIVE_MACHINE_DB.filter(m => FLEJADORAS.some(f => f.id === m.id)).map(m => `<option value="${escAttr(m.code)}">${esc(nombreArea(m.area))} · ${esc(m.code)}</option>`).join('');
   const bajar = hayCopia ? '<button class="btn" type="button" onclick="bajarCopiaLista()">Bajar la copia de antes</button>' : '';
   caja.innerHTML = [
     resumen?.meses ? `<div class="success"><strong>La app ya usa la lista única de máquinas.</strong> Los totales de paro pueden subir: entran máquinas que antes quedaban fuera. No se cambió ningún minuto.
-      <div style="overflow:auto"><table><thead><tr><th>Mes</th><th>Antes contaban</th><th>Ahora cuentan</th><th>Lo que entró</th></tr></thead><tbody>${resumen.meses.filter(m => m.antes !== m.ahora).map(m => `<tr><td>${esc(m.mes)}</td><td>${h(m.antes)}</td><td>${h(m.ahora)}</td><td>${esc(Object.entries(m.entran).map(([k, min]) => k + ' ' + h(min)).join(', '))}</td></tr>`).join('')}</tbody></table></div>
+      <div style="overflow:auto"><table><thead><tr><th>Mes</th><th>Antes contaban</th><th>Ahora cuentan</th><th>Lo que entró</th></tr></thead><tbody>${resumen.meses.filter(m => m.antes !== m.ahora).map(m => `<tr><td>${esc(m.mes)}</td><td>${verHoras(m.antes)}</td><td>${verHoras(m.ahora)}</td><td>${esc(Object.entries(m.entran).map(([k, min]) => k + ' ' + verHoras(min)).join(', '))}</td></tr>`).join('')}</tbody></table></div>
       <div class="actions mt">${bajar}<button class="btn" type="button" onclick="cerrarResumenLista()">Entendido</button></div></div>` : '',
     avisoSinConfirmar(),
     dudosas.length ? `<div class="notice"><strong>${dudosas.length} registro(s) de una FLEJADORA que no se sabe cuál era.</strong> Siguen contando en el total de la planta. Di cuál era si lo recuerdas; si no, se quedan así.

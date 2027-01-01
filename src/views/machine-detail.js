@@ -10,7 +10,9 @@ import { iso } from '../domain/machines.js';
 
 import { diasDe, eventsInPeriod, numerosDe, periodRange, productionFromEvents, textoFueraDeLista, textoKg } from '../domain/production.js';
 
-import { parado, tarjeta, tarjetaDeFallas, tarjetaSimple, verHoras, verNumero, verParado } from '../features/formulas.js';
+import { notaSinParos, parado, textoFallas, verHoras, verNumero, verParado } from '../domain/ver-numeros.js';
+
+import { tarjeta, tarjetaDeFallas, tarjetaSimple } from '../features/formulas.js';
 
 import { renderAlertas } from '../domain/predictions.js';
 
@@ -49,7 +51,7 @@ export function renderMachineDetail(){
   const prod=productionFromEvents(evs);
 
   document.getElementById('machinePeriodKpis').innerHTML=[
-    tarjeta('disponibilidad', n, mid, {nombre:'% parado', valor:verParado(n), nota:labels[period]+': '+rangeTxt+(n.enCurso?', hasta hoy':'')}),
+    tarjeta('disponibilidad', n, mid, {nombre:'% parado', valor:verParado(n), nota:labels[period]+': '+[rangeTxt+(n.enCurso?', hasta hoy':''),notaSinParos(n)].filter(Boolean).join(' · ')}),
     tarjeta('total', n, mid),
     tarjetaDeFallas(n),
     tarjetaSimple('Preventivos', n.clases.preventivo.n, verHoras(n.clases.preventivo.min)+' de paro'),
@@ -65,7 +67,7 @@ export function renderMachineDetail(){
   });
 
   const listHtml=evs.length?evs.slice(0,30).map(x=>`<div class="item"><div class="flex"><strong>${esc(x.type)}</strong>${badge(x.severity)}</div><div style="font-size:13px;margin:4px 0">${esc(x.desc)}</div><div class="muted" style="font-size:13px">${esc(x.date)} • ${Number(x.minutes)||0} min${x.parte?' de '+x.paro_.minutos+' en total':''}${textoKg(x)?' • '+textoKg(x):''}</div></div>`).join(''):'<div class="empty">Sin eventos de <strong>'+esc(mid)+'</strong> en '+esc(rangeTxt)+'</div>';
-  const compHtml='<div class="muted mt" style="font-size:13px">Comparativa (fecha ref. '+esc(state.dashRefDate)+'):<br>'+comp.map(c=>`<strong>${c.label}</strong> [${esc(c.range)}]: ${c.x.fallas} falla${c.x.fallas===1?'':'s'}, ${c.x.clases.preventivo.n} preventivo${c.x.clases.preventivo.n===1?'':'s'}, ${verParado(c.x)} parado, ${verNumero('total',c.x)}, desperdicio ${c.waste.toLocaleString('es-MX')} kg`).join('<br>')+'</div>';
+  const compHtml='<div class="muted mt" style="font-size:13px">Comparativa (fecha ref. '+esc(state.dashRefDate)+'):<br>'+comp.map(c=>`<strong>${c.label}</strong> [${esc(c.range)}]: ${textoFallas(c.x)}, ${c.x.clases.preventivo.n} preventivo${c.x.clases.preventivo.n===1?'':'s'}, ${c.x.disponibilidad===null?'% parado sin dato':verParado(c.x)+' parado'}${notaSinParos(c.x)?' ('+notaSinParos(c.x)+')':''}, ${verNumero('total',c.x)}, desperdicio ${c.waste.toLocaleString('es-MX')} kg`).join('<br>')+'</div>';
   document.getElementById('machinePeriodEvents').innerHTML=listHtml+compHtml;
 
   if(state.charts.machinePie){try{state.charts.machinePie.destroy()}catch{}}

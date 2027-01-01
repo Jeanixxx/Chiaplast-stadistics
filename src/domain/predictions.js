@@ -17,6 +17,8 @@ import { parosActuales } from './production.js';
 
 import { MINIMO_FALLAS, TOPE_INTERVALOS, avisosDe, cuandoFalla, deDonde, predecir, vaEn } from './proxima-falla.js';
 
+import { verValor } from './ver-numeros.js';
+
 const EARLY_SIGNAL_WORDS=['ruido','vibracion','vibración','calentando','calienta','falseaba','falseo','intermitente','chispa','humo','olor','extraño','anomal','prealarm','pre-alarm','sobrecorriente','sobretemperatura'];
 
 const INSIGNIA={alta:'b-bad',media:'b-warn',baja:'b-ok'};
@@ -25,6 +27,20 @@ const INSIGNIA={alta:'b-bad',media:'b-warn',baja:'b-ok'};
 export function componenteDe(paro){
   const e=paro.evento, bueno=c=>c && c!=='No especificado' ? c : '';
   return paro.componente ??= bueno(e.componente) || (e.desc ? bueno(camposClasificacion(e.desc).componente) : '');
+}
+
+/**
+ * Componentes de las fallas de una lista de eventsInPeriod, del que más se repite al que menos: [{ comp, n, minutes }]. comp: '' = sin clasificar.
+ * Sale del paro, no del evento en pantalla: no cambia según qué pantalla se abrió antes.
+ */
+export function componentesConFalla(evs){
+  const cuenta=leerCuenta(state.db), por=new Map();
+  evs.filter(e=>esFalla(e.clase,cuenta)).forEach(e=>{
+    const comp=componenteDe(e.paro_), x=por.get(comp)||{comp,n:0,minutes:0};
+    x.n++; x.minutes+=Number(e.minutes)||0;
+    por.set(comp,x);
+  });
+  return [...por.values()].sort((a,b)=>b.n-a.n);
 }
 
 /** Lo elegido en Predictivo. El Dashboard usa lo mismo, para avisar de lo que allá sale en riesgo. */
@@ -88,7 +104,7 @@ export function renderPrediccionesAvanzadas(){
       <div class="item" style="border-left:4px solid ${p.nivel==='alta'?'var(--u-falla)':'var(--u-aten-vivo)'}">
         <div class="flex" style="flex-wrap:wrap">
           <strong>Alerta: ${esc(p.machine)} — ${esc(p.componente)}</strong>
-          <span class="badge ${INSIGNIA[p.nivel]}">${p.nivel.toUpperCase()} · ${vaEn(p)}</span>
+          <span class="badge ${INSIGNIA[p.nivel]}" style="white-space:normal">${p.nivel.toUpperCase()} · ${vaEn(p)}</span>
         </div>
         <div class="muted" style="font-size:13px;margin-top:4px">
           Última falla hace <strong>${p.diasDesde}</strong> día${p.diasDesde===1?'':'s'}: ${cuandoFalla(p)} · ${deDonde(p)}, confianza ${p.confianza}.
@@ -104,8 +120,8 @@ export function renderPrediccionesAvanzadas(){
     tbody.innerHTML=preds.length?preds.map(p=>`<tr>
       <td><strong>${esc(p.machine)}</strong></td>
       <td>${esc(p.componente)}</td>
-      <td>${esc(p.ultimo)}</td>
-      <td>${p.promedio.toFixed(1)} d</td>
+      <td>${esc(p.ultima)}</td>
+      <td>${verValor('mtbf',p.promedio)}</td>
       <td>${p.diasDesde} d</td>
       <td><span class="badge ${p.vieja?'b-info':INSIGNIA[p.nivel]}">${p.vieja?'ya no aplica':p.nivel}</span></td>
       <td>${p.confianza}</td>

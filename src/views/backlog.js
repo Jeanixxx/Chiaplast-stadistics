@@ -2,13 +2,11 @@
 import { services } from '../core/services.js';
 import { Chart } from '../vendor.js';
 
-import { predecirProximaFalla } from '../domain/predictions.js';
+import { componenteDe, componentesConFalla, predecirProximaFalla } from '../domain/predictions.js';
 import { cuandoFalla, deDonde } from '../domain/proxima-falla.js';
 import { state } from '../core/state.js';
 
 import { argJs, badge, esc, escAttr, save, toast } from '../core/ui.js';
-
-import { camposClasificacion } from '../domain/failure-classifier.js';
 
 import { MACHINE_TARGETS, allMachineIds, filaDe, isAllAreas, nombreArea } from '../domain/machines.js';
 
@@ -20,7 +18,9 @@ import { preventivos } from '../domain/preventivos.js';
 
 import { eventsInPeriod, fueraDeLista, numerosDe, productionHybrid, sinPrecisar, textoFueraDeLista } from '../domain/production.js';
 
-import { tarjeta, tarjetaDeFallas, tarjetaSimple, verHoras } from '../features/formulas.js';
+import { fijo, verHoras } from '../domain/ver-numeros.js';
+
+import { tarjeta, tarjetaDeFallas, tarjetaSimple } from '../features/formulas.js';
 
 import { safeChartDestroy } from '../ui/charts.js';
 
@@ -70,7 +70,7 @@ function textoDeFolios(fila, n){
 }
 
 /** Renglón de un paro: al tocarlo se abre. El botón de la fecha es para el teclado; el toque llega al renglón. */
-const filaDeParo=e=>`<tr class="paro-fila" onclick="window.abrirParo?.(${argJs(e.paro_.clave)})"><td><button type="button" class="enlace" aria-label="${escAttr('Abrir el paro del '+e.date)}">${esc(e.date)}</button></td><td>${esc(e.type)}</td><td>${Number(e.minutes)||0}${e.parte?` <span class="muted">de ${e.paro_.minutos}</span>`:''}</td><td>${esc(e.componente||'—')}</td><td>${esc(e.desc)}</td></tr>`;
+const filaDeParo=e=>`<tr class="paro-fila" onclick="window.abrirParo?.(${argJs(e.paro_.clave)})"><td><button type="button" class="enlace" aria-label="${escAttr('Abrir el paro del '+e.date)}">${esc(e.date)}</button></td><td>${esc(e.type)}</td><td>${Number(e.minutes)||0}${e.parte?` <span class="muted">de ${e.paro_.minutos}</span>`:''}</td><td>${esc(componenteDe(e.paro_)||'—')}</td><td>${esc(e.desc)}</td></tr>`;
 
 export function renderSemanaPlanta(){
   const period=services.getDashPeriod();
@@ -85,15 +85,8 @@ export function renderSemanaPlanta(){
     byM[e.machine].minutes+=Number(e.minutes)||0;
     byM[e.machine].n++;
   });
-  const topM=Object.values(byM).sort((a,b)=>b.minutes-a.minutes).slice(0,5);
-  const byC={};
-  evs.forEach(e=>{
-    let c=e.componente;
-    if((!c||c==='No especificado')&&e.desc){ Object.assign(e,camposClasificacion(e.desc)); c=e.componente; }
-    if(!c||c==='No especificado') c='(sin clasificar)';
-    byC[c]=(byC[c]||0)+1;
-  });
-  const topC=Object.entries(byC).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const topM=Object.values(byM).filter(r=>r.minutes>0).sort((a,b)=>b.minutes-a.minutes).slice(0,5);
+  const topC=componentesConFalla(evs).slice(0,5);
 
   const areaTxt=isAllAreas()?'Toda la planta':nombreArea(state.currentArea);
   const fuera=textoFueraDeLista(period, state.dashRefDate);
@@ -101,7 +94,7 @@ export function renderSemanaPlanta(){
   if(avisoFuera){
     const f=fuera?fueraDeLista(period, state.dashRefDate):null;
     const s=state.selectedMachine?null:sinPrecisar(period, state.dashRefDate);
-    avisoFuera.innerHTML=(s?.paros?`<div class="notice"><strong>${(s.minutes/60).toFixed(1)} h</strong> en ${s.paros} paro${s.paros===1?'':'s'} de una FLEJADORA que no se sabe cuál era. ${isAllAreas()?'Sí suma en el total de la planta.':'No suma en ningún área, solo en el total de la planta.'} Di cuál era en Base de máquinas.</div>`:'')+(f?`<div class="notice"><strong>${esc(fuera)}</strong> en ${f.paros} paro${f.paros===1?'':'s'} de ${esc(f.maquinas.slice(0,12).join(', '))}${f.maquinas.length>12?'…':''}. No se suma al paro total: esas máquinas no están dadas de alta en Base de máquinas.</div>`:'');
+    avisoFuera.innerHTML=(s?.paros?`<div class="notice"><strong>${verHoras(s.minutes)}</strong> en ${s.paros} paro${s.paros===1?'':'s'} de una FLEJADORA que no se sabe cuál era. ${isAllAreas()?'Sí suma en el total de la planta.':'No suma en ningún área, solo en el total de la planta.'} Di cuál era en Base de máquinas.</div>`:'')+(f?`<div class="notice"><strong>${esc(fuera)}</strong> en ${f.paros} paro${f.paros===1?'':'s'} de ${esc(f.maquinas.slice(0,12).join(', '))}${f.maquinas.length>12?'…':''}. No se suma al paro total: esas máquinas no están dadas de alta en Base de máquinas.</div>`:'');
   }
   const kpis=document.getElementById('spKpis');
   if(kpis){
@@ -116,12 +109,12 @@ export function renderSemanaPlanta(){
 
   document.getElementById('spTopMachines').innerHTML=topM.length?topM.map((r,i)=>`
     <div class="item"><div class="flex"><span><strong>${i+1}. ${esc(r.m)}</strong></span>
-      <span class="badge b-warn">${(r.minutes/60).toFixed(1)} h · ${r.n} ev.</span></div>
+      <span class="badge b-warn">${verHoras(r.minutes)} · ${r.n} ev.</span></div>
       <div class="progress mt"><span style="width:${Math.min(100,topM[0].minutes?r.minutes/topM[0].minutes*100:0)}%"></span></div>
     </div>`).join(''):'<div class="empty">Sin paro en el periodo</div>';
 
-  document.getElementById('spTopComps').innerHTML=topC.length?topC.map(([c,n],i)=>`
-    <div class="item"><div class="flex"><span><strong>${i+1}. ${esc(c)}</strong></span><span class="badge b-info">${n}×</span></div></div>`).join(''):'<div class="empty">Sin componentes clasificados</div>';
+  document.getElementById('spTopComps').innerHTML=topC.length?topC.map(({comp,n},i)=>`
+    <div class="item"><div class="flex"><span><strong>${i+1}. ${esc(comp||'(sin clasificar)')}</strong></span><span class="badge b-info">${n}×</span></div></div>`).join(''):'<div class="empty">Sin componentes clasificados</div>';
 
   document.getElementById('spCritOt').innerHTML=bk.criticas.length?bk.criticas.slice(0,10).map(x=>`
     <div class="item"><div class="flex"><strong>${esc(x.id)} · ${esc(x.machine)}</strong>${badge(x.priority)}</div>
@@ -131,8 +124,8 @@ export function renderSemanaPlanta(){
 
   const ratioBadge=bk.ratio>=2&&bk.ratio<=4?'b-ok':bk.ratio<2?'b-warn':'b-bad';
   document.getElementById('spBacklog').innerHTML=`
-    <div class="item"><div class="flex"><span>Ready Work</span><strong>${bk.readyWork.toFixed(1)} h</strong></div></div>
-    <div class="item"><div class="flex"><span>Net Crew Capacity</span><strong>${bk.netCapacity.toFixed(1)} h/sem</strong></div></div>
+    <div class="item"><div class="flex"><span>Ready Work</span><strong>${verHoras(bk.readyWork*60)}</strong></div></div>
+    <div class="item"><div class="flex"><span>Net Crew Capacity</span><strong>${verHoras(bk.netCapacity*60)}/sem</strong></div></div>
     <div class="item"><div class="flex"><span>Ready Backlog Ratio</span><span class="badge ${ratioBadge}">${bk.ratio.toFixed(2)} semanas</span></div>
       <div class="muted" style="font-size:13px;margin-top:4px">Referencia SMRP sana: 2 a 4 semanas. ${bk.netCapacity<=0?'Configura la cuadrilla en Backlog.':''}</div>
     </div>`;
@@ -206,12 +199,7 @@ export function renderFichaMaquina(){
   const daily=kgDe(MACHINE_TARGETS[mid]), fila=filaDe(mid);
   const hybrid=productionHybrid(evs);
   const pred=typeof predecirProximaFalla==='function'?predecirProximaFalla(mid):null;
-  const comps={};
-  evs.forEach(e=>{
-    let c=e.componente; if((!c||c==='No especificado')&&e.desc){Object.assign(e,camposClasificacion(e.desc));c=e.componente;}
-    if(c&&c!=='No especificado') comps[c]=(comps[c]||0)+1;
-  });
-  const topComp=Object.entries(comps).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const topComp=componentesConFalla(evs).filter(x=>x.comp).slice(0,5);
   const ots=(state.db.workOrders||[]).filter(x=>x.machine===mid&&x.status!=='Cerrada');
   const pms=(state.db.pm||[]).filter(p=>p[0]===mid).slice(0,8);
   const area=nombreArea(fila?.area)||'—', folios=textoDeFolios(fila, n);
@@ -237,7 +225,7 @@ export function renderFichaMaquina(){
     </div>
     <div class="card">
       <div class="section-title">Componentes más frecuentes</div>
-      ${topComp.length?topComp.map(([c,n])=>`<div class="item"><div class="flex"><span>${esc(c)}</span><span class="badge b-info">${n}×</span></div></div>`).join(''):'<div class="empty">Sin componentes clasificados</div>'}
+      ${topComp.length?topComp.map(({comp,n})=>`<div class="item"><div class="flex"><span>${esc(comp)}</span><span class="badge b-info">${n}×</span></div></div>`).join(''):'<div class="empty">Sin componentes clasificados</div>'}
     </div>
   </div>
   <div class="grid layout2 mt">
@@ -263,17 +251,8 @@ export function renderFichaMaquina(){
 export function renderTableroCompra(){
   const period=services.getDashPeriod();
   const evs=eventsInPeriod(null, period, true, state.dashRefDate);
-  const map={};
-  evs.forEach(e=>{
-    let c=e.componente;
-    if((!c||c==='No especificado')&&e.desc){ Object.assign(e,camposClasificacion(e.desc)); c=e.componente; }
-    if(!c||c==='No especificado') return;
-    if(!map[c]) map[c]={comp:c,n:0,minutes:0};
-    map[c].n++;
-    map[c].minutes+=Number(e.minutes)||0;
-  });
   const parts=state.db.parts||[];
-  const rows=Object.values(map).map(r=>{
+  const rows=componentesConFalla(evs).filter(r=>r.comp).map(r=>{
     const match=parts.find(p=>String(p[0]||'').toLowerCase().includes(r.comp.toLowerCase())||r.comp.toLowerCase().includes(String(p[0]||'').toLowerCase()));
     const stock=match?Number(match[2])||0:null;
     const min=match?Number(match[3])||0:null;
@@ -296,7 +275,7 @@ export function renderTableroCompra(){
     ['Componentes con falla',rows.length,'En el periodo filtrado'],
     ['Prioridad alta',altas,'Comprar / revisar pronto'],
     ['Stock a reponer',reponer,'Bajo mínimo en inventario'],
-    ['Horas paro asociadas',(rows.reduce((a,r)=>a+r.minutes,0)/60).toFixed(1)+' h','Suma de eventos clasificados']
+    ['Horas paro asociadas',verHoras(rows.reduce((a,r)=>a+r.minutes,0)),'De las fallas clasificadas']
   ].map(x=>`<div class="card kpi"><div class="label">${esc(x[0])}</div><div class="value" style="font-size:22px">${esc(String(x[1]))}</div><div class="sub">${esc(x[2])}</div></div>`).join('');
 
   safeChartDestroy(state.charts,'tc');
@@ -314,7 +293,7 @@ export function renderTableroCompra(){
   }
   document.getElementById('tcTable').innerHTML=rows.length?rows.map((r,i)=>`<tr>
     <td>${i+1}</td><td><strong>${esc(r.comp)}</strong>${r.part&&r.part!==r.comp?' <span class="muted">('+esc(r.part)+')</span>':''}</td>
-    <td>${r.n}</td><td>${(r.minutes/60).toFixed(1)}</td>
+    <td>${r.n}</td><td>${fijo(r.minutes/60)}</td>
     <td>${r.stock!=null?r.stock:'—'}</td><td>${r.min!=null?r.min:'—'}</td>
     <td>${r.estado==='Reponer'?badge('Reponer'):r.estado==='OK'?badge('Disponible'):'<span class="muted">Sin registro</span>'}</td>
     <td><span class="badge ${r.prioridad==='Alta'?'b-bad':r.prioridad==='Media'?'b-warn':'b-info'}">${r.prioridad}</span></td>
@@ -331,8 +310,8 @@ export function renderBacklog(){
   document.getElementById('backlogOtTable').innerHTML=abiertas.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${Number(x.downtime)||0}</td><td style="text-align:center"><input type="checkbox" ${x.ready?'checked':''} onchange="backlogToggleReady(${argJs(idDe(x)||x.id)},this.checked)"></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Sin OTs abiertas</td></tr>';
 
   const st=getBacklogStats();
-  document.getElementById('bkReadyWork').textContent=st.readyWork.toFixed(1);
-  document.getElementById('bkNetCapacity').textContent=st.netCapacity.toFixed(1);
+  document.getElementById('bkReadyWork').textContent=fijo(st.readyWork);
+  document.getElementById('bkNetCapacity').textContent=fijo(st.netCapacity);
   document.getElementById('bkRatio').textContent=st.ratio.toFixed(2)+' sem.';
 
   if(state.charts.backlog){try{state.charts.backlog.destroy()}catch{}}

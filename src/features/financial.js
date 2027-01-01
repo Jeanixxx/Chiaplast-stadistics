@@ -11,9 +11,11 @@ import { calcularFinanciero } from '../domain/finanzas.js';
 
 import { MACHINES, iso } from '../domain/machines.js';
 
-import { CLASES, esFalla, leerCuenta } from '../domain/paros.js';
+import { CLASES, esFalla } from '../domain/paros.js';
 
-import { downtimeMinutes, eventsInPeriod, periodRange } from '../domain/production.js';
+import { numerosDe, periodRange } from '../domain/production.js';
+
+import { textoFallas, textoVienen, verHoras } from '../domain/ver-numeros.js';
 
 
 // ================= JUSTIFICACIÓN FINANCIERA DE COMPRAS =================
@@ -56,11 +58,11 @@ export function usarHorasRealesFin(showToast){
   }
   const period=services.getDashPeriod();
   // Comprar la refacción evita una falla, no un preventivo: solo cuentan las horas de las fallas.
-  const todos=eventsInPeriod(machine, period, false, state.dashRefDate), cuenta=leerCuenta(state.db), evs=todos.filter(e=>esFalla(e.clase,cuenta));
-  const mins=downtimeMinutes(evs), otros=todos.filter(e=>!evs.includes(e)), sinDuracion=evs.filter(e=>!(Number(e.minutes)>0)).length;
+  const n=numerosDe([machine], period, state.dashRefDate), otros=Object.keys(CLASES).filter(c=>n.clases[c].n && !esFalla(c,n.cuenta)), nOtros=otros.reduce((a,c)=>a+n.clases[c].n,0);
   const {start,end}=periodRange(period, state.dashRefDate), fechas=period==='day'?'el '+iso(start):'del '+iso(start)+' al '+iso(end);
-  const deFallas=evs.length+(evs.length===1?' falla':' fallas');
-  const hours=+(mins/60).toFixed(2);
+  // Las que empezaron en el periodo se cuentan igual que en las demás pantallas; las que ya venían se dicen aparte, porque sus horas también entran.
+  const deFallas=n.fallas?n.fallas+(n.fallas===1?' falla de ':' fallas de ')+machine:textoVienen(n)+', de '+machine, tambien=n.fallas && n.vienen?' Entra también '+textoVienen(n)+'.':'';
+  const hours=Math.round(n.minDeFalla/60*100)/100; // para la cuenta en pesos, con centésimas
   const el=document.getElementById('finHorasHombre');
   state.finHoras={de:'paros',maquina:machine,vista:machine};
   if(el){
@@ -69,11 +71,11 @@ export function usarHorasRealesFin(showToast){
     el.style.backgroundColor='#e6f1dc';
     setTimeout(()=>{ el.style.backgroundColor=''; },1500);
   }
-  const aparte=otros.length?` ${otros.length===1?'1 paro que no es falla no se contó':otros.length+' paros que no son falla no se contaron'} (${[...new Set(otros.map(e=>CLASES[e.clase].toLowerCase()))].join(', ')}).`:'';
-  state.finHoras.nota=(hours>0?`Horas de paro: ${hours} h de ${deFallas} de ${machine}, ${fechas}.`+(sinDuracion?` ${sinDuracion} sin duración anotada.`:'')
-    :`${machine} no tiene ${!todos.length?'paros registrados':evs.length?'fallas con duración':'fallas registradas'} ${fechas}: escribe las horas a mano.`)+aparte;
+  const aparte=otros.length?` ${nOtros===1?'1 paro que no es falla no se contó':nOtros+' paros que no son falla no se contaron'} (${otros.map(c=>CLASES[c].toLowerCase()).join(', ')}).`:'';
+  state.finHoras.nota=(hours>0?`Horas de paro: ${verHoras(n.minDeFalla)} de ${deFallas}, ${fechas}.`+tambien+(n.sinDuracion?` ${n.sinDuracion} sin duración anotada.`:'')
+    :`${machine} no tiene ${!n.paros?'paros registrados':n.fallas||n.vienen?'fallas con duración':'fallas registradas'} ${fechas}: escribe las horas a mano.`)+aparte;
   if(showToast!==false){
-    toast(hours>0?(hours+' h reales · '+deFallas+' en el periodo'):'Sin horas de falla en el periodo: escribe las horas a mano');
+    toast(hours>0?(verHoras(n.minDeFalla)+' reales · '+textoFallas(n)+' en el periodo'):'Sin horas de falla en el periodo: escribe las horas a mano');
   }
   renderFinanciero();
 }
@@ -86,7 +88,7 @@ export function onFinHorasChange(){
 }
 
 /** Las horas de los paros son de todas las fallas del periodo, no de una. */
-const alcanceAhorro=()=>state.finHoras.de==='paros'?' con las horas de falla del periodo.':' por evento.';
+const alcanceAhorro=()=>state.finHoras.de==='paros'?'con las horas de falla del periodo':'por evento';
 
 const pesos=n=>n==null?'—':'$'+n.toLocaleString('es-MX');
 
@@ -143,6 +145,7 @@ export function renderFinanciero(){
   setTxt('finComparacionDisplay',porcentajeMas==null?'—':'+'+pct(porcentajeMas)+' vs. refacción');
   setTxt('finCostoHoraDisplay',pesos(perdidaProdHora));
   setTxt('finAhorroDisplay',pesos(ahorro));
+  setTxt('finAhorroAlcance',alcanceAhorro());
   setTxt('finAhorroPctDisplay',pct(porcentajeAhorro));
   const pctRec=porcentajeAhorro==null?null:100-porcentajeAhorro;
   setTxt('finRecomendacionPct',pct(pctRec));
@@ -326,7 +329,7 @@ export async function exportarFinancieroPDF(){
     const pct=state.finData.costoTotal>0?((state.finData.costoRefaccion/state.finData.costoTotal)*100).toFixed(1):'0';
     doc.setFontSize(11);
     doc.text('Recomendacion: la refaccion representa el '+pct+'% del costo total de falla.',40,y); y+=16;
-    doc.text('Ahorro estimado al tener stock: $'+state.finData.ahorro.toLocaleString('es-MX')+alcanceAhorro(),40,y);
+    doc.text('Ahorro estimado al tener stock: $'+state.finData.ahorro.toLocaleString('es-MX')+' '+alcanceAhorro()+'.',40,y);
     await descargarArchivo('justificacion_compras_'+(state.finData.machine||'general')+'_'+iso(new Date())+'.pdf',doc.output('blob'),'PDF con gráficas generado');
   }catch(err){
     console.error(err);
@@ -352,7 +355,7 @@ COSTO TOTAL REAL: $${state.finData.costoTotal.toLocaleString('es-MX')}${state.fi
 
 RECOMENDACION:
 La refaccion es el ${state.finData.costoTotal>0?((state.finData.costoRefaccion/state.finData.costoTotal)*100).toFixed(1):0}% del costo total de falla.
-Ahorro estimado con stock preventivo: $${state.finData.ahorro.toLocaleString('es-MX')}${alcanceAhorro()}`;
+Ahorro estimado con stock preventivo: $${state.finData.ahorro.toLocaleString('es-MX')} ${alcanceAhorro()}.`;
   if(navigator.clipboard?.writeText){
     navigator.clipboard.writeText(texto).then(()=>toast('Resumen copiado')).catch(()=>fallbackCopy(texto));
   } else fallbackCopy(texto);

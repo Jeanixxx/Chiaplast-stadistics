@@ -17,6 +17,8 @@ import { parosActuales, periodRange } from '../domain/production.js';
 
 import { armarTrabajos, loHizo } from '../domain/trabajos.js';
 
+import { verHoras } from '../domain/ver-numeros.js';
+
 import { renderMealEmpleados } from './meals.js';
 
 
@@ -64,7 +66,7 @@ export function personStats(jobs){
 }
 
 /** Horas de unos trabajos. Si ninguno trae duración se dice; no es lo mismo que 0 h. */
-const horasDe=(st, decimales=1)=>st.count && st.sinDuracion===st.count?'sin duración':st.hours.toFixed(decimales)+' h';
+const horasDe=st=>st.count && st.sinDuracion===st.count?'sin duración':verHoras(st.minutes);
 /** Cuántos no traen duración, si además hay otros que sí. */
 const faltanHoras=st=>st.sinDuracion && st.sinDuracion<st.count?' · '+st.sinDuracion+' sin duración':'';
 export const textoHorasDe=st=>horasDe(st)+faltanHoras(st);
@@ -162,13 +164,13 @@ export function renderPersonAnalysis(todos){
 
   if(box) box.innerHTML=[
     ['Trabajos realizados', st.count, rangeTxt],
-    ['Tiempo total', horasDe(st,2), Math.round(st.minutes)+' min'+faltanHoras(st)],
+    ['Tiempo total', horasDe(st), Math.round(st.minutes)+' min'+faltanHoras(st)],
     ['Dificultad media', st.avgDiff?st.avgDiff.toFixed(2):'—', 'Escala 1–4'],
     ['Dificultad acumulada', st.diffSum, 'Suma de scores']
   ].map(x=>'<div class="card kpi"><div class="label">'+x[0]+'</div><div class="value" style="font-size:22px">'+x[1]+'</div><div class="sub">'+x[2]+'</div></div>').join('');
 
   if(list) list.innerHTML=jobs.length?jobs.map(j=>
-    '<div class="item"><div class="flex"><strong style="font-size:13px">'+esc(j.tipo)+' · '+esc(j.maquina)+'</strong>'+badge(difficultyLabel(difficultyScore(j.prioridad)))+'</div><div style="font-size:13px;margin:4px 0">'+esc(j.texto)+'</div><div class="muted" style="font-size:13px;overflow-wrap:anywhere">'+[j.fecha,j.minutos?(j.minutos/60).toFixed(2)+' h':'sin duración',j.estado,j.origen].filter(Boolean).map(esc).join(' · ')+'</div></div>'
+    '<div class="item"><div class="flex"><strong style="font-size:13px">'+esc(j.tipo)+' · '+esc(j.maquina)+'</strong>'+badge(difficultyLabel(difficultyScore(j.prioridad)))+'</div><div style="font-size:13px;margin:4px 0">'+esc(j.texto)+'</div><div class="muted" style="font-size:13px;overflow-wrap:anywhere">'+[j.fecha,j.minutos?verHoras(j.minutos):'sin duración',j.estado,j.origen].filter(Boolean).map(esc).join(' · ')+'</div></div>'
   ).join(''):'<div class="empty">Sin trabajos de esta persona en el periodo</div>';
 
   if(diffBox){

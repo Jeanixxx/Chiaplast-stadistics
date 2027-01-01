@@ -11,6 +11,8 @@ import { canon } from '../data/registros.js';
 
 import { enEspera } from '../domain/catalogo.js';
 
+import { verHoras } from '../domain/ver-numeros.js';
+
 import { state } from '../core/state.js';
 
 /** Respuestas a los dudosos: se guardan en este equipo para poder seguir otro día. */
@@ -25,7 +27,7 @@ let todos = false;
 const leerRespuestas = () => { try { return JSON.parse(localStorage.getItem(CLAVE) || '{}') || {}; } catch { return {}; } };
 function guardarRespuestas(r) { try { localStorage.setItem(CLAVE, JSON.stringify(r)); } catch { toast('No se guardó la respuesta: la memoria de este equipo está llena', 'err'); } }
 const huellaDe = filas => canon(filas.map(f => [f.id, f.actualizado_en, f.datos]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
-const miles = n => Number(n).toLocaleString('es-MX'), horas = min => (min / 60).toFixed(1) + ' h';
+const miles = n => Number(n).toLocaleString('es-MX');
 
 export function abrirLimpieza() {
   const caja = document.getElementById('limpieza');
@@ -49,7 +51,7 @@ function pintar() {
     ${lista ? '<div class="success">Este equipo ya usa la tabla nueva. No hay nada que limpiar.</div>' : `
     <div class="item"><strong>1. Ensayar</strong><div class="muted" style="font-size:13px;margin:4px 0">Lee toda la nube y dice cuántos registros hay y cuántos quedarían. No cambia nada.</div>
       <div class="actions"><button class="btn primary" type="button" onclick="ensayarLimpieza()"${ocupado}>${r ? 'Ensayar otra vez' : 'Ensayar'}</button>${r ? '<button class="btn" type="button" onclick="bajarEnsayo()">Bajar el reporte</button>' : ''}</div>
-      ${r ? tabla(['Registros', 'Hay', 'Quedan'], [...r.conteo.map(c => [nombreDe(c.coleccion), miles(c.antes), miles(c.despues)])]) + tabla(['Horas de paro', 'Hay', 'Quedan', 'De paros repetidos'], r.horas.map(m => [m.mes, horas(m.antes), horas(m.despues), horas(m.juntadas)]))
+      ${r ? tabla(['Registros', 'Hay', 'Quedan'], [...r.conteo.map(c => [nombreDe(c.coleccion), miles(c.antes), miles(c.despues)])]) + tabla(['Horas de paro', 'Hay', 'Quedan', 'De paros repetidos'], r.horas.map(m => [m.mes, verHoras(m.antes), verHoras(m.despues), verHoras(m.juntadas)]))
         + (r.avisos.length ? `<div class="muted" style="font-size:13px;margin-top:8px">${r.avisos.slice(0, 15).map(esc).join('<br>')}${r.avisos.length > 15 ? '<br>… y ' + (r.avisos.length - 15) + ' más en el reporte' : ''}</div>` : '') : ''}</div>
     ${r ? `<div class="item mt"><strong>2. Revisar dudosos</strong><div class="muted" style="font-size:13px;margin:4px 0">${r.dudas.length ? 'Faltan ' + r.faltan + ' de ' + r.dudas.length + '. Lo que no se decide no se junta ni se pasa.' : 'No hay dudosos.'}</div>
       ${r.dudas.length ? `<div class="actions">${sugeridas.length ? `<button class="btn" type="button" onclick="aceptarSugeridas()">Juntar los ${sugeridas.length} que son iguales en todo, con hora</button>` : ''}<button class="btn" type="button" onclick="verTodosDudosos()">${todos ? 'Ver solo los que faltan' : 'Ver todos'}</button></div>` : ''}

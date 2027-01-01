@@ -13,6 +13,8 @@ import { enAlcance, isAllAreas, iso, nombreArea, parseLocalDate } from '../domai
 
 import { borrarParo, corregirParo, enFechas, tecnicoDe, trozosDe } from '../domain/paros.js';
 
+import { componentesConFalla } from '../domain/predictions.js';
+
 import { eventsInPeriod, olvidarParos, parosActuales, periodRange } from '../domain/production.js';
 
 import { queSeBorra } from '../features/paros.js';
@@ -203,17 +205,11 @@ export function historyEditDesc(clave,value){
   toast('Descripción actualizada');
 }
 
-export function recomendarRefacciones(){
-  const period=services.getDashPeriod();
-  const evs=eventsInPeriod(null, period, true, state.dashRefDate);
-  const comps={};
-  evs.forEach(e=>{
-    const c=e.componente;
-    if(!c || c==='No especificado') return;
-    comps[c]=(comps[c]||0)+1;
-  });
-  return Object.entries(comps).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([comp,freq])=>({
-    comp,freq,prioridad:freq>=5?'Alta':freq>=3?'Media':'Baja'
+/** Componentes que más fallaron en el periodo, de lo que se está viendo o de una máquina. */
+export function recomendarRefacciones(maquina=''){
+  const evs=eventsInPeriod(maquina, services.getDashPeriod(), !maquina, state.dashRefDate);
+  return componentesConFalla(evs).filter(x=>x.comp).slice(0,8).map(({comp,n})=>({
+    comp,freq:n,prioridad:n>=5?'Alta':n>=3?'Media':'Baja'
   }));
 }
 

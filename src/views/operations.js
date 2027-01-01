@@ -30,7 +30,7 @@ import { machineFilter } from '../features/weekly-import.js';
 
 import { abrirParo, abrirVentana, avisoRepetidos, guardarParos, uno, verFecha } from '../features/paros.js';
 
-import { parado, verHoras, verParado } from '../features/formulas.js';
+import { notaSinParos, parado, textoAparte, textoFallas, verHoras, verParado } from '../domain/ver-numeros.js';
 
 
 
@@ -41,15 +41,17 @@ export function renderMachineTiles(){
   const machines=machineFilter();
   root.innerHTML=machines.map(machine=>{
     const events=eventsInPeriod(machine.id,period,false,state.dashRefDate);
-    const n=numerosDe([machine.id],period,state.dashRefDate), stopPct=parado(n)||0;
+    const n=numerosDe([machine.id],period,state.dashRefDate), stopPct=parado(n)||0, nota=notaSinParos(n);
+    // Parada sin ninguna falla: se dice por qué paró.
+    const otros=!n.fallas && !n.vienen && textoAparte(n);
     const production=productionFromEvents(events);
     const target=kgDe(machine.dailyTarget);
     return `<button type="button" class="machine-tile" data-machine="${escAttr(machine.id)}" aria-label="Abrir detalle de ${escAttr(machine.id)}">
       <span class="machine-title"><strong>${esc(machine.id)}</strong>${badge(machine.status)}</span>
-      <span class="machine-metric">${n.fallas} falla${n.fallas===1?'':'s'} · ${verHoras(n.total)} de paro</span>
+      <span class="machine-metric">${textoFallas(n)}${otros?', '+otros:''} · ${verHoras(n.total)} de paro</span>
       <span class="machine-metric">Real ${Math.round(production.actual).toLocaleString('es-MX')} / ${Math.round(production.target).toLocaleString('es-MX')} kg</span>
       <span class="machine-metric">Desperdicio ${Math.round(production.waste).toLocaleString('es-MX')} kg · Objetivo diario ${target===null?'sin dato':target.toLocaleString('es-MX')+' kg'}</span>
-      <span class="machine-progress"><span class="flex" style="font-size:13px"><span>% parado</span><strong>${verParado(n)}</strong></span>
+      <span class="machine-progress"><span class="flex" style="font-size:13px"><span>% parado${nota?' · '+nota:''}</span><strong>${verParado(n)}</strong></span>
         <span class="progress"><span style="width:${stopPct}%;background:${stopPct>15?'var(--red)':stopPct>5?'var(--yellow)':'var(--green)'}"></span></span>
       </span>
     </button>`;

@@ -14,9 +14,11 @@ import { iso } from '../domain/machines.js';
 
 import { estadoDelMes, preventivos } from '../domain/preventivos.js';
 
-import { enFechas, esFalla, leerCuenta } from '../domain/paros.js';
+import { enFechas, esFalla } from '../domain/paros.js';
 
-import { parosActuales, periodRange } from '../domain/production.js';
+import { numerosDe, parosActuales, periodRange } from '../domain/production.js';
+
+import { textoFallas } from '../domain/ver-numeros.js';
 
 const el = id => document.getElementById(id);
 const cuantos = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
@@ -27,19 +29,19 @@ function filaDelPlano(id) {
   return state.LIVE_MACHINE_DB.find(m => m.id === propio);
 }
 
-/** Lo que la app sabe de cada máquina en el periodo elegido: nombre -> {fallas, otros, ots}. Las OT abiertas cuentan sin importar su fecha, como en la Ficha. */
+/** Lo que la app sabe de cada máquina en el periodo elegido: nombre -> {numeros, ots}. Las OT abiertas cuentan sin importar su fecha, como en la Ficha. */
 function datosPorMaquina() {
-  const { start, end } = periodRange(services.getDashPeriod(), state.dashRefDate), datos = new Map(), cuenta = leerCuenta(state.db);
-  const de = code => { if (!datos.has(code)) datos.set(code, { fallas: 0, otros: 0, ots: 0 }); return datos.get(code); };
-  enFechas(parosActuales().paros, iso(start), iso(end)).forEach(({ paro: { evento, clase } }) => { if (evento.machine) de(evento.machine)[esFalla(clase, cuenta) ? 'fallas' : 'otros']++; });
+  const periodo = services.getDashPeriod(), { start, end } = periodRange(periodo, state.dashRefDate), datos = new Map();
+  const de = code => { if (!datos.has(code)) datos.set(code, { ots: 0 }); return datos.get(code); };
+  new Set(enFechas(parosActuales().paros, iso(start), iso(end)).map(x => x.paro.evento.machine)).forEach(code => { if (code) de(code).numeros = numerosDe([code], periodo, state.dashRefDate); });
   (state.db.workOrders || []).forEach(x => { if (x.machine && x.status !== 'Cerrada') de(x.machine).ots++; });
   return datos;
 }
 
 /** El estado más grave gana: falla, luego por atender (también un preventivo no liberado), luego preventivo hecho. Sin dato no hay color. preventivo: cómo va en el mes, o undefined. */
 function estadoDe(dato, preventivo) {
-  const { fallas = 0, otros = 0, ots = 0 } = dato || {};
-  if (fallas || ots) return { clase: 'falla', texto: [ots && cuantos(ots, 'OT abierta', 'OT abiertas'), fallas && cuantos(fallas, 'falla', 'fallas')].filter(Boolean).join(', ') };
+  const { numeros: n, ots = 0 } = dato || {}, fallas = n && n.fallas + n.vienen, otros = n && Object.keys(n.clases).reduce((a, c) => a + (esFalla(c, n.cuenta) ? 0 : n.clases[c].n), 0);
+  if (fallas || ots) return { clase: 'falla', texto: [ots && cuantos(ots, 'OT abierta', 'OT abiertas'), fallas && textoFallas(n)].filter(Boolean).join(', ') };
   const sinLiberar = preventivo && !preventivo.hecho, dia = preventivo ? preventivo.registro.fecha.slice(8, 10) + '/' + preventivo.registro.fecha.slice(5, 7) : '';
   if (otros || sinLiberar) return { clase: 'aten', texto: [otros && cuantos(otros, 'evento', 'eventos'), sinLiberar && 'preventivo no liberado ' + dia].filter(Boolean).join(', ') };
   if (preventivo) return { clase: 'bien', texto: 'Preventivo ' + dia };

@@ -18,52 +18,39 @@ import { seComparan } from '../domain/numeros-anteriores.js';
 
 import { CLASES, HORAS_SUPUESTAS, esFalla, horasDeArea, leerCuenta } from '../domain/paros.js';
 
-import { numerosDe, numerosDeAntes, razonesDe } from '../domain/production.js';
+import { en90Dias, esCorto, numerosDe, numerosDeAntes, razonesDe } from '../domain/production.js';
+
+import { MISMO_DIA, notaSinParos, soloMismoDia, textoAparte, textoVienen, verComoAntes, verHoras, verNumero, verValor } from '../domain/ver-numeros.js';
 
 const el = id => document.getElementById(id);
 const num = (n, d = 1) => Number(n).toLocaleString('es-MX', { maximumFractionDigits: d });
-const fijo = n => (Math.round(n * 10) / 10).toLocaleString('es-MX', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const cuantos = (n, uno, varios) => num(n, 0) + ' ' + (n === 1 ? uno : varios);
 const listar = l => (l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l.join(''));
-const SIN_DATO = 'sin dato';
 const POR_CONFIRMAR = 'Supuesto, falta confirmar';
-
-// ---------- El mismo número se escribe igual en todas las pantallas ----------
-
-export const verHoras = min => fijo(min / 60) + ' h';
-const ESCRIBIR = {
-  total: verHoras,
-  mttr: h => (h === null ? SIN_DATO : fijo(h) + ' h'),
-  mtbf: d => (d === null ? SIN_DATO : fijo(d) + ' d'),
-  disponibilidad: p => (p === null ? SIN_DATO : fijo(p) + ' %'),
-};
-/** «98.7 %», «2.0 h», «5.0 d» o «sin dato». */
-export const verNumero = (que, n) => ESCRIBIR[que](n[que]);
-/** Lo que falta para 100 en la disponibilidad que se enseña, para que las dos sumen 100. null = sin dato. */
-export const parado = n => (n.disponibilidad === null ? null : Math.round(1000 - Math.round(n.disponibilidad * 10)) / 10);
-export const verParado = n => (n.disponibilidad === null ? SIN_DATO : fijo(parado(n)) + ' %');
 
 const NOMBRES = { total: 'Paro total', mttr: 'MTTR', mtbf: 'MTBF', disponibilidad: 'Disponibilidad' };
 const EN_PALABRAS = { total: 'Paro total', mttr: 'Tiempo promedio de reparación (MTTR)', mtbf: 'Días promedio entre fallas (MTBF)', disponibilidad: 'Disponibilidad' };
 
 const deMaquinas = n => n.maquinas.filter(m => !m.soloSuma);
-/** El MTBF de los 90 días que terminan con el periodo, para cuando en un día o una semana no hay dos fallas que comparar. */
-function en90Dias(n) {
-  const desde = parseLocalDate(n.hasta);
-  desde.setDate(desde.getDate() - 89);
-  return numerosDe(n.maquinas.map(m => m.id), '', '', [iso(desde), n.hasta]);
-}
-const corto = n => n.desde === n.hastaPeriodo || parseLocalDate(n.hastaPeriodo) - parseLocalDate(n.desde) < 7 * 86400000;
+/** Las que entran en la disponibilidad. */
+const conHorario = n => n.maquinas.filter(m => !m.soloSuma && !m.fuera);
 function notaMtbf(n) {
-  if (n.mtbf) return 'días promedio entre fallas';
-  const falta = n.mtbf === null ? 'hacen falta 2 fallas' + (deMaquinas(n).length > 1 ? ' de una misma máquina' : '') : 'las fallas fueron el mismo día';
-  return corto(n) ? falta + ' · últimos 90 días: ' + verNumero('mtbf', en90Dias(n)) : falta;
+  if (n.mtbf !== null) return 'días promedio entre fallas';
+  const falta = soloMismoDia(n) ? MISMO_DIA : 'hacen falta 2 fallas' + (deMaquinas(n).length > 1 ? ' de una misma máquina' : '');
+  return esCorto(n) ? falta + ' · últimos 90 días: ' + verNumero('mtbf', en90Dias(n)) : falta;
+}
+/** Las que tienen paros, pero no cuentan en el número de máquinas ni en la disponibilidad del área o de la planta. */
+const fueraConParos = n => n.maquinas.filter(m => m.fuera && n.dentro.some(x => x.paro.evento.machine === m.id)).map(m => m.id);
+function notaDisponibilidad(n) {
+  const falta = notaSinParos(n), fuera = fueraConParos(n);
+  if (n.disponibilidad === null) return falta || 'sin máquinas';
+  return (falta || 'del tiempo que trabaja') + (n.enCurso ? ', hasta hoy' : '') + (fuera.length ? ' · sin contar ' + listar(fuera) : '');
 }
 const NOTAS = {
   total: n => cuantos(n.paros, 'evento', 'eventos') + (n.clases.preventivo.min ? ' · de eso, ' + verHoras(n.clases.preventivo.min) + ' de preventivo' : ''),
-  mttr: n => 'tiempo promedio de reparación' + (n.mttr === null ? ' · sin fallas con minutos' : ''),
+  mttr: n => 'tiempo promedio de reparación' + (n.mttr !== null ? '' : n.vienen && !n.fallas ? ' · la falla que viene de antes cuenta en el periodo en que empezó' : ' · sin fallas con minutos'),
   mtbf: notaMtbf,
-  disponibilidad: n => (n.disponibilidad === null ? (n.dias ? 'sin máquinas' : 'el periodo aún no empieza') : 'del tiempo que trabaja' + (n.enCurso ? ', hasta hoy' : '')),
+  disponibilidad: notaDisponibilidad,
 };
 
 /**
@@ -77,10 +64,10 @@ export function tarjeta(que, n, maquina, { antes = false, mas = '', nombre = NOM
 }
 
 export const tarjetaSimple = (nombre, valor, nota) => `<div class="card kpi"><div class="label">${esc(nombre)}</div><div class="value" style="font-size:22px">${esc(String(valor))}</div><div class="sub">${esc(nota)}</div></div>`;
-/** Cuántas fallas y, aparte, los paros que no lo son: «aparte: 1 preventivo, 2 apagones». */
+/** Cuántas fallas empezaron en el periodo, las que ya venían y, aparte, los paros que no lo son: «1 que viene de antes · aparte: 1 preventivo». */
 export function tarjetaDeFallas(n) {
-  const otros = [['preventivo', 'preventivo', 'preventivos'], ['apagon', 'apagón', 'apagones'], ['otro', 'otro evento', 'otros eventos']].filter(([c]) => n.clases[c].n && !esFalla(c, n.cuenta)).map(([c, uno, varios]) => cuantos(n.clases[c].n, uno, varios));
-  return tarjetaSimple('Fallas', n.fallas, otros.length ? 'aparte: ' + otros.join(', ') : 'en el periodo');
+  const otros = textoAparte(n);
+  return tarjetaSimple('Fallas', n.fallas, [textoVienen(n), otros && 'aparte: ' + otros].filter(Boolean).join(' · ') || (n.sinRegistros && n.dias ? notaSinParos(n) : 'en el periodo'));
 }
 
 // ---------- El número de antes, durante el primer mes ----------
@@ -101,8 +88,8 @@ const DESDE = estreno();
 const seCompara = (que, n) => seComparan(DESDE, iso(new Date())) && (que === 'total' || n.maquinas.length === 1);
 function textoDeAntes(que, n) {
   if (!seCompara(que, n)) return '';
-  const antes = ESCRIBIR[que](numerosDeAntes(n)[que]);
-  return antes === verNumero(que, n) ? '' : 'Antes: ' + antes;
+  const antes = numerosDeAntes(n)[que];
+  return verValor(que, antes) === verNumero(que, n) ? '' : 'Antes: ' + verComoAntes(que, antes);
 }
 
 const aparte = n => listar(['preventivo', 'apagon', 'otro'].filter(c => n.clases[c].n && !esFalla(c, n.cuenta)).map(c => ({ preventivo: 'los preventivos', apagon: 'los apagones', otro: 'otros eventos' })[c])) || 'otros eventos';
@@ -116,18 +103,19 @@ const RAZONES = {
   hoy: () => 'El periodo sigue en curso: se cuenta hasta hoy. Antes entraban también los días que faltan.',
   horas: n => 'Se usan las ' + num(horasDeArea(n.cuenta, n.maquinas[0].area)) + ' h que trabaja el área al día, no 24.',
   tope: () => 'En un día no se pierden más horas de las que trabaja el área.',
+  sinRegistros: () => 'Nadie capturó paros en esas fechas, en ninguna máquina: no se sabe si no pararon o si falta capturarlos.',
 };
 function porQue(que, n) {
   if (!textoDeAntes(que, n)) return '';
-  const { antes, pasos } = razonesDe(que, n), ver = ESCRIBIR[que];
-  return `<section class="cuenta-parte"><h3>Por qué cambió</h3><p>Antes decía <strong>${esc(ver(antes))}</strong>. Ahora dice <strong>${esc(verNumero(que, n))}</strong>.</p>
-    <ul>${pasos.map(p => `<li data-razon="${p.razon}">${esc(RAZONES[p.razon](n))} <span class="muted">De ${esc(ver(p.antes))} a ${esc(ver(p.despues))}.</span></li>`).join('')}</ul></section>`;
+  const { antes, pasos } = razonesDe(que, n), ver = valor => verValor(que, valor), decia = verComoAntes(que, antes), movieron = pasos.filter(p => ver(p.antes) !== ver(p.despues));
+  return `<section class="cuenta-parte"><h3>Por qué cambió</h3><p>Antes decía <strong>${esc(decia)}</strong>. Ahora dice <strong>${esc(verNumero(que, n))}</strong>.</p>
+    <ul>${movieron.map((p, i) => `<li data-razon="${p.razon}">${esc(RAZONES[p.razon](n))} <span class="muted">De ${esc(i ? ver(p.antes) : decia)} a ${esc(ver(p.despues))}.</span></li>`).join('')}</ul></section>`;
 }
 
 // ---------- La cuenta de cada número, en palabras ----------
 
 /** Áreas de esas máquinas cuyas horas de trabajo nadie ha confirmado. */
-const sinHoras = n => [...new Set(deMaquinas(n).map(m => m.area))].filter(a => !n.cuenta.horas[a]);
+const sinHoras = n => [...new Set(conHorario(n).map(m => m.area))].filter(a => !n.cuenta.horas[a]);
 const supuestoHoras = n => { const a = sinHoras(n); return a.length ? [listar(a.map(x => nombreArea(x) || 'Sin área')) + (a.length > 1 ? ' trabajan ' : ' trabaja ') + HORAS_SUPUESTAS + ' h al día.'] : []; };
 const supuestoFallas = n => [
   ...(n.cuenta.confirmado.mismoDia ? [] : ['Dos fallas el mismo día en la misma máquina son dos fallas.']),
@@ -136,15 +124,23 @@ const supuestoFallas = n => [
 const conHoras = (n, min) => num(n, 0) + ' · ' + verHoras(min);
 const sumaDe = (lista, de) => lista.reduce((a, x) => a + de(x), 0);
 
+const AVISOS = 5;
+/** «BM-3, 11/08: los paros suman 25.0 h en un día; hay paros encimados». Solo avisa: no cambia la cuenta. */
+function avisosDeEncimados(n, hasta = n.hastaPeriodo) {
+  const dias = n.encimados.filter(x => x.dia <= hasta).sort((a, b) => b.min - a.min);
+  return [...dias.slice(0, AVISOS).map(({ maquina, dia, min }) => maquina + ', ' + dia.slice(8) + '/' + dia.slice(5, 7) + ': los paros suman ' + verHoras(Math.max(min, 1446)) + ' en un día; hay paros encimados'), // 1446: pasa de 24 h, no se escribe «24.0 h»
+    ...(dias.length > AVISOS ? ['Y ' + cuantos(dias.length - AVISOS, 'día más con paros encimados', 'días más con paros encimados')] : [])];
+}
+
 /**
- * { formula, cuenta: [renglones], entra: [[qué, cuánto]], fuera: [[qué, cuánto]], paros, supuestos } de un número. n: lo que devolvió numerosDe.
+ * { formula, cuenta: [renglones], entra: [[qué, cuánto]], fuera: [[qué, cuánto]], paros, supuestos, avisos } de un número. n: lo que devolvió numerosDe.
  */
 export function explicar(que, n) {
   const deFalla = x => esFalla(x.paro.clase, n.cuenta), una = deMaquinas(n).length === 1, conocida = new Set(deMaquinas(n).map(m => m.id));
-  const fallas = n.dentro.filter(x => deFalla(x) && x.empieza), deAntes = n.dentro.filter(x => deFalla(x) && !x.empieza).length;
+  const fallas = n.dentro.filter(x => deFalla(x) && x.empieza);
   const clases = Object.keys(CLASES).filter(c => n.clases[c].n), fila = c => [CLASES[c], conHoras(n.clases[c].n, n.clases[c].min)];
   const juntados = sumaDe(n.dentro, x => x.paro.repetidos.length), repetidos = juntados ? [['Repetidos ya juntados', num(juntados, 0)]] : [];
-  const noSonFalla = [...clases.filter(c => !esFalla(c, n.cuenta)).map(fila), ...(deAntes ? [['Fallas que empezaron antes de este periodo', num(deAntes, 0)]] : []), ...repetidos];
+  const noSonFalla = [...clases.filter(c => !esFalla(c, n.cuenta)).map(fila), ...(n.vienen ? [['Fallas que empezaron antes de este periodo', num(n.vienen, 0)]] : []), ...repetidos];
   const nombreFallas = n.cuenta.apagonEsFalla ? 'Fallas y apagones' : 'Fallas';
 
   if (que === 'total') {
@@ -152,7 +148,7 @@ export function explicar(que, n) {
     return {
       formula: 'Se suman los minutos de todos los paros del periodo, de cualquier tipo, y se pasan a horas.',
       cuenta: [(clases.map(c => num(n.clases[c].min) + ' min de ' + ({ falla: 'fallas', preventivo: 'preventivo', apagon: 'apagones', otro: 'otros' })[c]).join(' + ') || '0 min') + (clases.length > 1 ? ' = ' + num(n.total) + ' min' : '') + ' ÷ 60 = ' + verHoras(n.total)],
-      entra: clases.map(fila), fuera: [...(ceros ? [['Sin minutos capturados', num(ceros, 0)]] : []), ...repetidos], paros: n.dentro, supuestos: [],
+      entra: clases.map(fila), fuera: [...(ceros ? [['Sin minutos capturados', num(ceros, 0)]] : []), ...repetidos], paros: n.dentro, supuestos: [], avisos: avisosDeEncimados(n),
     };
   }
   if (que === 'mttr') {
@@ -167,27 +163,30 @@ export function explicar(que, n) {
   }
   if (que === 'mtbf') {
     const van = fallas.filter(x => conocida.has(x.paro.evento.machine)), otras = fallas.length - van.length, fechas = van.map(x => iso(parseLocalDate(x.paro.evento.date))).sort();
-    const cuenta = n.mtbf === null ? ['Hacen falta 2 fallas' + (una ? '' : ' de una misma máquina') + (n.cuenta.mismoDia === 'una' ? ', en días distintos,' : '') + ' para contar los días entre una y otra. En el periodo hay ' + num(van.length, 0) + '.']
+    const cuenta = soloMismoDia(n) ? ['Son ' + cuantos(van.length, 'falla', 'fallas') + (una ? '' : ', y las de cada máquina') + ' en el mismo día: no hay días entre una y otra que promediar.']
+      : n.mtbf === null ? ['Hacen falta 2 fallas' + (una ? '' : ' de una misma máquina') + (n.cuenta.mismoDia === 'una' ? ', en días distintos,' : '') + ' para contar los días entre una y otra. En el periodo hay ' + num(van.length, 0) + '.']
       : una ? ['Del ' + fechas[0] + ' al ' + fechas[fechas.length - 1] + ' hay ' + cuantos(n.sumaDias, 'día', 'días') + ' y ' + cuantos(n.tramos + 1, 'falla', 'fallas') + '.', cuantos(n.sumaDias, 'día', 'días') + ' ÷ ' + cuantos(n.tramos, 'tramo entre fallas', 'tramos entre fallas') + ' = ' + verNumero('mtbf', n)]
         : ['Se cuentan los días de una falla a la siguiente en cada máquina y se juntan todas.', cuantos(n.sumaDias, 'día', 'días') + ' ÷ ' + cuantos(n.tramos, 'tramo entre fallas', 'tramos entre fallas') + ' = ' + verNumero('mtbf', n)];
-    if (!n.mtbf && corto(n)) { const m = en90Dias(n); cuenta.push('En los últimos 90 días (' + m.desde + ' a ' + m.hasta + '): ' + verNumero('mtbf', m) + (m.mtbf === null ? '.' : ', con ' + cuantos(m.tramos, 'tramo', 'tramos') + '.')); }
+    if (n.mtbf === null && esCorto(n)) { const m = en90Dias(n); cuenta.push('En los últimos 90 días (' + m.desde + ' a ' + m.hasta + '): ' + verNumero('mtbf', m) + (m.mtbf === null ? '.' : ', con ' + cuantos(m.tramos, 'tramo', 'tramos') + '.')); }
     return {
       formula: 'Se cuentan los días que pasan entre una falla y la siguiente de la misma máquina, y se saca el promedio.', cuenta,
       entra: [[nombreFallas, num(van.length, 0)]], fuera: [...(otras ? [['De una FLEJADORA que no se sabe cuál era', num(otras, 0)]] : []), ...noSonFalla], paros: van, supuestos: supuestoFallas(n),
     };
   }
-  const porArea = new Map(), van = n.dentro.filter(x => conocida.has(x.paro.evento.machine) && x.trozos.some(t => t.dia <= n.hasta)), sinSaber = sumaDe(n.dentro.filter(x => !conocida.has(x.paro.evento.machine)), x => x.min);
-  const despues = sumaDe(n.dentro.filter(x => conocida.has(x.paro.evento.machine)), x => sumaDe(x.trozos.filter(t => t.dia > n.hasta), t => t.min)), faltan = Math.round((parseLocalDate(n.hastaPeriodo) - parseLocalDate(n.hasta)) / 86400000);
-  deMaquinas(n).forEach(m => { const h = horasDeArea(n.cuenta, m.area); porArea.set(h, (porArea.get(h) || 0) + 1); });
+  const cuentan = new Set(conHorario(n).map(m => m.id)), suyos = n.dentro.filter(x => cuentan.has(x.paro.evento.machine)), noCuentan = fueraConParos(n);
+  const porArea = new Map(), van = suyos.filter(x => x.trozos.some(t => t.dia <= n.hasta)), sinSaber = sumaDe(n.dentro.filter(x => !conocida.has(x.paro.evento.machine)), x => x.min);
+  const despues = sumaDe(suyos, x => sumaDe(x.trozos.filter(t => t.dia > n.hasta), t => t.min)), faltan = Math.round((parseLocalDate(n.hastaPeriodo) - parseLocalDate(n.hasta)) / 86400000);
+  conHorario(n).forEach(m => { const h = horasDeArea(n.cuenta, m.area); porArea.set(h, (porArea.get(h) || 0) + 1); });
   return {
     formula: 'De las horas que trabaja la planta se quitan las horas de paro de cualquier tipo. Lo que queda, en porcentaje, es la disponibilidad.',
-    cuenta: n.disponibilidad === null ? [n.dias ? 'No hay máquinas en lo que se está viendo.' : 'El periodo aún no empieza.']
+    cuenta: n.disponibilidad === null ? [!n.dias ? 'El periodo aún no empieza.' : n.sinRegistros ? 'No hay paros capturados en estas fechas, en ninguna máquina. No se sabe si no pararon o si falta capturarlos.' : 'No hay máquinas en lo que se está viendo.']
       : [...[...porArea].map(([h, k]) => cuantos(k, 'máquina', 'máquinas') + ' × ' + cuantos(n.dias, 'día', 'días') + ' × ' + num(h) + ' h = ' + num(k * n.dias * h) + ' h de trabajo'),
-        '(' + num(n.programadas) + ' h − ' + num(n.perdidas) + ' h de paro) ÷ ' + num(n.programadas) + ' h = ' + verNumero('disponibilidad', n)],
+        '(' + num(n.programadas) + ' h − ' + num(n.perdidas) + ' h de paro) ÷ ' + num(n.programadas) + ' h = ' + verNumero('disponibilidad', n), ...(n.paros ? [] : ['Sin paros capturados: de otras máquinas sí hay en estas fechas.'])],
     entra: clases.map(c => [c, sumaDe(van.filter(x => x.paro.clase === c), x => sumaDe(x.trozos.filter(t => t.dia <= n.hasta), t => t.min)), van.filter(x => x.paro.clase === c).length]).filter(([, , k]) => k).map(([c, min, k]) => [CLASES[c], conHoras(k, min)]),
     fuera: [...(n.sobrante ? [['Horas que pasan de las que trabaja el área en un día', num(n.sobrante) + ' h']] : []), ...(faltan > 0 && n.dias ? [['Días que faltan del periodo', num(faltan, 0)]] : []),
-      ...(despues ? [['Horas de paro con fecha posterior a hoy', verHoras(despues)]] : []), ...(sinSaber ? [['De una FLEJADORA que no se sabe cuál era', verHoras(sinSaber)]] : []), ...repetidos],
-    paros: van, supuestos: supuestoHoras(n),
+      ...(despues ? [['Horas de paro con fecha posterior a hoy', verHoras(despues)]] : []), ...(sinSaber ? [['De una FLEJADORA que no se sabe cuál era', verHoras(sinSaber)]] : []),
+      ...(noCuentan.length ? [[listar(noCuentan) + ': por confirmar, no ' + (noCuentan.length > 1 ? 'cuentan' : 'cuenta') + ' en el total de máquinas', verHoras(sumaDe(n.dentro.filter(x => noCuentan.includes(x.paro.evento.machine)), x => x.min))]] : []), ...repetidos],
+    paros: van, supuestos: supuestoHoras(n), avisos: avisosDeEncimados(n, n.hasta),
   };
 }
 
@@ -222,6 +221,7 @@ export function verFormula(que, maquina = '') {
   vista = { que, maquina };
   abrirVentana(EN_PALABRAS[que], `<p class="muted cuenta-alcance">${esc(alcance(maquina))} · ${esc(n.desde === n.hastaPeriodo ? n.desde : n.desde + ' a ' + n.hastaPeriodo)}${n.enCurso && n.dias ? ', hasta hoy' : ''}</p>
     <p class="cuenta-valor">${esc(verNumero(que, n))}</p>
+    ${(x.avisos || []).map(a => `<div class="notice" data-encimados>${esc(a)}.</div>`).join('')}
     <section class="cuenta-parte"><h3>Cómo se calcula</h3><p>${esc(x.formula)}</p><div class="item" id="cuentaNumeros">${x.cuenta.map(c => `<div>${esc(c)}</div>`).join('')}</div></section>
     ${porQue(que, n)}
     <div class="cuenta-dos"><section class="cuenta-parte"><h3>Qué entró</h3>${tabla(x.entra, 'Nada en este periodo.')}</section><section class="cuenta-parte"><h3>Qué no entró</h3>${tabla(x.fuera, 'Nada quedó fuera.')}</section></div>

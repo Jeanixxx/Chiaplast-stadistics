@@ -7,7 +7,7 @@ import { state } from '../core/state.js';
 
 import { descargarArchivo, esc, toast } from '../core/ui.js';
 
-import { MACHINES, isAllAreas, iso, nombreArea, parseLocalDate } from '../domain/machines.js';
+import { MACHINES, isAllAreas, iso, nombreArea } from '../domain/machines.js';
 
 import { cuantasDelMes, preventivos } from '../domain/preventivos.js';
 
@@ -15,7 +15,9 @@ import { CLASES, HORAS_SUPUESTAS, leerCuenta } from '../domain/paros.js';
 
 import { componenteDe } from '../domain/predictions.js';
 
-import { diasDe, downtimeMinutes, eventsInPeriod, numerosDe, periodRange, textoFueraDeLista } from '../domain/production.js';
+import { diasDe, downtimeMinutes, en90Dias, esCorto, eventsInPeriod, numerosDe, periodRange, textoFueraDeLista } from '../domain/production.js';
+
+import { MISMO_DIA, fijo, notaSinParos, soloMismoDia, textoVienen, verHoras, verNumero } from '../domain/ver-numeros.js';
 
 import { mToDisplay } from './meals.js';
 
@@ -41,7 +43,7 @@ function tempCanvas(w,h){
 }
 
 const PERIODOS={day:'Día',week:'Semana',month:'Mes'};
-const medida=(n,decimales,unidad)=>n===null?'sin dato':n.toFixed(decimales)+unidad;
+const enDias=n=>n.mtbf===null?'sin dato':fijo(n.mtbf)+' días';
 
 /** Cómo se contó, con lo que la planta todavía no confirma dicho como supuesto. maquinas: las de numerosDe. */
 function comoSeConto(maquinas){
@@ -84,17 +86,16 @@ export async function descargarInforme(){
 
   if(incDash){
     ensureSpace(80);
-    const r=numerosDe(ids, period, ref), horas=min=>(min/60).toFixed(1)+' h', cuantas=r.maquinas.filter(m=>!m.soloSuma).length;
+    const r=numerosDe(ids, period, ref), cuantas=r.maquinas.filter(m=>!m.soloSuma && !m.fuera).length;
+    const nota=[notaSinParos(r), r.enCurso && r.dias && !r.sinRegistros?'hasta el '+r.hasta:''].filter(Boolean).join(', ');
     doc.setFontSize(13);doc.text('Dashboard — KPIs',40,y);y+=16;
     doc.setFontSize(10);
-    parrafo('Disponibilidad: '+medida(r.disponibilidad,1,' %')+(!r.dias?' (el periodo no ha empezado)':r.enCurso?' (hasta el '+r.hasta+')':'')+' · Máquinas en alcance: '+cuantas);
-    parrafo('Paro total: '+horas(r.total)+' en '+r.paros+(r.paros===1?' paro':' paros')+(r.paros?' ('+Object.entries(r.clases).filter(([,c])=>c.n).map(([k,c])=>CLASES[k].toLowerCase()+' '+horas(c.min)).join(', ')+')':''));
-    let mtbf=medida(r.mtbf,1,' días');
-    if(r.mtbf===null && period!=='month'){
-      const inicio=parseLocalDate(r.hasta); inicio.setDate(inicio.getDate()-89);
-      mtbf+=' en el periodo; en los últimos 90 días, '+medida(numerosDe(ids, period, ref, [iso(inicio),r.hasta]).mtbf,1,' días');
-    }
-    parrafo('Fallas: '+r.fallas+(r.sinDuracion?' ('+r.sinDuracion+' sin duración anotada)':'')+' · MTTR: '+medida(r.mttr,1,' h')+' · MTBF: '+mtbf);
+    parrafo('Disponibilidad: '+verNumero('disponibilidad',r)+(nota?' ('+nota+')':'')+' · Máquinas en alcance: '+cuantas);
+    parrafo('Paro total: '+verHoras(r.total)+' en '+r.paros+(r.paros===1?' paro':' paros')+(r.paros?' ('+Object.entries(r.clases).filter(([,c])=>c.n).map(([k,c])=>CLASES[k].toLowerCase()+' '+verHoras(c.min)).join(', ')+')':''));
+    const mismoDia=soloMismoDia(r)?' ('+MISMO_DIA+')':'';
+    const mtbf=enDias(r)+(r.mtbf===null && esCorto(r)?' en el periodo'+mismoDia+'; en los últimos 90 días, '+enDias(en90Dias(r)):mismoDia);
+    const deFallas=[textoVienen(r), r.sinDuracion?r.sinDuracion+' sin duración anotada':''].filter(Boolean).join(', ');
+    parrafo('Fallas: '+r.fallas+(deFallas?' ('+deFallas+')':'')+' · MTTR: '+verNumero('mttr',r)+' · MTBF: '+mtbf);
     if(fuera) parrafo(fuera+' (máquinas sin dar de alta; no se suma al total)');
     parrafo(comoSeConto(r.maquinas));
     y+=6;
@@ -116,7 +117,7 @@ export async function descargarInforme(){
     const img=ch.toBase64Image();doc.addImage(img,'PNG',40,y,W-80,(W-80)*420/900);
     y+=(W-80)*420/900+16;
     doc.setFontSize(10);
-    doc.text('Eventos: '+evs.length+' · Horas paradas: '+(mins/60).toFixed(1)+' h'+(fuera?' · '+fuera:''),40,y);y+=14;
+    doc.text('Eventos: '+evs.length+' · Horas paradas: '+verHoras(mins)+(fuera?' · '+fuera:''),40,y);y+=14;
     doc.text('Incidencias más recurrentes:',40,y);y+=14;
     top.forEach(([k,n])=>{ensureSpace(14);doc.text('• '+String(k).slice(0,70)+' ('+n+'x)',48,y);y+=13;});
     ch.destroy();cv.remove();
@@ -125,13 +126,13 @@ export async function descargarInforme(){
 
   if(incTeam){
     ensureSpace(120);
-    const todos=trabajosDelPeriodo(period,ref);
+    const todos=trabajosDelPeriodo(period,ref).filter(t=>!machine||t.maquina===machine);
     const ranking=TEAM().map(r=>{const jobs=collectPersonJobs(r[0],period,ref,todos);const st=personStats(jobs);return Object.assign({name:r[0]},st);}).sort((a,b)=>b.hours-a.hours);
     const cv=tempCanvas(900,Math.max(300,ranking.length*32||300));
     const ch=new Chart(cv,{type:'bar',data:{labels:ranking.length?ranking.map(p=>p.name):['Sin personal'],datasets:[{label:'Horas',data:ranking.length?ranking.map(p=>+p.hours.toFixed(2)):[0],backgroundColor:'#2b7cb8'}]},options:{indexAxis:'y',responsive:false,animation:false,scales:{x:{beginAtZero:true}}}});
     await new Promise(r=>setTimeout(r,80));
     ensureSpace(260);
-    doc.setFontSize(13);doc.text('Desempeño de personal',40,y);y+=8;
+    doc.setFontSize(13);doc.text('Desempeño de personal'+(machine?' en '+machine:''),40,y);y+=8;
     const imgH=Math.min(420,(W-80)*cv.height/cv.width);
     const img=ch.toBase64Image();doc.addImage(img,'PNG',40,y,W-80,imgH);
     y+=imgH+14;
@@ -173,7 +174,7 @@ export async function descargarInforme(){
     const evs=eventsInPeriod(machine||null, period, !machine, ref);
     const byComp={};
     evs.forEach(e=>{
-      const c=componenteDe(e.paro_)||e.clasificacion||e.type||'Otro';
+      const c=componenteDe(e.paro_)||e.paro_.evento.clasificacion||e.type||'Otro';
       byComp[c]=(byComp[c]||0)+1;
     });
     const labels=Object.keys(byComp).sort((a,b)=>byComp[b]-byComp[a]).slice(0,10);
@@ -190,12 +191,12 @@ export async function descargarInforme(){
 
   if(incParts){
     ensureSpace(120);
-    const top=recomendarRefacciones();
+    const top=recomendarRefacciones(machine);
     const cv=tempCanvas(900,320);
     const ch=new Chart(cv,{type:'bar',data:{labels:top.length?top.map(t=>t.comp):['Sin datos'],datasets:[{label:'Frecuencia',data:top.length?top.map(t=>t.freq):[0],backgroundColor:'#c98a12'}]},options:{responsive:false,animation:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}});
     await new Promise(r=>setTimeout(r,80));
     ensureSpace(240);
-    doc.setFontSize(13);doc.text('Ranking componentes / refacciones',40,y);y+=8;
+    doc.setFontSize(13);doc.text('Ranking componentes / refacciones'+(machine?' de '+machine:''),40,y);y+=8;
     const img=ch.toBase64Image();doc.addImage(img,'PNG',40,y,W-80,(W-80)*320/900);
     y+=(W-80)*320/900+14;
     doc.setFontSize(10);
