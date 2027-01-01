@@ -407,7 +407,7 @@ button.kpi-cuenta{display:flex;flex-direction:column;align-items:flex-start;widt
 @media(max-width:600px){.cuenta-pregunta{grid-template-columns:minmax(0,1fr)}.cuenta-pregunta .badge{justify-self:start}}
 .enlace{min-height:42px;padding:0;border:0;background:none;color:var(--u-azul-letra);font:inherit;font-weight:600;text-decoration:underline}.paro-fila{cursor:pointer}.paro-fila:hover{background:var(--hover)}
 /* En qué tablets está cada pendiente (1.8.0) */
-.llegada{margin-top:4px;font-size:14px}.llegada:not(.badge){color:var(--u-gris)}.llegada.badge{display:inline-block;white-space:normal}.llegada[hidden]{display:none}
+.llegada{margin:4px 0 8px;font-size:14px}.llegada:not(.badge){color:var(--u-gris)}.llegada.badge{display:inline-block;white-space:normal}.llegada[hidden]{display:none}
 /* Tablets y recorridos (1.7.0) */
 .b-gris{background:var(--u-papel2);color:var(--u-gris);border:1px solid var(--u-linea)}.tablet .flex{flex-wrap:wrap}.tablet .muted{margin-top:4px;font-size:14px}
 .rec-barra{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 10px}.rec-barra .btn{min-height:44px;min-width:44px}.rec-barra strong{flex:1 1 180px;min-width:0}.rec-barra input{width:auto;min-height:44px}.rec-barra #recActualizar{margin-left:auto}
