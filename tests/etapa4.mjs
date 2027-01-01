@@ -168,7 +168,7 @@ await caso('5) Traer el archivo de Informes: vista previa, confirmar, repetir, c
   await e.page.evaluate(() => window.closeModal());
   // No liberada en el tablero: palabra corta a la vista, completa al leerla o dejar el cursor.
   await e.ir('mtCalendar');
-  check(await e.page.evaluate(() => { const b = document.querySelector('#mtPmPlant .is-nolib'); return [b.querySelector('small').textContent, b.title, b.getAttribute('aria-label')].join('|'); }) === 'No|BSL-3, no liberada|BSL-3, no liberada, pendiente', 'casilla no liberada: «No» y el texto completo');
+  check(await e.page.evaluate(() => { const b = document.querySelector('#mtPmPlant .is-nolib'); return [b.querySelector('small').textContent, b.title, b.getAttribute('aria-label')].join('|'); }) === 'No lib.|BSL-3, no liberada|BSL-3, no liberada, pendiente', 'casilla no liberada: «No lib.» y el texto completo');
   // Corregir BM-1 y deshacer.
   const rev2 = { ...BM1, revision: 2, minutos: 180, modificado: T(50), anteriores: [BM1] };
   n = await traer(e, archivo(rev2));
@@ -357,7 +357,7 @@ if (conPantalla) await caso('12) En teléfono de 360 px nada se sale de la pági
 });
 
 if (conPantalla) await caso('13) Aspecto: la lista cabe a 1280 y las casillas de HORNO no se salen en teléfono', async () => {
-  const registrosDe = m => archivo(...m.map((id, i) => otro(String(i), id, { revision: 2, estado: 'no_liberada', hizo: 'Maximiliano, Técnico 2' })));
+  const registrosDe = m => archivo(...m.map((id, i) => otro(String(i), id, { revision: 2, estado: 'no_liberada', hizo: 'Responsabledeturno, Técnico 2' })));
   const e = await equipo(undefined, { fecha: FECHA });
   await e.page.evaluate(() => { document.getElementById('chiaplastAuthGate').hidden = true; });
   await traer(e, registrosDe(['CAM:FLEJADORA', 'EXT1:EXT-9', 'DIM:BM-1'])); await e.ir('mtPreventive');
