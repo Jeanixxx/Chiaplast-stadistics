@@ -110,7 +110,7 @@ export function leerFilaNube(fila) {
   const datos = fila?.datos, hora = datos?.clientUpdatedAt || fila?.actualizado_en || '';
   const limpio = (coleccion, r) => actualizarFila(coleccion, sanearFila(coleccion, r));
   if (datos && datos._syncVersion === 1 && datos.collection) {
-    if (datos.deleted) return { id: fila.id, collection: datos.collection, deleted: true, updatedAt: hora };
+    if (datos.deleted) return { id: fila.id, collection: datos.collection, deleted: true, updatedAt: hora, ...(Number(datos.revision) > 0 ? { revision: Number(datos.revision) } : {}) };
     if ('record' in datos) return { id: fila.id, collection: datos.collection, record: limpio(datos.collection, datos.record), deleted: false, updatedAt: hora };
   }
   // Primera versión: el evento iba directo en datos.

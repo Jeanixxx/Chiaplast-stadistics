@@ -41,6 +41,13 @@ export const services = {
   renderAvisosLista: () => {},
   /** Lectura y escritura de la nube para la limpieza (sync/supabase-sync.js). */
   nube: null,
+  /**
+   * Las tablets de Informes (sync/supabase-sync.js). estado(): { estado, filas, leido, nuevos, danados, omitidos }; estado: 'cargando', 'ok', 'sinSesion', 'sinNube',
+   * 'sinBuzon', 'sinPermiso', 'sinRed' o 'error'. recorridos(dia): { estado, filas }. nube(): identificador de la nube en uso.
+   */
+  tablets: { estado: () => ({ estado: 'cargando', filas: [] }), recorridos: async () => ({ estado: 'sinNube', filas: [] }), nube: () => '' },
+  /** Cambió lo que se sabe de las tablets; dia: llegó un recorrido de esa fecha (views/tablets.js). */
+  pintarTablets: () => {},
   fillAreaSelectUI: () => {},
   fillReportMachineSelect: () => {},
   fillFinMachineSelect: () => {},

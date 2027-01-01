@@ -18,22 +18,22 @@ El instalador no está firmado digitalmente, por lo que Windows puede mostrar un
 El workflow **Build Android APK** genera una de dos cosas:
 
 - **`chiaplast-android-apk`** (versión final): solo si el repositorio tiene los cuatro secretos de firma `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`. Todas las versiones finales deben ir firmadas con la misma llave; así se instala una encima de otra sin desinstalar ni perder datos. La llave no está en el repositorio y no se puede volver a crear: guárdala fuera de GitHub. Los pasos están en `herramientas/FIRMA.md`.
-- **`PRUEBA-no-instalar-en-planta-apk`**: si no hay secretos. Se instala como «Statistics Prueba», aparte de la app real y con sus propios datos. Abre sin cuenta y nunca se conecta a la nube. No sirve para actualizar.
+- **`PRUEBA-no-instalar-en-planta-apk`**: si no hay secretos. Se instala como «Statistics Prueba», aparte de la app real y con sus propios datos. Abre sin cuenta y nunca se conecta a la nube de trabajo; puede conectarse a una nube de prueba (ver «Tablets (1.7.0)»). No sirve para actualizar.
 
 **No desinstales la app de un equipo de trabajo sin respaldar antes**: desinstalar borra lo que no esté en la nube. La primera vez que se pase de una APK de depuración a la versión final sí hay que desinstalar, porque la firma cambia.
 
 ## Versión
 
-El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.6.0 es 10600.
+El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.7.0 es 10700.
 
 Para avisar de una versión nueva, la app lee `statistics.json` del almacén **privado** `chiaplast-versiones` de Supabase, solo con sesión iniciada. Si no existe, no dice nada. Formato:
 
 ```json
 {
-  "version": "1.6.0",
+  "version": "1.7.0",
   "notas": "Qué cambia, en una línea",
-  "windows": { "archivo": "Chiaplast-1.6.0.exe", "sha256": "64 caracteres" },
-  "android": { "archivo": "chiaplast-1.6.0.apk", "sha256": "64 caracteres" }
+  "windows": { "archivo": "Chiaplast-1.7.0.exe", "sha256": "64 caracteres" },
+  "android": { "archivo": "chiaplast-1.7.0.apk", "sha256": "64 caracteres" }
 }
 ```
 
@@ -186,6 +186,13 @@ src/
   views/                 Una vista por módulo: dashboard, operaciones, preventivo, historial, backlog...
   tools/maintenance-tools.js  Kanban, recordatorios, notas técnicas, chequeos diarios y preventivo
   features/recibir-preventivos.js  Traer el archivo de preventivos de Informes
+  data/buzon.js          Junta lo que mandaron las tablets y lleva hasta dónde se leyó (puro)
+  data/dias-vistos.js    Últimos siete días de recorridos vistos, en IndexedDB
+  domain/tablets.js      Cómo va cada tablet y cómo se acomoda un día de recorridos (puro)
+  views/tablets.js       Tarjeta «Tablets» y recorridos del día
+  sync/buzon.js          Lecturas del buzón de las tablets; nunca escribe
+  sync/consultas.js      Qué respondió la nube: sin red, sin permiso, no existe
+  sync/nube-prueba.js    Nube de prueba de la compilación de prueba
   plano/plano.js, plano.css  Dibujo del plano; plano.js es el mismo archivo, byte por byte, que en la app de tablet (features/plano.js decide los colores)
   sync/supabase-sync.js  Autenticación y sincronización con Supabase (usa saveHooks; no reemplaza funciones globales)
   styles/styles.css      Estilos
@@ -201,7 +208,11 @@ tests/etapa2.mjs         Pruebas en navegador de la etapa 2 (memoria llena, relo
 tests/etapa3-unit.mjs    Lógica de la etapa 3: lista única, identificadores, conversión, deshacer y limpieza
 tests/etapa3.mjs         Pruebas en navegador de la etapa 3 (sincronización, conversión, tabla nueva, cerrar sesión)
 tests/plano.mjs          Plano de la planta con un acomodo inventado, y la app sin el acomodo
+tests/etapa6-unit.mjs    Lógica de la etapa 6: buzón, avance, tres equipos al azar
+tests/etapa6.mjs         Pruebas en navegador de la etapa 6 (tablets, recorridos, cuenta de tablet, nube de prueba)
+tests/etapa6-sql.sh      El SQL de la etapa 6 en un PostgreSQL propio y desechable
 supabase/etapa-3/        Pasos de SQL de la tabla nueva, para correr a mano
+supabase/etapa-6/        Pasos de SQL del buzón de las tablets, para correr a mano
 ```
 
 Convenciones: los módulos se comunican por `import`/`export`; el estado compartido vive solo en `state`. Las capas bajas (núcleo, dominio, features) no importan vistas ni modales: llaman a `services`, que `bootstrap.js` completa. El grafo de imports no tiene ciclos. Solo los handlers que el HTML invoca (`onclick="..."`) se exponen en `window`.
@@ -226,3 +237,30 @@ Un paro es una sola fila de `events`. Su orden (`workOrders[].paro`) y su rengl�
 Falta que la planta confirme tres supuestos, que se contestan en la app, en «Cómo se cuentan los paros»: cuántas horas trabaja cada área al día y qué día descansa (24 h, los 7 días), si un apagón es falla (no) y si dos fallas el mismo día son una o dos (dos). Un paro repetido que se junta sigue guardado con `repetidoDe` y se puede separar.
 
 `src/domain/numeros-anteriores.js` guarda las cuentas de la 1.5.0 para enseñarlas junto a las nuevas durante 31 días; después se puede quitar.
+
+## Tablets (1.7.0)
+
+Las tablets con Informes 1.5.0 pueden dejar en la nube sus preventivos y sus recorridos, y Statistics los lee solo. El archivo «Enviar archivo a Statistics» sigue sirviendo igual. Cada tablet deja sus renglones en un buzón que solo crece (`chiaplast_tablet_envios`); no lee, no cambia y no borra nada.
+
+**Preventivos.** Entran en cada sincronización con las mismas reglas que el archivo: una corrección es una revisión y la anterior se conserva. Al llegar sale «Llegaron 2 preventivos de las tablets». De ahí suben a la tabla de siempre, así que un equipo que sigue en la 1.6.0 también los recibe.
+
+- Lo recibido no es un cambio de la persona: no aparece en Deshacer. Un preventivo o una revisión que se deshizo en un equipo no regresa solo; si hace falta, se trae con el archivo. Una revisión mayor sí entra. Si el que se deshizo nunca llegó a subir y otro equipo lo lee del buzón, ese equipo lo comparte y vuelve, igual que cuando otro equipo trae el mismo archivo.
+- Hasta dónde se leyó (`db.buzon`) se guarda junto con los preventivos: o quedan los dos o ninguno. No viaja a la nube ni se toma de un respaldo al juntar; restaurar un respaldo lo regresa y se vuelve a leer desde ahí.
+- Siempre se releen los 300 números anteriores, porque la nube puede confirmar un renglón después que otro con número mayor.
+- Uno dañado se salta y se dice en la tarjeta «Tablets». Uno de un formato más nuevo también, y se lee solo al actualizar Statistics.
+- Si el buzón no existe o falla, la sincronización de siempre sigue igual.
+
+**Tarjeta «Tablets»**, en Preventivo y en Chequeo diario: cada tablet con su última señal, cuántos dijo que le faltan y su versión. Ámbar si le falta enviar, si lleva más de 24 horas sin señal o si todavía no se conecta; gris si está desactivada.
+
+**Recorridos de las tablets**, en Chequeo diario: por día y por área, con las máquinas que tienen falla primero. Se leen de la nube al abrir el día y no se guardan en la base ni en el respaldo. Los últimos siete días vistos quedan en el equipo para verlos sin internet, diciendo de cuándo son.
+
+**Prenderlo**, en este orden:
+
+1. Statistics 1.7.0 puede instalarse antes que nada: sin el buzón, no se nota.
+2. En Supabase, editor de SQL: `supabase/etapa-6/1-tablets.sql`. No cambia datos y se puede correr más de una vez. Al final enseña las tablas y vistas sin candado: **no debe salir ningún renglón**. Lo que salga lo podría leer también la cuenta de una tablet; hay que activarle RLS (o, si es una vista, quitarle el permiso) y volver a correr el archivo antes de dar de alta la primera.
+3. Crear una cuenta para cada tablet en Authentication > Users y darla de alta en el editor SQL: `select public.chiaplast_alta_tablet('correo', 'Tablet DIM');`. Desde ese momento esa cuenta ya no entra a Statistics: dice «Esta cuenta es de una tablet. Entra con la tuya.».
+4. Conectar la tablet desde Informes 1.5.0.
+
+Si después se corre `supabase/etapa-3/1-tabla-nueva.sql`, también le pone el candado a la tabla nueva. Para parar todo, `supabase/etapa-6/2-regresar.sql`: el buzón deja de recibir y lo que llegó se queda.
+
+**Nube de prueba.** La compilación de prueba no trae escrita la dirección de trabajo y no la acepta. En el panel de sincronización, «Conectar a una nube de prueba» pide la dirección y la clave pública de otro proyecto de Supabase. Al entrar con una cuenta de ese proyecto, los datos de ese dispositivo se suben ahí. La dirección y la clave se guardan solo en el dispositivo y no van en el respaldo.

@@ -4,6 +4,7 @@
  */
 import { esTablero, juntarTableros } from '../domain/catalogo.js';
 import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
+import { juntarAvances } from './buzon.js';
 import { AJUSTES, COLECCIONES, canon, conMarcas, conMarcasDe, horaDe, idDe, leer, poner, sinMarcas } from './registros.js';
 
 const ms = t => Date.parse(t || '') || 0;
@@ -39,11 +40,12 @@ export function juntarVentanas(base, mia, suya) {
     if (out.length + arriba.length + abajo.length || filas(mia).length) poner(mia, k, [...arriba, ...out, ...abajo]);
   });
   // Lo demás son valores sueltos: ajustes, señales.
-  const sueltos = [...new Set([...Object.keys(mia), ...Object.keys(suya)])].filter(k => k !== 'meal' && k !== 'machines' && !COLECCIONES.includes(k));
+  const sueltos = [...new Set([...Object.keys(mia), ...Object.keys(suya)])].filter(k => k !== 'meal' && k !== 'machines' && k !== 'buzon' && !COLECCIONES.includes(k));
   [...sueltos, 'meal.config'].forEach(k => {
     if (canon(leer(mia, k)) !== canon(leer(base, k)) || canon(leer(mia, k)) === canon(leer(suya, k))) return;
     if (leer(suya, k) === undefined && k !== 'meal.config') delete mia[k]; else poner(mia, k, leer(suya, k));
     if (Object.values(AJUSTES).includes(k)) tomados.push({ ruta: k, id: '' });
   });
+  if (mia.buzon || suya.buzon) mia.buzon = juntarAvances(mia.buzon, suya.buzon);
   return tomados;
 }

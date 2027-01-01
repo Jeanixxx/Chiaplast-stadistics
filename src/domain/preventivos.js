@@ -364,6 +364,19 @@ function revisar(r) {
   return { ...limpio, fallas: cifra(r.fallas) ?? puntos.filter(p => p.resultado === 'Falla').length + pruebas.filter(p => p.resultado === 'NO').length };
 }
 
+/** Una revisión anterior: lo que no dice es lo mismo que en la última. */
+const revisarAnterior = (x, ultima) => revisar(esObjeto(x) ? { ...x, id: ultima.id, ...(x.maquinaId || x.maquina ? {} : { maquinaId: ultima.maquinaId, maquina: ultima.maquina }) } : x);
+
+/** Revisa un registro de Informes y lo suma, ya compacto, a los demás: Map de identificador a guardable. Devuelve su identificador, o '' si está dañado. */
+export function compactarEnvio(por, r, lista) {
+  const ultima = revisar(r);
+  if (!ultima) return '';
+  const anteriores = (Array.isArray(r.anteriores) ? r.anteriores : []).map(x => revisarAnterior(x, ultima)).filter(Boolean);
+  const junta = anteriores.map(x => compactar(x, lista)).reduce((todo, x) => (revisionDe(x) < revisionDe(todo) ? juntarRegistros(todo, x) : todo), compactar(ultima, lista));
+  por.set(ultima.id, por.has(ultima.id) ? juntarRegistros(por.get(ultima.id), junta) : junta);
+  return ultima.id;
+}
+
 /** ¿Es el archivo de preventivos de Informes, aunque venga cortado? */
 export const esArchivoPreventivos = t => String(t).slice(0, 400).includes('"' + FORMATO_PREVENTIVOS + '"');
 
@@ -381,12 +394,8 @@ export function leerArchivo(contenido, lista) {
   const por = new Map();
   let danados = 0;
   a.registros.forEach(r => {
-    const ultima = revisar(r);
-    if (!ultima) { danados++; return; }
-    const anteriores = (Array.isArray(r.anteriores) ? r.anteriores : []).map(x => revisar(esObjeto(x) ? { ...x, id: ultima.id, ...(x.maquinaId || x.maquina ? {} : { maquinaId: ultima.maquinaId, maquina: ultima.maquina }) } : x));
-    danados += anteriores.filter(x => !x).length;
-    const junta = anteriores.filter(Boolean).map(x => compactar(x, lista)).reduce((todo, x) => (revisionDe(x) < revisionDe(todo) ? juntarRegistros(todo, x) : todo), compactar(ultima, lista));
-    por.set(ultima.id, por.has(ultima.id) ? juntarRegistros(por.get(ultima.id), junta) : junta);
+    const id = compactarEnvio(por, r, lista);
+    danados += id ? (Array.isArray(r.anteriores) ? r.anteriores : []).filter(x => !revisarAnterior(x, r)).length : 1;
   });
   return { ok: true, creado: texto(a.creado), equipo: texto(a.equipo), registros: [...por.values()], danados };
 }
@@ -395,20 +404,26 @@ export function leerArchivo(contenido, lista) {
  * Qué pasaría al recibir esos registros: no cambia nada. Devuelve la lista nueva y los números que se enseñan antes de confirmar.
  * Mayor revisión: se actualiza y la de antes queda en anteriores. La misma: solo si se modificó después. Lo demás no se toca.
  * desconocidas: nombres de las máquinas que no están en la lista.
+ * solo: llegó solo de una tablet, nadie lo trajo a propósito. Una revisión que aquí se deshizo sigue sin valer, una anterior que
+ * faltaba se guarda, y «tocados» dice cuáles registros cambiaron de verdad.
  */
-export function prever(checks, registros, lista, ahora = new Date().toISOString()) {
-  const lugar = new Map(checks.map((f, i) => [esRegistro(f) ? f.id : '', i])), out = checks.slice(), nuevas = [], desconocidas = new Set(), r = { nuevos: 0, corregidos: 0, iguales: 0, quitadas: 0, sinMaquina: 0 };
+export function prever(checks, registros, lista, ahora = new Date().toISOString(), { solo = false } = {}) {
+  const lugar = new Map(checks.map((f, i) => [esRegistro(f) ? f.id : '', i])), out = checks.slice(), nuevas = [], desconocidas = new Set(), r = { nuevos: 0, corregidos: 0, iguales: 0, quitadas: 0, sinMaquina: 0 }, tocados = [];
   registros.forEach(f => {
     const i = lugar.get(f.id), mia = out[i];
     if (!maquinaDe(f.maquinaId, lista)) { r.sinMaquina++; desconocidas.add(f.machine || 'Sin nombre'); }
-    if (i === undefined) { nuevas.push(f); if (f.baja) r.quitadas++; else r.nuevos++; return; }
+    if (i === undefined) { nuevas.push(f); tocados.push(f.id); if (f.baja) r.quitadas++; else r.nuevos++; return; }
     const { _supabaseId, _cloudUpdatedAt, _propio, ...propia } = mia, sube = revisionDe(f) > revisionDe(mia);
     const dice = x => canon(sin(sinHoras(x), 'anteriores')), cambio = revisionDe(f) === revisionDe(mia) && ms(modificadoDe(f)) > ms(modificadoDe(mia)) && dice(f) !== dice(propia);
-    if (!sube && !cambio) { r.iguales++; return; }
+    const faltaba = () => { const hay = revisiones(propia); return solo && [...revisiones(f).keys()].some(n => !hay.has(n)); };
+    if (!sube && !cambio && !faltaba()) { r.iguales++; return; }
     // Una que aquí se deshizo y se vuelve a traer a propósito vuelve a valer.
-    const regresos = propia.regresos || [], otraVez = sube && deshecha(f, regresos) ? { ...f, recibido: despuesDe(ahora, nueva(...regresos.map(g => g.hora))) } : f;
-    out[i] = { ...juntarRegistros(propia, otraVez), ...(_supabaseId ? { _supabaseId, _cloudUpdatedAt: _cloudUpdatedAt || '' } : {}), ...(_propio ? { _propio } : {}) };
+    const regresos = propia.regresos || [], otraVez = !solo && sube && deshecha(f, regresos) ? { ...f, recibido: despuesDe(ahora, nueva(...regresos.map(g => g.hora))) } : f;
+    const junta = juntarRegistros(propia, otraVez);
+    if (solo && canon(junta) === canon(propia)) { r.iguales++; return; }
+    out[i] = { ...junta, ...(_supabaseId ? { _supabaseId, _cloudUpdatedAt: _cloudUpdatedAt || '' } : {}), ...(_propio ? { _propio } : {}) };
+    tocados.push(f.id);
     if (f.baja && !mia.baja) r.quitadas++; else r.corregidos++;
   });
-  return { ...r, desconocidas: [...desconocidas], checks: [...nuevas, ...out] };
+  return { ...r, desconocidas: [...desconocidas], ...(solo ? { tocados } : {}), checks: [...nuevas, ...out] };
 }

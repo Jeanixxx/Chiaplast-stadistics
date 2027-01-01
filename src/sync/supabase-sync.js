@@ -27,18 +27,27 @@ import { anotarQuitadas, enEspera, esTablero, filaParaTodos, juntarTableros, zon
 
 import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
 
+import { anotarDeshechos, avanceDe, juntarBuzon } from '../data/buzon.js';
+
 import { idFijo } from '../domain/uuid.js';
 
 import { VERSION } from '../core/version.js';
 
+import { deRed, pedir, sinPermiso } from './consultas.js';
+
+import { ENVIOS, MARGEN, esCuentaDeTablet, leerPreventivos, leerRecorridos, leerTablets, numerosDelBuzon } from './buzon.js';
+
+import { leerNubeDePrueba, ponerNubeDePrueba } from './nube-prueba.js';
+
 
 /* global __CHIAPLAST_PRUEBA__ */
-// Compilación de prueba: abre sin cuenta y nunca se conecta. Así se puede restaurar un respaldo real sin tocar la nube de trabajo.
+// Compilación de prueba: abre sin cuenta y nunca se conecta a la nube de trabajo, ni trae escrita su dirección. Así se puede restaurar un
+// respaldo real sin tocarla. Puede conectarse a una nube de prueba que escribe la persona (sync/nube-prueba.js).
 const PRUEBA = typeof __CHIAPLAST_PRUEBA__ === 'boolean' && __CHIAPLAST_PRUEBA__;
 
-const SUPABASE_URL = typeof __CHIAPLAST_PRUEBA__ === 'boolean' && __CHIAPLAST_PRUEBA__ ? '' : 'https://kxediwwncowzksycazdt.supabase.co';
+let SUPABASE_URL = typeof __CHIAPLAST_PRUEBA__ === 'boolean' && __CHIAPLAST_PRUEBA__ ? '' : 'https://kxediwwncowzksycazdt.supabase.co';
 
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_J-wKdhig_K5uHFlMqSzzfQ_8BOEVoKU';
+const SUPABASE_PUBLISHABLE_KEY = typeof __CHIAPLAST_PRUEBA__ === 'boolean' && __CHIAPLAST_PRUEBA__ ? '' : 'sb_publishable_J-wKdhig_K5uHFlMqSzzfQ_8BOEVoKU';
 
 const TABLA_VIEJA = 'chiaplast_reportes';
 
@@ -78,11 +87,9 @@ let horasEnNube = new Map();
 /** Huella de una máquina que la persona todavía no confirma: no viaja ni cuenta como cambio. */
 const EN_ESPERA = 'sin confirmar';
 
-const supabase = createClient && !PRUEBA
-    ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
-      })
-    : null;
+const conectar = (url, clave) => createClient(url, clave, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+
+let supabase = createClient && !PRUEBA ? conectar(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY) : null;
 
 let channel = null;
 
@@ -158,11 +165,37 @@ async function signIn(event) {
     if(!email || !password) return status('Escribe tu correo y contraseña.','error');
     if(button){button.disabled=true;button.textContent='Revisando…';}
     status('Validando credenciales…','sync');
-    const {data,error}=await supabase.auth.signInWithPassword({email,password});
-    if(button){button.disabled=false;button.textContent='Entrar';}
+    entrando=true;
+    let data,error,deTablet;
+    try{
+      ({data,error}=await supabase.auth.signInWithPassword({email,password}));
+      deTablet=!error && await rechazarTablet(data.session);
+    }finally{entrando=false;if(button){button.disabled=false;button.textContent='Entrar';}}
     if(error){status('No se pudo iniciar sesión. Verifica tus credenciales e inténtalo de nuevo.','error');console.warn('[Chiaplast Auth]',error.message);return;}
+    if(deTablet) return;
     showAuth(data.session); status('Sesión iniciada. Preparando sincronización…','sync');
     await startRealtime(); await syncAll();
+  }
+
+let entrando = false; // se está revisando la cuenta que acaba de entrar
+
+let cuentaRevisada = ''; // la cuenta con sesión ya se revisó: es de una persona
+
+/**
+ * La cuenta de una tablet solo puede dejar cosas en su buzón: aquí vería todo vacío. Resuelve a true si era de una tablet y ya se cerró
+ * su sesión; a null si no se pudo preguntar. Se cierra solo en este equipo: la tablet sigue conectada.
+ */
+async function rechazarTablet(session) {
+    if(!session || cuentaRevisada===session.user?.id) return false;
+    const es=await esCuentaDeTablet(supabase);
+    if(es===false) cuentaRevisada=session.user?.id;
+    if(!es) return es===null ? null : false; // si la nube contestó otra cosa se sigue, y se pregunta otra vez en la siguiente vuelta
+    await supabase.auth.signOut({scope:'local'});
+    if(channel) await supabase.removeChannel(channel);
+    channel=null; showAuth(null); dejarBuzon();
+    const password=document.getElementById('supabasePassword'); if(password) password.value='';
+    status('Esta cuenta es de una tablet. Entra con la tuya.','error');
+    return true;
   }
 
 /** Resuelve a true si la sesión se cerró. */
@@ -170,7 +203,7 @@ async function signOut() {
     const {error}=await supabase.auth.signOut();
     if(error){ status('No se pudo cerrar sesión: '+error.message,'error'); return false; }
     if(channel) await supabase.removeChannel(channel);
-    channel=null; showAuth(null);
+    channel=null; cuentaRevisada=''; showAuth(null); dejarBuzon();
     const password=document.getElementById('supabasePassword'); if(password) password.value='';
     status('Sesión cerrada. Los datos locales se conservan.');
     return true;
@@ -320,12 +353,16 @@ function markLocalChanges() {
       const currentKeys = new Set(current.map(claveDe));
       const quedan = pending.filter(item => !currentKeys.has(claveDe(item))); // volvió con Deshacer: ya no se borra
       let horas = null;
+      const deshechos = [];
       lastSnapshot.forEach((antes, key) => {
         if (currentKeys.has(key) || pendingKeys.has(key) || antes === EN_ESPERA) return;
         const split = key.indexOf(':'), id = key.slice(split + 1), esPreventivo = key.startsWith('pmChecks:') && esRegistro(JSON.parse(antes));
+        const revision = esPreventivo ? JSON.parse(antes).revision || 1 : 0;
+        if (esPreventivo) deshechos.push([JSON.parse(antes).id, revision, now]);
         horas ||= horasGuardadas();
-        quedan.push({ collection: key.slice(0, split), id, deletedAt: despuesDe(now, horas.get(key)), ...(esPreventivo ? { borra: horasEnNube.get(id) ?? horas.get(key) ?? '' } : {}) });
+        quedan.push({ collection: key.slice(0, split), id, deletedAt: despuesDe(now, horas.get(key)), ...(esPreventivo ? { borra: horasEnNube.get(id) ?? horas.get(key) ?? '', revision } : {}) });
       });
+      anotarDeshechos(state.db, deshechos); // el buzón de las tablets no los regresa solo
       setPendingDeletions(quedan);
       anotarRevividos(vuelven);
     }
@@ -497,7 +534,7 @@ function tombstoneRow(item) {
       fecha_reporte: new Date().toISOString().slice(0, 10),
       area: '',
       maquina: '',
-      datos: { _syncVersion: 1, collection: item.collection, record: null, deleted: true, clientUpdatedAt: item.deletedAt || new Date().toISOString() },
+      datos: { _syncVersion: 1, collection: item.collection, record: null, deleted: true, clientUpdatedAt: item.deletedAt || new Date().toISOString(), ...(item.revision ? { revision: item.revision } : {}) },
       actualizado_en: item.deletedAt || new Date().toISOString()
     };
   }
@@ -512,11 +549,6 @@ const miles = n => Number(n).toLocaleString('es-MX');
 
 /** La lectura no llegó completa. Nunca se sube nada después de esto: lo que no se leyó parecería que no existe. */
 const incompleto = (leidas, total, motivo) => new Error('Incompleto, no se subió nada' + (leidas ? ' (llegaron ' + miles(leidas) + (total ? ' de ' + miles(total) : '') + ' registros)' : '') + '. ' + (motivo || 'Se vuelve a intentar con el siguiente cambio o con «Sincronizar ahora».'));
-
-/** Hace una consulta: un corte de red puede llegar como error o como excepción. */
-const pedir = consulta => Promise.resolve(consulta).catch(error => ({ data: null, error }));
-
-const deRed = error => /fetch|network|load failed|timeout|aborted/i.test(error?.message || '') || !error?.message;
 
 /** Un corte de red se explica solo; otro motivo (permisos, tabla) sí se dice. */
 const motivoDe = error => (deRed(error) ? '' : 'La nube respondió: ' + error.message);
@@ -560,8 +592,6 @@ async function leerNube(tabla = tablaEnUso()) {
       .sort(([a], [b]) => { const i = a.findIndex((x, n) => x !== b[n]); return i < 0 ? 0 : a[i] < b[i] ? -1 : 1; })
       .map(([, fila]) => fila);
   }
-
-const sinPermiso = error => error?.code === '42501' || /permission denied|row-level security/i.test(error?.message || '');
 
 /** Sube filas por tandas. Si una tanda falla, las anteriores ya están y las demás se vuelven a comparar en la siguiente vuelta. */
 async function subir(tabla, filas, soloNuevas = false) {
@@ -635,6 +665,9 @@ async function syncAll() {
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
     if (sessionError) return status('No se pudo validar la sesión: ' + sessionError.message, 'error');
     if (!sessionData.session) return status('Inicia sesión para sincronizar.', 'error');
+    const deTablet = await rechazarTablet(sessionData.session);
+    if (deTablet) return;
+    if (deTablet === null) return status('Error de sincronización: ' + incompleto(0, 0).message, 'error'); // sin saber de quién es la cuenta no se sube nada
     if (busy || estaBloqueado()) return;
     busy = true;
     otraVuelta = false;
@@ -642,12 +675,12 @@ async function syncAll() {
       status('Recibiendo datos de la nube…', 'download');
       asegurarIds(state.db);
       const tabla = await elegirTabla(), cambiosAlEmpezar = cambios, revividos = readMeta(REVIVIDOS_KEY);
-      const rows = await leerNube(tabla);
+      const rows = await leerNube(tabla), enBuzon = await leerPreventivos(supabase, avanceDe(state.db, nubeEnUso()).hasta);
       if (estaBloqueado()) return; // se está restaurando un respaldo: la página va a recargar
       if (tabla !== tablaEnUso()) { otraVuelta = true; return; } // otra ventana pasó el equipo a la tabla nueva mientras esta leía
       juntarOtraVentana();
 
-      const merged = mergeRemote(rows);
+      const habia = comoEstan(), merged = mergeRemote(rows), llegaron = recibirBuzon(enBuzon, merged.remoteById, habia);
       status('Enviando cambios pendientes a la nube…', 'upload');
       const todos = collectionEntries(), localEntries = todos.filter(item => !item.falta);
       // Un registro que sigue en este equipo (volvió con Deshacer, u otro equipo lo cambió después) ya no se borra de la nube.
@@ -703,7 +736,7 @@ async function syncAll() {
       try {
         // Si no cabe, la memoria vuelve a lo guardado y lo recibido se baja otra vez en la siguiente vuelta.
         const guardado = save({ sola: true });
-        if (merged.changed) services.render();
+        if (merged.changed || llegaron.cambio) services.render();
         if (!guardado) throw new Error('no se guardó en este equipo lo que llegó de la nube.');
       } finally {
         syncingRemote = false;
@@ -712,6 +745,8 @@ async function syncAll() {
       lastSnapshot = snapshotNow();
       status('Sincronización completada: ' + miles(localEntries.length) + ' registros operativos compartidos.', 'ok');
       services.trasSincronizar();
+      if (llegaron.cuantos) toast(llegaron.cuantos === 1 ? 'Llegó 1 preventivo de las tablets' : 'Llegaron ' + miles(llegaron.cuantos) + ' preventivos de las tablets');
+      revisarTablets(enBuzon.estado).catch(error => console.warn('[Tablets]', error));
       return true;
     } catch (err) {
       status('Error de sincronización: ' + (err?.message || String(err)), 'error');
@@ -726,6 +761,87 @@ async function syncAll() {
 function programarSync(ms = 1200) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { if (supabase) syncAll(); }, ms);
+  }
+
+// ---------- Tablets de Informes: su buzón, si están vivas y sus recorridos ----------
+
+/** Identificador de la nube en uso: el avance de lectura y lo guardado de una no sirven para otra. */
+const nubeEnUso = () => (SUPABASE_URL ? idFijo('nube', SUPABASE_URL) : '');
+
+const CADA_REVISION = 2 * 60 * 1000;
+
+let tablets = { estado: 'cargando', filas: [], leido: 0 };
+
+let deBuzon = { nuevos: 0, omitidos: 0 };
+
+let vistos = new Set(); // números del buzón que ya se leyeron, del tramo que siempre se vuelve a leer
+
+let canalBuzon = null;
+
+let ultimaRevision = 0;
+
+/** Cada preventivo de este equipo y qué revisión tiene: para saber cuáles llegaron en esta vuelta. */
+const comoEstan = () => new Map((Array.isArray(state.db.pmChecks) ? state.db.pmChecks : []).filter(esRegistro).map(f => [f.id, (f.revision || 1) + '|' + (f.modificado || '')]));
+
+/**
+ * Pone en la base lo que las tablets dejaron en el buzón, junto con hasta dónde se leyó: el guardado de la vuelta lleva los dos o ninguno.
+ * Es recibido, no un cambio de la persona: no se deshace. Sí sube a la tabla de siempre, para los equipos que no conocen el buzón.
+ */
+function recibirBuzon({ estado, filas, todo }, remotos, habia) {
+    if (estado !== 'ok') return { cambio: false, cuantos: 0 };
+    try {
+      const nube = nubeEnUso(), borrados = new Map(getPendingDeletions().map(item => [item.id, { hora: item.deletedAt, revision: item.revision }])), horas = new Map();
+      remotos.forEach(r => { horas.set(r.id, r.updatedAt); if (r.deleted) borrados.set(r.id, { hora: r.updatedAt, revision: r.revision }); });
+      const checks = Array.isArray(state.db.pmChecks) ? state.db.pmChecks : [], r = juntarBuzon({ checks, buzon: avanceDe(state.db, nube), filas, todo, lista: state.LIVE_MACHINE_DB, borrados, horas });
+      if (r.tocados.length) state.db.pmChecks = r.checks;
+      state.db.buzon = r.buzon;
+      const recibidos = r.tocados.map(id => ({ collection: 'pmChecks', id: idDe(r.checks.find(f => f?.id === id)) }));
+      noSonMios(recibidos);
+      anotarRecibido(state.db, recibidos.map(({ collection, id }) => ({ ruta: collection, id })));
+      deBuzon = { nuevos: r.nuevos, omitidos: r.omitidos };
+      vistos = new Set(filas.map(f => Number(f.orden)).filter(n => n > r.buzon.hasta - MARGEN));
+      // También cuenta lo que otro equipo leyó primero y llegó por la tabla de siempre en esta misma vuelta.
+      const ahora = comoEstan(), vigentes = new Set((state.db.pmChecks || []).filter(f => esRegistro(f) && !f.baja).map(f => f.id));
+      return { cambio: recibidos.length > 0, cuantos: r.ids.filter(id => vigentes.has(id) && ahora.get(id) !== habia.get(id)).length };
+    } catch (error) { // un tropiezo aquí no detiene la sincronización de siempre
+      console.error('[Tablets]', error);
+      return { cambio: false, cuantos: 0 };
+    }
+  }
+
+/** Cómo van las tablets. estado: el de la lectura del buzón, si se acaba de hacer. */
+async function revisarTablets(estado = 'ok') {
+    ultimaRevision = Date.now();
+    const r = estado === 'sinBuzon' ? { estado, filas: [] } : await leerTablets(supabase);
+    if (!haySesion) return;
+    // Sin red se sigue viendo lo último que se supo, diciendo de cuándo es.
+    tablets = r.estado === 'sinRed' && tablets.leido ? { ...tablets, estado: 'sinRed' } : { ...r, leido: r.estado === 'ok' ? Date.now() : 0 };
+    if (r.estado === 'ok') escucharBuzon();
+    services.pintarTablets();
+  }
+
+/** Aparte del canal de siempre: si esa nube no tiene el buzón en tiempo real, lo demás sigue avisando igual. */
+function escucharBuzon() {
+    if (canalBuzon) return;
+    canalBuzon = supabase.channel('chiaplast-tablets')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: ENVIOS }, aviso => {
+        if (aviso?.new?.clase === 'recorrido') services.pintarTablets(String(aviso.new.fecha || '')); else programarSync(700);
+      })
+      .subscribe();
+  }
+
+function dejarBuzon() {
+    if (canalBuzon) supabase.removeChannel(canalBuzon);
+    canalBuzon = null; vistos = new Set(); tablets = { estado: 'cargando', filas: [], leido: 0 };
+    services.pintarTablets();
+  }
+
+/** Cada 2 minutos con la app a la vista: cómo van las tablets y, si dejaron algo que no se ha leído, una vuelta completa. */
+async function revisarBuzon() {
+    if (!supabase || !haySesion || busy || estaBloqueado() || document.hidden || !navigator.onLine || Date.now() - ultimaRevision < CADA_REVISION - 1000) return;
+    if (!tablets.filas.length) return;
+    await revisarTablets();
+    if ((await numerosDelBuzon(supabase, avanceDe(state.db, nubeEnUso()).hasta)).some(n => !vistos.has(n))) syncAll();
   }
 
 async function startRealtime() {
@@ -751,7 +867,7 @@ let haySesion = false;
 
 /** Lo usan el respaldo y el aviso de versión sin depender de este módulo. */
 Object.assign(services, {
-  estadoSync: () => ({ sinNube: PRUEBA, sesion: haySesion, ocupada: busy, pendientes: haySesion && (cambios !== cambiosSubidos || getPendingDeletions().length > 0) }),
+  estadoSync: () => ({ sinNube: !supabase && PRUEBA, sesion: haySesion, ocupada: busy, pendientes: haySesion && (cambios !== cambiosSubidos || getPendingDeletions().length > 0) }),
   sincronizarAhora: () => syncAll(),
   borradosEnNube: () => borradosNube,
   nube: {
@@ -785,6 +901,11 @@ Object.assign(services, {
   },
   leerVersionPublicada,
   enlaceInstalador,
+  tablets: {
+    estado: () => ({ ...tablets, ...deBuzon, danados: avanceDe(state.db, nubeEnUso()).danados, estado: !supabase ? 'sinNube' : !haySesion ? 'sinSesion' : tablets.estado }),
+    recorridos: async dia => (!supabase ? { estado: 'sinNube', filas: [] } : !haySesion ? { estado: 'sinSesion', filas: [] } : leerRecorridos(supabase, dia)),
+    nube: nubeEnUso,
+  },
 });
 
 /** Texto de statistics.json, o null si no hay sesión, archivo o red. */
@@ -841,12 +962,17 @@ function installSaveHook() {
   async function init() {
     installSyncDock();
     if (PRUEBA) {
+      const suya = createClient ? leerNubeDePrueba() : null;
+      if (suya) { SUPABASE_URL = suya.url; supabase = conectar(suya.url, suya.clave); }
+      const v = document.getElementById('appVersion');
+      if (v) v.textContent += '-prueba';
+      ponerNubeDePrueba(suya, () => supabase.auth.signOut({ scope: 'local' }));
+    }
+    if (PRUEBA && !supabase) {
       asegurarIds(state.db);
       showAuth({});
       haySesion = false;
       ['cpSyncManual', 'supabaseSignOut'].forEach(id => { const b = document.getElementById(id); if (b) b.hidden = true; });
-      const v = document.getElementById('appVersion');
-      if (v) v.textContent += '-prueba';
       status('Versión de prueba: los datos se quedan en este dispositivo y no van a la nube.');
       return;
     }
@@ -863,6 +989,7 @@ function installSaveHook() {
     if (error) status('No se pudo leer la sesión: ' + error.message, 'error');
     showAuth(data?.session || null);
     supabase.auth.onAuthStateChange((_event, session) => {
+      if (session && entrando) return; // signIn revisa primero de quién es la cuenta
       showAuth(session);
       if (session) {
         startRealtime();
@@ -870,8 +997,11 @@ function installSaveHook() {
       } else {
         if (channel) supabase.removeChannel(channel);
         channel = null;
+        dejarBuzon();
       }
     });
+    setInterval(revisarBuzon, CADA_REVISION);
+    document.addEventListener('visibilitychange', revisarBuzon);
     if (data?.session) {
       await startRealtime();
       await syncAll();

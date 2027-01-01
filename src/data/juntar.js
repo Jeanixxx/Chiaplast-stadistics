@@ -9,6 +9,7 @@
  *  - Folio, plan o contenido igual solo cuentan si a uno de los dos le falta el identificador: dos paros idénticos con
  *    identificadores distintos son dos paros. Uno repetido se ve y se borra; uno perdido no.
  *  - Preventivos: queda la revisión más alta y las anteriores de los dos.
+ *  - El avance de lectura del buzón de las tablets es de cada equipo: el del archivo no se toma.
  *  - Lista de máquinas: desde la lista única se juntan los cambios de cada quien por máquina; ante la duda manda el equipo.
  *  - Máquinas recién instaladas que nadie ha tocado toman el identificador del archivo, para no subirse repetidas a la nube.
  */
@@ -217,7 +218,7 @@ export function planDeJuntar(almacen, dbActual, respaldo, { enNube = new Set(), 
   const codigos = new Set([...catalogo.filas.map(m => String(m.code)), ...(dbActual.machines || []).map(m => String(m.id))]);
 
   const { db, resumen } = juntarBases(dbActual, respaldo.db, { borrados, codigos, conNube, ahora });
-  Object.keys(respaldo.db).forEach(k => { if (db[k] === undefined && k !== 'cuenta') db[k] = copia(respaldo.db[k]); });
+  Object.keys(respaldo.db).forEach(k => { if (db[k] === undefined && !['cuenta', 'buzon'].includes(k)) db[k] = copia(respaldo.db[k]); });
   const horas = leerJson(almacen.getItem(CLAVE_HORAS_CONFIG) || '{}', {});
   const ajustes = juntarAjustes(db, respaldo.db, horas, ahora);
 
