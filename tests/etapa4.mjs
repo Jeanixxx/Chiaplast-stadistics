@@ -325,15 +325,19 @@ await caso('10) El plano lee lo mismo', async () => {
   errores(e); await cerrar(e);
 });
 
-if (conPantalla) await caso('11) El informe PDF dice los preventivos del mes', async () => {
+if (conPantalla) await caso('11) El informe PDF dice los preventivos del mes, de toda la planta, de un área o de una máquina', async () => {
   const e = await equipo(undefined, { fecha: FECHA });
   await traer(e, ejemplo);
-  await e.ir('informes');
-  const [pdf] = await Promise.all([e.page.waitForEvent('download'), e.page.evaluate(() => { document.getElementById('reportIncPm').checked = true; window.descargarInforme(); })]);
-  check(/Preventivos de 2027-01: 4 de 101 hechos/.test((await readFile(await pdf.path())).toString('latin1')), 'PDF: 4 de 101');
+  await e.ir('mtCalendar');
   const dim = await e.page.evaluate(() => document.querySelectorAll('#mtPmPlant [data-z="DIM"] .pm-cell').length);
-  const [area] = await Promise.all([e.page.waitForEvent('download'), e.page.evaluate(() => { const s = document.getElementById('areaSelect'); s.value = 'Dim'; s.dispatchEvent(new Event('change', { bubbles: true })); window.descargarInforme(); })]);
-  check((await readFile(await area.path())).toString('latin1').includes('Preventivos de 2027-01: 1 de ' + dim + ' hechos'), 'PDF de DIM: solo cuenta DIM');
+  await e.ir('informes');
+  await e.page.evaluate(() => { ['Dash', 'Mach', 'Team', 'Meal', 'Events', 'Parts'].forEach(x => { document.getElementById('reportInc' + x).checked = false; }); document.getElementById('reportIncPm').checked = true; });
+  const linea = async (area, maquina = '') => {
+    const [pdf] = await Promise.all([e.page.waitForEvent('download'), e.page.evaluate(([a, m]) => { const s = document.getElementById('areaSelect'); s.value = a; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('reportMachine').value = m; window.descargarInforme(); }, [area, maquina])]);
+    return /Preventivos de [^)]*/.exec((await readFile(await pdf.path())).toString('latin1'))?.[0];
+  };
+  const dichos = [await linea('__ALL__'), await linea('Dim'), await linea('Dim', 'BM-1')];
+  check(/^Preventivos de 2027-01: 4 de 101 hechos/.test(dichos[0]) && dichos[1] === 'Preventivos de 2027-01: 1 de ' + dim + ' hechos' && dichos[2] === 'Preventivos de 2027-01: 1 de 1 hechos', 'PDF: ' + dichos.join(' | '));
   errores(e); await cerrar(e);
 });
 
