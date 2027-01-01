@@ -199,7 +199,9 @@ await caso('7) Tablero: cada máquina marca su casilla y se ven las marcas de an
   check(/BSL · FLEJADORA BSL/.test(areas) && !/Cam|Dim|Bsl/.test(areas), 'el registro dice el área correcta');
   await e.page.evaluate(() => window.mtPmReset());
   await quieto(e);
-  check(await hechas() === '' && nube.de('pmChecks').some(f => f.datos.record.board?.done?.['CAM:BC-1#2']), 'reiniciar el mes no borra la marca de la segunda BC-1');
+  // Desde la etapa 4 «Reiniciar mes» quita solo las marcas: los chequeos guardados son el registro y se quedan.
+  const conChequeo = ['BSL:ELEVADOR', 'BSL:FLEJADORA', 'CAM:FLEJADORA', 'DIM:FLEJADORA-2', 'DIM:HORNO-5', 'DIM:SELLADORA M1', 'EXT1:FUELLADORA 1', 'EXT1:SILO 3', 'IMP:IMP-2'].sort().join();
+  check(await hechas() === conChequeo && nube.de('pmChecks').some(f => f.datos.record.board?.done?.['CAM:BC-1#2']), 'reiniciar el mes no borra la marca de la segunda BC-1');
   errores(e);
   await cerrar(e);
 });
@@ -602,9 +604,11 @@ await caso('18) Memoria llena al pasar de tabla: el choque no se pierde', async 
 
 await caso('19) Tablero del mes: dos equipos sin red suman sus marcas y lo quitado sigue quitado', async () => {
   const nube = new Nube(), a = await equipo(nube, { sesion: true }), b = await equipo(nube, { sesion: true });
-  const marcar = async (e, ...ids) => { await e.ir('mtCalendar'); for (const id of ids) await e.page.evaluate(x => document.querySelector(`#mtPmPlant [data-id="${x}"]`).click(), id); await espera(5); };
-  const hechas = async e => [...new Set((await e.db()).pmChecks.filter(x => x._syncKind === 'pmBoard').flatMap(x => Object.keys(x.board.done)))].sort().join();
-  const todos = async () => { for (const e of [a, b, a, b]) await quieto(e); return [await hechas(a), await hechas(b), ...nube.de('pmChecks').map(f => Object.keys(f.datos.record.board.done).sort().join())].join(' | '); };
+  // Desde la etapa 4 cada marca es un registro. Tocar una hecha abre su detalle y ahí se quita.
+  const marcar = async (e, ...ids) => { await e.ir('mtCalendar'); for (const id of ids) await e.page.evaluate(x => { document.querySelector(`#mtPmPlant [data-id="${x}"]`).click(); if (document.querySelector('#modal.open')) document.querySelector('#modal [data-quitar]').click(); }, id); await espera(5); };
+  const hechas = async e => { await e.ir('mtCalendar'); return e.page.evaluate(() => [...document.querySelectorAll('#mtPmPlant .is-done')].map(x => x.dataset.id).sort().join()); };
+  const enNube = () => nube.de('pmChecks').map(f => f.datos.record).filter(r => !r.baja).map(r => r.maquinaId).sort().join();
+  const todos = async () => { for (const e of [a, b, a, b]) await quieto(e); return [await hechas(a), await hechas(b), enNube()].join(' | '); };
   await marcar(a, 'CAM:BK-1', 'CAM:BK-2');
   let r = await todos();
   check(r === Array(3).fill('CAM:BK-1,CAM:BK-2').join(' | '), 'punto de partida: ' + r);
@@ -626,11 +630,6 @@ await caso('19) Tablero del mes: dos equipos sin red suman sus marcas y lo quita
   nube.envios.length = 0;
   await todos();
   check(nube.envios.length === 0, 'y no se lo pasan uno al otro');
-  // Una versión anterior quita una marca sin dejar hora: si aquí no cambió nada, se respeta.
-  const f = nube.de('pmChecks')[0], t = new Date(Date.now() + 2000).toISOString(), { 'CAM:BK-2': _fuera, ...done } = f.datos.record.board.done;
-  nube.filas.set(f.id, { ...f, actualizado_en: t, datos: { ...f.datos, record: { ...f.datos.record, board: { ...f.datos.record.board, done } }, clientUpdatedAt: t } });
-  r = await todos();
-  check(!/CAM:BK-2/.test(r), 'lo que quitó una versión anterior sigue quitado: ' + r);
   // Deshacer el quitar la regresa en los dos.
   await marcar(a, 'CAM:BK-3'); await quieto(a); await quieto(b);
   await a.page.evaluate(() => window.undoLastChange());

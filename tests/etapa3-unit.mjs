@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 const dir = await mkdtemp(join(tmpdir(), 'chiaplast-etapa3-'));
 const entrada = join(dir, 'entrada.js'), out = join(dir, 'modulos.mjs');
-const modulos = ['domain/catalogo.js', 'domain/uuid.js', 'data/registros.js', 'data/conversion.js', 'data/limpieza.js', 'data/cambio-tabla.js', 'data/ventanas.js', 'core/deshacer.js', 'features/weekly-import.js', 'domain/production.js'];
+const modulos = ['domain/catalogo.js', 'domain/uuid.js', 'data/registros.js', 'data/conversion.js', 'data/limpieza.js', 'data/cambio-tabla.js', 'data/ventanas.js', 'core/deshacer.js', 'features/weekly-import.js', 'domain/production.js', 'domain/preventivos.js'];
 await writeFile(entrada, modulos.map(m => `export * from ${JSON.stringify(resolve('src', m))};`).join('\n') + `\nexport { state } from ${JSON.stringify(resolve('src/core/state.js'))};\nexport { syncMachines, allMachineIds } from ${JSON.stringify(resolve('src/domain/machines.js'))};`);
 // Las librerías de pantalla no hacen falta para la lógica.
 await writeFile(join(dir, 'nada.js'), 'export default class{}\nexport class jsPDF{}\nexport const createClient=null;');
@@ -72,11 +72,11 @@ test('tablero: las 101 casillas son las de Informes y las marcas de antes se sig
   assert.deepEqual(PM_ITEMS.map(i => i.id).sort(), CATALOGO.maquinas.filter(m => !m.fuera).map(m => m.id).sort());
   assert.deepEqual(PM_LAYOUT.map(z => z.title), ['CAM', 'DIM', 'BSL', 'Extrusión 1', 'Extrusión 2']);
   const viejas = ['CAM:IMP-1', 'DIM:SELLADORA-1', 'DIM:HORNO-M-4', 'DIM:FLEJADORA-1', 'BSL:ELEVADOR', 'EXT1:RF', 'EXT1:RF 2', 'EXT1:FUELLADORA', 'CAM:BC-1#2'], hechas = Object.fromEntries(viejas.map((k, i) => [k, { d: '2026-12-0' + (i + 1), t: 1 }]));
-  const vistas = PM_ITEMS.filter(i => M.marcaDe(hechas, i)).map(i => i.name);
+  const del = h => M.estadoDelMes(M.preventivos([{ id: 'board:2026-12', _syncKind: 'pmBoard', month: '2026-12', board: { v: 1, done: h } }]), '2026-12'), ver = h => { const e = del(h); return PM_ITEMS.filter(i => e.get(i.id)?.hecho).map(i => i.name); };
+  const vistas = ver(hechas);
   assert.deepEqual(vistas.sort(), ['ELEVADOR', 'FLEJADORA-1', 'FUELLADORA 1', 'HORNO-4', 'IMP-1', 'RF-1', 'RF-2', 'SELLADORA M1']);
   const hoy = M.marcasActuales(hechas);
   assert.equal(Object.keys(hoy).length, 9); assert.deepEqual(hoy['CAM:BC-1#2'], hechas['CAM:BC-1#2']);
-  const rf = PM_ITEMS.find(i => i.id === 'EXT1:RF-1'); M.quitarMarca(hechas, rf); assert.equal(M.marcaDe(hechas, rf), undefined); assert.ok(hechas['EXT1:RF 2']);
 });
 
 test('lista personalizada en la 1.3.0: se junta, nada desconocido se pierde y las nuevas entran', () => {

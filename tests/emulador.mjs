@@ -90,6 +90,21 @@ try {
   ok(!!await tocarTexto(/^(ok|aceptar)$/i), 'pregunta antes de restaurar'); await espera(9000); a.cerrar();
   a = await abrir(); ok(await a.ev(DB + ".kanban.length") === 1, 'restaurado: queda lo del archivo');
   intenta('shell', `run-as ${P} kill -9 $(pidof ${P})`); a.cerrar(); await espera(800); a = await abrir(); ok(await a.ev(DB + ".kanban.length") === 1, 'cerrada a la fuerza justo después: sigue restaurado');
+
+  /* Traer los preventivos de Informes con el selector de Android */
+  adb('push', 'tests/datos/preventivos-ejemplo.json', '/sdcard/Download/Chiaplast/Preventivos-Informes-20270108-1800.json');
+  const registros = DB + ".pmChecks.filter(r=>r.v===1).length", elegirPreventivos = async () => {
+    await a.ev("document.querySelector('.nav button[data-view=\"mtPreventive\"]').click();1"); await espera(500);
+    await a.tocar('#mtPreventive .pv-cabeza .btn'); await espera(5000);
+    return !!await tocarTexto(/^Preventivos-Informes/);
+  };
+  ok(await elegirPreventivos(), 'el selector de Android encuentra el archivo de Informes'); await espera(4000);
+  ok(await a.ev("document.getElementById('modalTitle').textContent") === 'Preventivos de Informes' && await a.ev(registros) === 0, 'enseña qué trae y todavía no guarda');
+  await a.ev("document.getElementById('recibirGuardar').click();document.getElementById('recibirListo').click();1");
+  const traidos = await a.ev(registros); ok(traidos === 7, 'quedan los 7 registros: ' + traidos);
+  ok(await elegirPreventivos(), 'se elige otra vez'); await espera(4000);
+  ok(await a.ev("document.getElementById('recibirGuardar').disabled"), 'el mismo archivo no agrega nada');
+  intenta('shell', `run-as ${P} kill -9 $(pidof ${P})`); a.cerrar(); await espera(800); a = await abrir(); ok(await a.ev(registros) === 7, 'cerrada a la fuerza: los preventivos siguen');
   console.log('\n' + n + ' comprobaciones en Android OK'); process.exit(0);
 } catch (e) {
   console.error(e); info('pantalla: ' + textos(pantalla()));

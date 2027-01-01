@@ -1,5 +1,6 @@
 // Fotos de las pantallas con datos inventados, para revisar el aspecto. Uso: node tests/fotos.mjs <prefijo>
 // En GitHub no se pueden descargar archivos desde todos lados: la foto sale en el registro como texto (base64).
+import { readFile } from 'node:fs/promises';
 import { preparar } from './apoyo/navegador.mjs';
 const { equipo } = await preparar('fotos');
 const prefijo = process.argv[2] || 'ahora';
@@ -24,5 +25,23 @@ for (const [tam, ancho, alto] of [['tel', 412, 892], ['pc', 1280, 800]]) {
   if (tam === 'tel') { await e.page.evaluate(() => toggleMobileMenu()); await foto(e.page, 'tel-menu'); }
   if (tam === 'pc') { await e.ir('dashboard'); await e.page.evaluate(() => toggleDarkMode()); await foto(e.page, 'pc-oscuro'); }
   await e.context.close();
+  // Etapa 4: preventivos traídos de Informes. La versión de antes no los conoce.
+  const p = await equipo(undefined, { fecha: '2027-01-15T10:00', ancho, alto });
+  if (await p.page.evaluate(() => typeof traerPreventivos === 'function')) {
+    await p.page.evaluate(() => { document.getElementById('bootLoader')?.remove(); document.getElementById('chiaplastAuthGate').hidden = true; });
+    await p.ir('mtPreventive');
+    await p.page.setInputFiles('#mtPmArchivo', { name: 'Preventivos-Informes-20270108-1800.json', mimeType: 'application/json', buffer: await readFile('tests/datos/preventivos-ejemplo.json') });
+    await p.page.waitForFunction(() => document.getElementById('recibirGuardar'));
+    await foto(p.page, tam + '-traer-preventivos');
+    await p.tocar('recibirGuardar'); await p.tocar('recibirListo');
+    await p.page.evaluate(() => document.getElementById('mtPmRows').closest('.card').scrollIntoView());
+    await foto(p.page, tam + '-ultimas-ejecuciones');
+    await p.page.evaluate(() => { [...document.querySelectorAll('#mtPmRows tr')].find(t => /BM-1/.test(t.textContent)).click(); });
+    await foto(p.page, tam + '-detalle-preventivo');
+    await p.page.evaluate(() => closeModal());
+    await p.ir('mtCalendar'); await p.page.evaluate(() => { closeMobileMenu(); scrollTo(0, 0); });
+    await foto(p.page, tam + '-tablero-no-liberada', true);
+  }
+  await p.context.close();
 }
 process.exit(0);

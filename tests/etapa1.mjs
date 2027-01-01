@@ -128,7 +128,7 @@ async function equipo(nube, { sesion = false, guardado = {} } = {}) {
   const a = await equipo(new Nube());
   await a.persona("Persona D'Uno");
   await a.evento('falla de prueba ñ 🔧');
-  await a.page.evaluate(() => { document.getElementById('mtTaskTitle').value = 'tarea'; window.mtAddTask(); window.togglePreventiveMachine('BM-1', true); });
+  await a.page.evaluate(() => { document.getElementById('mtTaskTitle').value = 'tarea'; window.mtAddTask(); window.togglePreventiveMachine('BM-1', true); localStorage.setItem('chiaplast-preventive-checklist-v1:2026-12-01', '{"BM-2":true}'); }); // la lista que dejaban las versiones anteriores
   const texto = await a.respaldo(), dbA = await a.db();
   const b = await equipo(new Nube());
   const antes = await b.todo();
@@ -141,7 +141,8 @@ async function equipo(nube, { sesion = false, guardado = {} } = {}) {
   check(/antes_de_restaurar/.test((await copia).suggestedFilename()) && b.preguntas.length === 1, 'antes de restaurar pregunta y descarga una copia');
   check(JSON.stringify(await b.db()) === JSON.stringify(dbA), 'B queda con el mismo contenido que A');
   const lista = await b.page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('chiaplast-preventive-checklist')).length);
-  check(lista === 1, 'también viaja la lista de preventivos del Dashboard');
+  check(lista === 1, 'también viaja la lista de antes del Dashboard');
+  check((await b.db()).pmChecks.some(r => r.origen === 'mano' && r.machine === 'BM-1'), 'y lo marcado hoy en el Dashboard va en la base');
   await a.context.close(); await b.context.close();
 }
 
