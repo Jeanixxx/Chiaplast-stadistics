@@ -11,7 +11,9 @@ import { calcularFinanciero } from '../domain/finanzas.js';
 
 import { MACHINES, iso } from '../domain/machines.js';
 
-import { downtimeMinutes, eventsInPeriod } from '../domain/production.js';
+import { CLASES, esFalla, leerCuenta } from '../domain/paros.js';
+
+import { downtimeMinutes, eventsInPeriod, periodRange } from '../domain/production.js';
 
 
 // ================= JUSTIFICACIÓN FINANCIERA DE COMPRAS =================
@@ -39,10 +41,10 @@ const horasPropias=()=>!!document.getElementById('finHorasHombre')?.value && sta
 
 /** De dónde salen las horas, para decirlo en pantalla. */
 function textoHoras(){
-  const {de,maquina,nota}=state.finHoras, otra='Para usar los paros de la máquina elegida, toca «Usar horas reales del periodo».';
+  const {de,maquina,nota}=state.finHoras, otra='Para usar las fallas de la máquina elegida, toca «Usar horas reales del periodo».';
   if(nota) return nota;
   if(!document.getElementById('finHorasHombre')?.value) return '';
-  return de==='paros'?`Horas de paro tomadas de los paros de ${maquina}.`:de==='mano'?'Horas de paro escritas a mano. '+otra
+  return de==='paros'?`Horas guardadas antes, tomadas de los paros de ${maquina}. Para ponerlas al día con las fallas del periodo, toca «Usar horas reales del periodo».`:de==='mano'?'Horas de paro escritas a mano. '+otra
     :'Horas de paro guardadas antes: revisa que sean de esta máquina. '+otra;
 }
 
@@ -53,8 +55,11 @@ export function usarHorasRealesFin(showToast){
     return;
   }
   const period=services.getDashPeriod();
-  const evs=eventsInPeriod(machine, period, false, state.dashRefDate);
-  const mins=downtimeMinutes(evs);
+  // Comprar la refacción evita una falla, no un preventivo: solo cuentan las horas de las fallas.
+  const todos=eventsInPeriod(machine, period, false, state.dashRefDate), cuenta=leerCuenta(state.db), evs=todos.filter(e=>esFalla(e.clase,cuenta));
+  const mins=downtimeMinutes(evs), otros=todos.filter(e=>!evs.includes(e)), sinDuracion=evs.filter(e=>!(Number(e.minutes)>0)).length;
+  const {start,end}=periodRange(period, state.dashRefDate), fechas=period==='day'?'el '+iso(start):'del '+iso(start)+' al '+iso(end);
+  const deFallas=evs.length+(evs.length===1?' falla':' fallas');
   const hours=+(mins/60).toFixed(2);
   const el=document.getElementById('finHorasHombre');
   state.finHoras={de:'paros',maquina:machine,vista:machine};
@@ -64,10 +69,11 @@ export function usarHorasRealesFin(showToast){
     el.style.backgroundColor='#e6f1dc';
     setTimeout(()=>{ el.style.backgroundColor=''; },1500);
   }
-  state.finHoras.nota=hours>0?`Horas de paro: ${hours} h de ${evs.length} evento(s) de ${machine} en el periodo.`
-    :`${machine} no tiene paros registrados en el periodo: escribe las horas a mano.`;
+  const aparte=otros.length?` ${otros.length===1?'1 paro que no es falla no se contó':otros.length+' paros que no son falla no se contaron'} (${[...new Set(otros.map(e=>CLASES[e.clase].toLowerCase()))].join(', ')}).`:'';
+  state.finHoras.nota=(hours>0?`Horas de paro: ${hours} h de ${deFallas} de ${machine}, ${fechas}.`+(sinDuracion?` ${sinDuracion} sin duración anotada.`:'')
+    :`${machine} no tiene ${!todos.length?'paros registrados':evs.length?'fallas con duración':'fallas registradas'} ${fechas}: escribe las horas a mano.`)+aparte;
   if(showToast!==false){
-    toast(hours>0?(hours+' h reales · '+evs.length+' evento(s) en el periodo'):'Sin paros en el periodo: escribe las horas a mano');
+    toast(hours>0?(hours+' h reales · '+deFallas+' en el periodo'):'Sin horas de falla en el periodo: escribe las horas a mano');
   }
   renderFinanciero();
 }
@@ -78,6 +84,9 @@ export function onFinHorasChange(){
   state.finHoras={de,maquina:'',vista:document.getElementById('finMachine')?.value||''};
   renderFinanciero();
 }
+
+/** Las horas de los paros son de todas las fallas del periodo, no de una. */
+const alcanceAhorro=()=>state.finHoras.de==='paros'?' con las horas de falla del periodo.':' por evento.';
 
 const pesos=n=>n==null?'—':'$'+n.toLocaleString('es-MX');
 
@@ -317,7 +326,7 @@ export async function exportarFinancieroPDF(){
     const pct=state.finData.costoTotal>0?((state.finData.costoRefaccion/state.finData.costoTotal)*100).toFixed(1):'0';
     doc.setFontSize(11);
     doc.text('Recomendacion: la refaccion representa el '+pct+'% del costo total de falla.',40,y); y+=16;
-    doc.text('Ahorro estimado al tener stock: $'+state.finData.ahorro.toLocaleString('es-MX')+' por evento.',40,y);
+    doc.text('Ahorro estimado al tener stock: $'+state.finData.ahorro.toLocaleString('es-MX')+alcanceAhorro(),40,y);
     await descargarArchivo('justificacion_compras_'+(state.finData.machine||'general')+'_'+iso(new Date())+'.pdf',doc.output('blob'),'PDF con gráficas generado');
   }catch(err){
     console.error(err);
@@ -343,7 +352,7 @@ COSTO TOTAL REAL: $${state.finData.costoTotal.toLocaleString('es-MX')}${state.fi
 
 RECOMENDACION:
 La refaccion es el ${state.finData.costoTotal>0?((state.finData.costoRefaccion/state.finData.costoTotal)*100).toFixed(1):0}% del costo total de falla.
-Ahorro estimado con stock preventivo: $${state.finData.ahorro.toLocaleString('es-MX')} por evento.`;
+Ahorro estimado con stock preventivo: $${state.finData.ahorro.toLocaleString('es-MX')}${alcanceAhorro()}`;
   if(navigator.clipboard?.writeText){
     navigator.clipboard.writeText(texto).then(()=>toast('Resumen copiado')).catch(()=>fallbackCopy(texto));
   } else fallbackCopy(texto);

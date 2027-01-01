@@ -331,14 +331,14 @@
     <div class="card">
       <div class="section-title">Indicadores de condición — <span id="predMachine">BSL-1</span></div>
       <div class="grid layout3" id="conditionCards"></div>
-      <div class="notice mt">Modelo inicial: umbrales operativos. Las predicciones de abajo usan historial + clasificación semántica (sin sensores IoT).</div>
+      <div class="notice mt">Modelo inicial: umbrales operativos. Las predicciones de abajo usan las fallas registradas + clasificación semántica (sin sensores IoT).</div>
     </div>
     
   </div>
 
   <div class="card mt">
     <div class="section-title">Predicciones avanzadas (recurrencia por máquina + componente)</div>
-    <p class="muted" style="font-size:13px;margin:0 0 10px">Estima riesgo cuando el tiempo desde el último evento se acerca o supera el intervalo histórico medio del mismo componente. Respeta el área del panel izquierdo.</p>
+    <p class="muted" style="font-size:13px;margin:0 0 10px">Estima riesgo cuando el tiempo desde la última falla se acerca o supera el intervalo medio del mismo componente. Solo cuentan las fallas; los preventivos no. Lo que aquí sale en riesgo alto o medio es lo que avisa el Dashboard.</p>
     <div class="formgrid">
       <div class="field"><label>Días de historial (entrenamiento)</label>
         <select id="predHistDays" onchange="renderPrediccionesAvanzadas()">
@@ -358,7 +358,7 @@
       </div>
       <div class="field"><label>Solo correctivos</label>
         <select id="predOnlyCorrectivo" onchange="renderPrediccionesAvanzadas()">
-          <option value="0">Todos los eventos</option>
+          <option value="0">Todos los eventos (solo en patrón y señales)</option>
           <option value="1" selected>Solo correctivo / falla</option>
         </select>
       </div>
@@ -373,7 +373,7 @@
     <div class="mt" id="predAlertList"></div>
     <div style="overflow:auto" class="mt">
       <table>
-        <thead><tr><th>Máquina</th><th>Componente</th><th>Último evento</th><th>Intervalo medio</th><th>Días desde último</th><th>Riesgo</th><th>Confianza</th><th>Eventos</th></tr></thead>
+        <thead><tr><th>Máquina</th><th>Componente</th><th>Última falla</th><th>Intervalo medio</th><th>Días desde última</th><th>Riesgo</th><th>Confianza</th><th>Fallas</th></tr></thead>
         <tbody id="predTableAvanzada"></tbody>
       </table>
     </div>
@@ -387,7 +387,7 @@
     </div>
     <div class="card">
       <div class="section-title">Predicción simple por máquina</div>
-      <p class="muted" style="font-size:13px">Intervalo medio entre cualquier evento de la máquina (≥3).</p>
+      <p class="muted" style="font-size:13px">Intervalo medio entre las fallas de cada máquina (≥3), con todo su historial. De la más urgente a la menos.</p>
       <div id="predNextFailList"></div>
     </div>
   </div>
@@ -704,8 +704,8 @@ Ejemplo:
   </div>
 
   <div class="grid layout3 mt">
-    <div class="card kpi"><div class="label">Trabajos en el periodo</div><div class="value" id="teamKpiJobs">0</div><div class="sub">Historial + OT del periodo</div></div>
-    <div class="card kpi"><div class="label">Horas totales invertidas</div><div class="value" id="teamKpiHours">0</div><div class="sub">Suma de tiempos de intervención</div></div>
+    <div class="card kpi"><div class="label">Trabajos en el periodo</div><div class="value" id="teamKpiJobs">0</div><div class="sub">Paros, órdenes y preventivos, cada uno una vez</div></div>
+    <div class="card kpi"><div class="label">Horas totales invertidas</div><div class="value" id="teamKpiHours">0</div><div class="sub" id="teamKpiHoursSub">Cada trabajo una vez</div></div>
     <div class="card kpi"><div class="label">Dificultad media</div><div class="value" id="teamKpiDiff">—</div><div class="sub">1 Baja · 2 Media · 3 Alta · 4 Crítica</div></div>
   </div>
 
@@ -937,7 +937,7 @@ Ejemplo:
       </div>
       <button class="btn" onclick="usarHorasRealesFin()">Usar horas reales del periodo</button>
     </div>
-    <p class="muted" style="font-size:13px;margin:10px 0 0">Compara el costo de comprar la refacción vs. el costo real de una falla (mano de obra de una persona + producción perdida + multas). Usa el periodo de la barra de arriba para estimar horas reales.</p>
+    <p class="muted" style="font-size:13px;margin:10px 0 0">Compara el costo de comprar la refacción vs. el costo real de una falla (mano de obra de una persona + producción perdida + multas). «Usar horas reales» suma las horas de las fallas de la máquina en el periodo de la barra de arriba; los preventivos no se suman.</p>
     <p id="finNota" class="muted" style="font-size:13px;margin:6px 0 0"></p>
   </div>
 

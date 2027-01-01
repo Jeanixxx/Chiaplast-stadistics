@@ -7,17 +7,19 @@ import { state } from '../core/state.js';
 
 import { descargarArchivo, esc, toast } from '../core/ui.js';
 
-import { MACHINES, filaDe, isAllAreas, iso, nombreArea } from '../domain/machines.js';
+import { MACHINES, isAllAreas, iso, nombreArea, parseLocalDate } from '../domain/machines.js';
 
 import { cuantasDelMes, preventivos } from '../domain/preventivos.js';
 
-import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes, textoFueraDeLista } from '../domain/production.js';
+import { CLASES, HORAS_SUPUESTAS, leerCuenta } from '../domain/paros.js';
+
+import { componenteDe } from '../domain/predictions.js';
+
+import { diasDe, downtimeMinutes, eventsInPeriod, numerosDe, periodRange, textoFueraDeLista } from '../domain/production.js';
 
 import { mToDisplay } from './meals.js';
 
-import { TEAM, collectPersonJobs, personStats } from './team.js';
-
-import { machineFilter } from './weekly-import.js';
+import { TEAM, collectPersonJobs, personStats, textoHorasDe, trabajosDelPeriodo } from './team.js';
 
 
 
@@ -29,7 +31,7 @@ export function fillReportMachineSelect(){
   const sel=document.getElementById('reportMachine');
   if(!sel)return;
   const cur=sel.value;
-  sel.innerHTML='<option value="">Todas ('+(isAllAreas()?'toda la planta':nombreArea(state.currentArea))+')</option>'+MACHINES().map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  sel.innerHTML='<option value="">'+esc(state.selectedMachine?'La del filtro de arriba: '+state.selectedMachine:'Todas ('+(isAllAreas()?'toda la planta':nombreArea(state.currentArea))+')')+'</option>'+MACHINES().map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('');
   if([...sel.options].some(o=>o.value===cur))sel.value=cur;
 }
 
@@ -38,12 +40,27 @@ function tempCanvas(w,h){
   document.body.appendChild(c);return c;
 }
 
+const PERIODOS={day:'Día',week:'Semana',month:'Mes'};
+const medida=(n,decimales,unidad)=>n===null?'sin dato':n.toFixed(decimales)+unidad;
+
+/** Cómo se contó, con lo que la planta todavía no confirma dicho como supuesto. maquinas: las de numerosDe. */
+function comoSeConto(maquinas){
+  const cuenta=leerCuenta(state.db), supuesto=' (supuesto, falta confirmar)', areas=[...new Set(maquinas.filter(m=>!m.soloSuma).map(m=>m.area))];
+  const conocidas=areas.filter(a=>cuenta.horas[a]), faltan=areas.filter(a=>!cuenta.horas[a]), nombres=l=>l.map(a=>nombreArea(a)||'Sin área').join(', ');
+  return 'Cómo se contó: '+[
+    ...conocidas.map(a=>nombres([a])+' trabaja '+cuenta.horas[a]+' h por día (confirmado)'),
+    ...(faltan.length?[HORAS_SUPUESTAS+' h por día en '+nombres(faltan)+supuesto]:[]),
+    (cuenta.mismoDia==='una'?'varias fallas del mismo día en una máquina son una':'dos fallas el mismo día son dos')+(cuenta.confirmado.mismoDia?'':supuesto),
+    'un apagón suma horas de paro y '+(cuenta.apagonEsFalla?'sí':'no')+' es falla'+(cuenta.confirmado.apagon?'':supuesto)
+  ].join('; ')+'. Lo que se marcó como repetido cuenta una vez.';
+}
+
 export async function descargarInforme(){
   const status=document.getElementById('reportStatus');
   if(!status){ toast('No se encontró el panel de informes'); return; }
   status.textContent='Generando informe…';
   try{
-  const machine=document.getElementById('reportMachine')?.value||'';
+  const machine=document.getElementById('reportMachine')?.value||state.selectedMachine||''; // sin elegir aquí, la del filtro de arriba: lo mismo que se ve en pantalla
   const chk=id=>!!document.getElementById(id)?.checked;
   const incDash=chk('reportIncDash');
   const incMach=chk('reportIncMach');
@@ -57,34 +74,37 @@ export async function descargarInforme(){
   const W=doc.internal.pageSize.getWidth();
   let y=50;
   const ensureSpace=(need)=>{ if(y+need>780){ doc.addPage(); y=50; } };
+  const parrafo=(texto,sangria=40)=>{ doc.splitTextToSize(texto,W-40-sangria).forEach(t=>{ensureSpace(14);doc.text(t,sangria,y);y+=14;}); };
+  const {start,end}=periodRange(period, ref), desde=iso(start), hasta=iso(end), ids=machine?[machine]:undefined;
   const areaTxt=isAllAreas()?'Toda la planta':nombreArea(state.currentArea);
   const fuera=machine?'':textoFueraDeLista(period, ref);
   doc.setFontSize(16);doc.text('Informe de mantenimiento — '+(machine||('Área '+areaTxt)),40,y);
-  doc.setFontSize(10);y+=16;doc.text('Fecha de referencia: '+ref+' · Periodo: '+period,40,y);
+  doc.setFontSize(10);y+=16;doc.text('Fecha de referencia: '+ref+' · Periodo: '+PERIODOS[period]+(period==='day'?'':', del '+desde+' al '+hasta),40,y);
   y+=24;
 
   if(incDash){
     ensureSpace(80);
-    const evs=eventsInPeriod(machine||null, period, !machine, ref);
-    const mins=downtimeMinutes(evs);
-    const ms=machineFilter().filter(m=>!filaDe(m.id)?.fuera); // las que están por confirmar no cuentan
-    const totalMin=periodMinutes(period, ref);
-    const avgAvail=ms.length?(ms.reduce((a,m)=>{
-      const mm=downtimeMinutes(eventsInPeriod(m.id,period,false,ref));
-      return a+Math.max(0,100-(mm/totalMin*100));
-    },0)/ms.length):100;
+    const r=numerosDe(ids, period, ref), horas=min=>(min/60).toFixed(1)+' h', cuantas=r.maquinas.filter(m=>!m.soloSuma).length;
     doc.setFontSize(13);doc.text('Dashboard — KPIs',40,y);y+=16;
     doc.setFontSize(10);
-    doc.text('Disponibilidad promedio: '+avgAvail.toFixed(1)+'%',40,y);y+=14;
-    doc.text('Eventos en periodo: '+evs.length+' · Horas paro: '+(mins/60).toFixed(1)+' h · Máquinas en alcance: '+ms.length,40,y);y+=fuera?14:18;
-    if(fuera){ doc.text(fuera+' (máquinas sin dar de alta; no se suma al total)',40,y);y+=18; }
+    parrafo('Disponibilidad: '+medida(r.disponibilidad,1,' %')+(!r.dias?' (el periodo no ha empezado)':r.enCurso?' (hasta el '+r.hasta+')':'')+' · Máquinas en alcance: '+cuantas);
+    parrafo('Paro total: '+horas(r.total)+' en '+r.paros+(r.paros===1?' paro':' paros')+(r.paros?' ('+Object.entries(r.clases).filter(([,c])=>c.n).map(([k,c])=>CLASES[k].toLowerCase()+' '+horas(c.min)).join(', ')+')':''));
+    let mtbf=medida(r.mtbf,1,' días');
+    if(r.mtbf===null && period!=='month'){
+      const inicio=parseLocalDate(r.hasta); inicio.setDate(inicio.getDate()-89);
+      mtbf+=' en el periodo; en los últimos 90 días, '+medida(numerosDe(ids, period, ref, [iso(inicio),r.hasta]).mtbf,1,' días');
+    }
+    parrafo('Fallas: '+r.fallas+(r.sinDuracion?' ('+r.sinDuracion+' sin duración anotada)':'')+' · MTTR: '+medida(r.mttr,1,' h')+' · MTBF: '+mtbf);
+    if(fuera) parrafo(fuera+' (máquinas sin dar de alta; no se suma al total)');
+    parrafo(comoSeConto(r.maquinas));
+    y+=6;
   }
 
   if(incMach){
     ensureSpace(120);
     const evs=eventsInPeriod(machine||null, period, !machine, ref);
     const mins=downtimeMinutes(evs);
-    const byDay={};evs.forEach(x=>{const d=iso(eventDate(x));byDay[d]=(byDay[d]||0)+(Number(x.minutes)||0)/60;});
+    const byDay={};evs.forEach(x=>diasDe(x).forEach(({dia,min})=>{byDay[dia]=(byDay[dia]||0)+min/60;}));
     const days=Object.keys(byDay).sort();
     const freq={};evs.forEach(x=>{const k=x.desc||x.type;freq[k]=(freq[k]||0)+1;});
     const top=Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,6);
@@ -105,7 +125,8 @@ export async function descargarInforme(){
 
   if(incTeam){
     ensureSpace(120);
-    const ranking=TEAM().map(r=>{const jobs=collectPersonJobs(r[0],period,ref);const st=personStats(jobs);return Object.assign({name:r[0]},st);}).sort((a,b)=>b.hours-a.hours);
+    const todos=trabajosDelPeriodo(period,ref);
+    const ranking=TEAM().map(r=>{const jobs=collectPersonJobs(r[0],period,ref,todos);const st=personStats(jobs);return Object.assign({name:r[0]},st);}).sort((a,b)=>b.hours-a.hours);
     const cv=tempCanvas(900,Math.max(300,ranking.length*32||300));
     const ch=new Chart(cv,{type:'bar',data:{labels:ranking.length?ranking.map(p=>p.name):['Sin personal'],datasets:[{label:'Horas',data:ranking.length?ranking.map(p=>+p.hours.toFixed(2)):[0],backgroundColor:'#2b7cb8'}]},options:{indexAxis:'y',responsive:false,animation:false,scales:{x:{beginAtZero:true}}}});
     await new Promise(r=>setTimeout(r,80));
@@ -115,7 +136,7 @@ export async function descargarInforme(){
     const img=ch.toBase64Image();doc.addImage(img,'PNG',40,y,W-80,imgH);
     y+=imgH+14;
     doc.setFontSize(10);
-    ranking.forEach(p=>{ensureSpace(14);doc.text(p.name+': '+p.count+' trabajos · '+p.hours.toFixed(1)+' h',40,y);y+=13;});
+    ranking.forEach(p=>{ensureSpace(14);doc.text(p.name+': '+p.count+(p.count===1?' trabajo · ':' trabajos · ')+textoHorasDe(p),40,y);y+=13;});
     ch.destroy();cv.remove();
     y+=8;
   }
@@ -152,7 +173,7 @@ export async function descargarInforme(){
     const evs=eventsInPeriod(machine||null, period, !machine, ref);
     const byComp={};
     evs.forEach(e=>{
-      const c=e.componente&&e.componente!=='No especificado'?e.componente:(e.clasificacion||e.type||'Otro');
+      const c=componenteDe(e.paro_)||e.clasificacion||e.type||'Otro';
       byComp[c]=(byComp[c]||0)+1;
     });
     const labels=Object.keys(byComp).sort((a,b)=>byComp[b]-byComp[a]).slice(0,10);

@@ -14,11 +14,12 @@ import { iso } from '../domain/machines.js';
 
 import { estadoDelMes, preventivos } from '../domain/preventivos.js';
 
-import { eventDate, periodRange } from '../domain/production.js';
+import { enFechas, esFalla, leerCuenta } from '../domain/paros.js';
+
+import { parosActuales, periodRange } from '../domain/production.js';
 
 const el = id => document.getElementById(id);
 const cuantos = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
-const esFalla = tipo => /CORRECTIVO|FALLA|FALLO/i.test(tipo || ''); // la misma lista que «Solo correctivos» en Predictivo
 
 /** Máquina de la Base de máquinas a la que apunta una caja del plano; undefined si se quitó o no existe. */
 function filaDelPlano(id) {
@@ -28,9 +29,9 @@ function filaDelPlano(id) {
 
 /** Lo que la app sabe de cada máquina en el periodo elegido: nombre -> {fallas, otros, ots}. Las OT abiertas cuentan sin importar su fecha, como en la Ficha. */
 function datosPorMaquina() {
-  const { start, end } = periodRange(services.getDashPeriod(), state.dashRefDate), datos = new Map();
+  const { start, end } = periodRange(services.getDashPeriod(), state.dashRefDate), datos = new Map(), cuenta = leerCuenta(state.db);
   const de = code => { if (!datos.has(code)) datos.set(code, { fallas: 0, otros: 0, ots: 0 }); return datos.get(code); };
-  (state.db.events || []).forEach(x => { const d = eventDate(x); if (x.machine && d >= start && d <= end) de(x.machine)[esFalla(x.type) ? 'fallas' : 'otros']++; });
+  enFechas(parosActuales().paros, iso(start), iso(end)).forEach(({ paro: { evento, clase } }) => { if (evento.machine) de(evento.machine)[esFalla(clase, cuenta) ? 'fallas' : 'otros']++; });
   (state.db.workOrders || []).forEach(x => { if (x.machine && x.status !== 'Cerrada') de(x.machine).ots++; });
   return datos;
 }
