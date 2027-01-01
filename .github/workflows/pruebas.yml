@@ -66,8 +66,14 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       # Incluye unitarias, respaldo, humo y etapas 1 a 3. Usan una nube falsa; no se conectan a Supabase.
+      # En paralelo y hasta el final: si una falla, las demás también dicen su resultado.
       - name: Run tests
-        run: npm test
+        run: |
+          mkdir -p /tmp/salida; mal=0
+          npm run test:unit || mal=1
+          for t in smoke etapa1 etapa2 etapa3 plano; do node tests/$t.mjs > /tmp/salida/$t.txt 2>&1 & echo "$! $t" >> /tmp/salida/lista; done
+          while read -r p t; do wait "$p" || { mal=1; echo "FAIL $t"; }; done < /tmp/salida/lista
+          cat /tmp/salida/*.txt; exit $mal
 
       # Lo que se entrega para probar no se conecta a la nube de trabajo. Se arma después de las pruebas, que usan la compilación normal.
       - name: Build test web app

@@ -595,7 +595,8 @@ async function cambiarDeTabla() {
     lastSnapshot = snapshotNow();
     escucharCambios();
     services.render();
-    toast(r.choques.length ? r.choques.length + ' registro(s) sin subir de este equipo chocan con la nube. Revísalos en Base de máquinas.' : 'Este equipo ya usa la tabla nueva de la nube', r.choques.length ? 'err' : undefined);
+    // Si hay un aviso a la vista (por ejemplo «Respaldo juntado»), el de la tabla nueva no lo tapa; los choques sí, porque piden algo.
+    if (r.choques.length || !document.getElementById('toast')?.classList.contains('show')) toast(r.choques.length ? r.choques.length + ' registro(s) sin subir de este equipo chocan con la nube. Revísalos en Base de máquinas.' : 'Este equipo ya usa la tabla nueva de la nube', r.choques.length ? 'err' : undefined);
   }
 
 let otraVuelta = false; // alguien pidió sincronizar mientras corría una vuelta
