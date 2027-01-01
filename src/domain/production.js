@@ -6,6 +6,8 @@ import { MACHINE_TARGETS, allMachineIds, enAlcance, filaDe, isAllAreas, iso, par
 
 import { armarParos, enFechas, horasDeArea, indicadores, leerCuenta } from './paros.js';
 
+import { numerosAnteriores, porQueCambio } from './numeros-anteriores.js';
+
 import { SIN_PRECISAR, kgDe } from './catalogo.js';
 
 state.finData = {
@@ -100,10 +102,16 @@ export const diasDe=ev=>ev.trozos||[{dia:iso(eventDate(ev)),min:Number(ev.minute
 
 /** Paro total, MTTR, MTBF y disponibilidad (ver indicadores). ids: máquinas; sin ids, la elegida o las del área. fechas: [desde, hasta] en vez del periodo. */
 export function numerosDe(ids, period, refDate, fechas){
-  const maquinas=(ids||(state.selectedMachine?[state.selectedMachine]:[...enAlcance()])).map(id=>({id, area:filaDe(id)?.area||'', soloSuma:id===SIN_PRECISAR}));
-  const [desde,hasta]=fechas||fechasDe(period, refDate), cuenta=leerCuenta(state.db);
-  return {...indicadores({paros:parosActuales().paros, maquinas, desde, hasta, hoy:iso(new Date()), cuenta}), cuenta, maquinas, desde, hastaPeriodo:hasta};
+  const maquinas=[...new Set(ids||(state.selectedMachine?[state.selectedMachine]:enAlcance()))].map(id=>({id, area:filaDe(id)?.area||'', soloSuma:id===SIN_PRECISAR}));
+  const [desde,hasta]=fechas||fechasDe(period, refDate), cuenta=leerCuenta(state.db), {porMaquina}=parosActuales();
+  return {...indicadores({paros:maquinas.flatMap(m=>porMaquina.get(m.id)||[]), maquinas, desde, hasta, hoy:iso(new Date()), cuenta}), cuenta, maquinas, desde, hastaPeriodo:hasta};
 }
+
+/** Los mismos números como los daba la 1.5.0. n: lo que devolvió numerosDe. Solo para enseñarlos junto a los nuevos. */
+export const numerosDeAntes=n=>numerosAnteriores(state.db.events, new Set(n.maquinas.map(m=>m.id)), n.desde, n.hastaPeriodo);
+
+/** Qué regla movió ese número (ver porQueCambio). */
+export const razonesDe=(que, n)=>porQueCambio({que, eventos:state.db.events, paros:parosActuales().paros, maquinas:n.maquinas, desde:n.desde, hasta:n.hastaPeriodo, hoy:iso(new Date()), cuenta:n.cuenta});
 
 /** Paros del periodo que no entran en ningún total: su máquina no está en la Base de máquinas, o no traen máquina. */
 export function fueraDeLista(period, refDate){

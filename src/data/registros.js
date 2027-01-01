@@ -12,8 +12,8 @@ import { idFijo, idPersona } from '../domain/uuid.js';
 export const COLECCIONES = ['events', 'workOrders', 'pm', 'machines', 'catalogo', 'cards', 'chassis', 'parts', 'negligencia', 'history',
   'kanban', 'reminders', 'technicalNotes', 'dailyChecks', 'pmChecks', 'meal.employees', 'meal.historial', 'meal.semanaActual'];
 
-/** Ajustes que viajan como un solo registro. config.finanzas vive fuera de la base (SL_FIN_CONFIG). */
-export const AJUSTES = { 'config.keywords': 'keywords', 'config.crew': 'crew', 'config.meal': 'meal.config' };
+/** Ajustes que viajan como un solo registro. config.finanzas vive fuera de la base (SL_FIN_CONFIG). config.cuenta: cómo se cuentan los paros (domain/paros.js). */
+export const AJUSTES = { 'config.keywords': 'keywords', 'config.crew': 'crew', 'config.meal': 'meal.config', 'config.cuenta': 'cuenta' };
 
 export const leer = (db, ruta) => (ruta.startsWith('meal.') ? db?.meal?.[ruta.slice(5)] : db?.[ruta]);
 export function poner(db, ruta, valor) {
