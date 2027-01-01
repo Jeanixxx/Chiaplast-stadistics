@@ -24,16 +24,16 @@ El workflow **Build Android APK** genera una de dos cosas:
 
 ## Versión
 
-El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.5.0 es 10500.
+El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.6.0 es 10600.
 
 Para avisar de una versión nueva, la app lee `statistics.json` del almacén **privado** `chiaplast-versiones` de Supabase, solo con sesión iniciada. Si no existe, no dice nada. Formato:
 
 ```json
 {
-  "version": "1.5.0",
+  "version": "1.6.0",
   "notas": "Qué cambia, en una línea",
-  "windows": { "archivo": "Chiaplast-1.5.0.exe", "sha256": "64 caracteres" },
-  "android": { "archivo": "chiaplast-1.5.0.apk", "sha256": "64 caracteres" }
+  "windows": { "archivo": "Chiaplast-1.6.0.exe", "sha256": "64 caracteres" },
+  "android": { "archivo": "chiaplast-1.6.0.apk", "sha256": "64 caracteres" }
 }
 ```
 

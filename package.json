@@ -1,6 +1,6 @@
 {
   "name": "chiaplast-gestion",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "description": "Gestión integral de mantenimiento industrial para Chiaplast (web/PWA, Electron y Android WebView)",
   "main": "electron/main.cjs",
