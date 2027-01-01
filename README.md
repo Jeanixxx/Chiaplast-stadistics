@@ -24,16 +24,16 @@ El workflow **Build Android APK** genera una de dos cosas:
 
 ## Versión
 
-El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.4.0 es 10400.
+El número sale de `package.json` (única fuente) y se ve en el panel de sincronización (esquina inferior derecha). Android calcula `versionCode` a partir de él: 1.5.0 es 10500.
 
 Para avisar de una versión nueva, la app lee `statistics.json` del almacén **privado** `chiaplast-versiones` de Supabase, solo con sesión iniciada. Si no existe, no dice nada. Formato:
 
 ```json
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "notas": "Qué cambia, en una línea",
-  "windows": { "archivo": "Chiaplast-1.4.0.exe", "sha256": "64 caracteres" },
-  "android": { "archivo": "chiaplast-1.4.0.apk", "sha256": "64 caracteres" }
+  "windows": { "archivo": "Chiaplast-1.5.0.exe", "sha256": "64 caracteres" },
+  "android": { "archivo": "chiaplast-1.5.0.apk", "sha256": "64 caracteres" }
 }
 ```
 
@@ -51,11 +51,11 @@ La clave de cliente configurada es una publishable key. Nunca agregar una clave 
 
 ### Identificadores
 
-Cada máquina, persona y ajuste tiene un identificador que sale de su nombre (`src/domain/uuid.js`), así que dos equipos que no se han visto no suben lo mismo dos veces. Lo demás recibe uno al azar. Lo que ya está en la nube conserva el suyo.
+Cada máquina, persona, ajuste y preventivo tiene un identificador que sale de su nombre o de su captura (`src/domain/uuid.js`), así que dos equipos que no se han visto no suben lo mismo dos veces. Lo demás recibe uno al azar. Lo que ya está en la nube conserva el suyo.
 
 ### Limpiar duplicados y tabla nueva
 
-Lo que ya está repetido en la nube se junta en una tabla aparte; la de hoy no se borra ni se cambia. Los pasos, en este orden y con todos los equipos ya en 1.4.0 y sincronizados:
+Lo que ya está repetido en la nube se junta en una tabla aparte; la de hoy no se borra ni se cambia. Los pasos, en este orden y con todos los equipos ya en 1.4.0 o más nueva y sincronizados:
 
 1. En Supabase, editor de SQL: `supabase/etapa-3/1-tabla-nueva.sql` y después `supabase/etapa-3/2-cerrar-tabla-vieja.sql`. Desde el segundo, las versiones anteriores siguen abriendo y guardando en su equipo, pero ya no suben.
 2. En la app, Base de máquinas, botón **Limpiar duplicados**: «Ensayar» dice cuántos registros hay y cuántos quedarían, sin cambiar nada; «Revisar» pregunta lo que la app no puede decidir; «Pasar a la tabla nueva» comprueba que la de hoy ya esté cerrada, copia, vuelve a leer, compara y solo entonces marca la tabla como lista.
@@ -70,7 +70,7 @@ Con las reglas nuevas, cualquier cuenta con sesión puede leer y escribir. Por e
 ```bash
 npm ci          # dependencias exactas (lockfile)
 npm run build   # genera dist/: bundle JavaScript, HTML, CSS, manifest y service worker
-npm test        # unitarias, respaldo, humo y etapas 1 a 3 en Chromium sobre dist/ (requiere Playwright; ver abajo)
+npm test        # unitarias, respaldo, humo y etapas 1 a 4 en Chromium sobre dist/ (requiere Playwright; ver abajo)
 ```
 
 - Las librerías (Chart.js, jsPDF y Supabase) se empaquetan dentro de `dist/app.js`; ya no se cargan desde CDN.
@@ -109,6 +109,20 @@ La lista sale de `src/data/catalogo-maquinas.json`, el mismo archivo, byte por b
 Altas, cambios de kg o de área y bajas se guardan como diferencias con esa lista y llegan a los demás equipos. Lo que venía de una lista editada con la 1.3.0 vale en ese equipo, pero no se comparte hasta que alguien lo confirma en Base de máquinas.
 
 La primera vez que se abre la 1.4.0, los datos del equipo se pasan a esta lista: todo o nada y con copia de antes. Base de máquinas enseña las horas de paro por mes antes y después; pueden subir, porque entran máquinas que antes no se contaban. Un paro de «FLEJADORA» que no dice de qué área era cuenta en el total de la planta hasta que alguien diga cuál fue.
+
+### Un solo registro de preventivo
+
+Un preventivo se escribe una vez, en `pmChecks`. El tablero del mes, el plano, la lista del Dashboard, el CSV y el informe PDF lo calculan de ahí (`src/domain/preventivos.js`); ninguno guarda «hecho» aparte.
+
+- **Hecho en el mes**: al menos un preventivo liberado con fecha en ese mes. Una máquina cuenta una vez. «No liberada» se ve aparte y sigue pendiente.
+- **Ya se hizo, sin formato**: desde el tablero o el Dashboard queda un registro con solo la máquina y la fecha. Se puede quitar. Un folio no se quita ahí: se corrige en Informes.
+- **Marcas de las versiones anteriores**: se siguen viendo, pero ya no se escriben. Quitar una deja un registro que lo dice; el tablero viejo no se toca. Un equipo con la 1.4.0 no ve en su tablero lo que se registra con esta versión; en sus «Últimas ejecuciones» sí.
+- **Lo que no se sabe** dice «Sin dato», nunca cero.
+- Los preventivos no entran a paros, MTTR, MTBF ni disponibilidad.
+
+**Traer preventivos de Informes** (en Preventivo, junto a «Últimas ejecuciones») recibe el archivo `Preventivos-Informes-….json`. Primero enseña cuántos son nuevos, corregidos o ya estaban, y guarda todo o nada al confirmar. Traer el mismo archivo otra vez, o en otro equipo, no repite nada. Una corrección llega como revisión del mismo folio y la anterior se puede ver. Deshacer quita la importación. Las fotos y los dibujos de las firmas se quedan en la tablet.
+
+Las listas de puntos están en `src/domain/listas-preventivo.js`. Una lista que ya se usó no se cambia: se agrega otra, porque los registros guardados solo llevan una letra por punto. «Limpiar duplicados» se corre desde esta versión: la 1.4.0 juntaría dos folios de la misma máquina y el mismo día si no traen nada distinto.
 
 ### Plano de la planta
 
@@ -155,6 +169,8 @@ src/
   data/ventanas.js       Junta lo que guardaron dos ventanas abiertas en el mismo equipo (puro)
   data/diario.js         Restauración a prueba de cierres: diario y copia previa en IndexedDB
   domain/catalogo.js     Nombres, áreas, kg y casillas del tablero a partir de la lista única (puro)
+  domain/preventivos.js  Registro único de preventivos: qué está hecho, forma compacta, revisiones y archivo de Informes (puro)
+  domain/listas-preventivo.js  Puntos que se revisan en cada tipo de equipo (puro)
   domain/uuid.js         Identificador fijo de máquinas, personas y ajustes (puro)
   domain/dates.js        Fechas locales puras (iso, parseLocalDate, now) y qué hacer al cambiar de día
   domain/duracion.js     Lee la duración de un paro (puro)
@@ -166,6 +182,7 @@ src/
   ui/                    Navegación, modales, gráficas
   views/                 Una vista por módulo: dashboard, operaciones, preventivo, historial, backlog...
   tools/maintenance-tools.js  Kanban, recordatorios, notas técnicas, chequeos diarios y preventivo
+  features/recibir-preventivos.js  Traer el archivo de preventivos de Informes
   plano/plano.js, plano.css  Dibujo del plano; plano.js es el mismo archivo, byte por byte, que en la app de tablet (features/plano.js decide los colores)
   sync/supabase-sync.js  Autenticación y sincronización con Supabase (usa saveHooks; no reemplaza funciones globales)
   styles/styles.css      Estilos
