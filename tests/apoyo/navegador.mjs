@@ -14,6 +14,7 @@ export const espera = ms => new Promise(r => setTimeout(r, ms));
 /** Tabla de la nube en memoria. */
 export class Nube {
   filas = new Map();
+  sinSubida = false; // true: la red falla al subir
   leer(texto) {
     const { desde, orden, limite } = JSON.parse(texto);
     let filas = [...this.filas.values()];
@@ -21,7 +22,7 @@ export class Nube {
     if (desde !== null) filas = filas.filter(f => f.id > desde);
     return JSON.stringify({ total: this.filas.size, filas: filas.slice(0, Math.min(1000, limite ?? Infinity)) });
   }
-  escribir(texto, soloNuevas) { JSON.parse(texto).forEach(f => { if (!soloNuevas || !this.filas.has(f.id)) this.filas.set(f.id, f); }); }
+  escribir(texto, soloNuevas) { if (this.sinSubida) throw new Error('Failed to fetch'); JSON.parse(texto).forEach(f => { if (!soloNuevas || !this.filas.has(f.id)) this.filas.set(f.id, f); }); }
   de(coleccion, borrados = false) { return [...this.filas.values()].filter(f => f.datos.collection === coleccion && !!f.datos.deleted === borrados); }
 }
 

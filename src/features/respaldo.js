@@ -205,12 +205,16 @@ async function juntar(respaldo) {
   let conNube = false;
   if (sync.sesion && !sync.sinNube) { await esperarSincronizacion(); conNube = !!await services.sincronizarAhora(); }
   const calcular = () => planDeJuntar(localStorage, state.db, respaldo, { enNube: services.borradosEnNube(), conNube, fabrica: MACHINE_DB });
+  // La lista vieja de personal no trae identificadores: no se puede saber si alguien se borró a propósito, así que se dice quién entra.
+  const nombre = s => String(s).trim().toUpperCase(), viejos = new Set(respaldo.equipo.map(nombre));
+  const entran = () => { const aqui = new Set((state.db.meal?.employees || []).map(p => nombre(p.nombre))); return respaldo.db.meal.employees.filter(p => !p._supabaseId && viejos.has(nombre(p.nombre)) && !aqui.has(nombre(p.nombre))).map(p => p.nombre); };
   const visto = j => JSON.stringify([j.resumen, j.ajustes]);
   for (;;) {
-    const j = calcular();
+    const j = calcular(), deAntes = viejos.size ? entran() : [];
     const quien = await ventanaJuntar(respaldo, j, [
       j.borrados ? j.borrados + ' registro(s) del archivo ya se borraron o están fuera del catálogo de este equipo: no regresan.' : '',
       j.resumen['meal.semanaActual']?.aparte ? 'El rol de comidas de la semana se queda como está aquí.' : '',
+      deAntes.length ? 'De la lista de personal de ese archivo entran: ' + deAntes.join(', ') + '. Si alguien ya se había borrado, hay que volver a quitarlo.' : '',
       j.ajustes.length ? 'Se toman del archivo porque aquí siguen de fábrica: ' + j.ajustes.join(', ') + '.' : '',
       nuevosSinId ? 'El archivo es de una versión antigua: ' + nuevosSinId + ' registro(s) no se encontraron iguales. Si alguno se corrigió o se borró después del respaldo, quedará repetido.' : '',
       respaldo.omitidos ? 'Renglones dañados que se omiten: ' + respaldo.omitidos + '.' : '',

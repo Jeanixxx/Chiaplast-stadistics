@@ -5,7 +5,9 @@
  *  - Nada se borra: ni en el equipo ni en la nube.
  *  - Lo que falta se agrega. Si el mismo registro está en los dos, queda el cambiado más tarde; si no se puede saber, el del equipo.
  *  - Lo que se borró a propósito (en este equipo o en la nube) no regresa; se cuenta aparte para decirlo.
- *  - Mismo registro = mismo identificador; si no, mismo código de máquina, persona, mes del tablero, plan o folio; si no, mismo contenido.
+ *  - Mismo registro = mismo identificador; si no, mismo código de máquina, persona o mes del tablero.
+ *  - Folio, plan o contenido igual solo cuentan si a uno de los dos le falta el identificador: dos paros idénticos con
+ *    identificadores distintos son dos paros. Uno repetido se ve y se borra; uno perdido no.
  *  - Máquinas recién instaladas que nadie ha tocado toman el identificador del archivo, para no subirse repetidas a la nube.
  */
 import { CLAVE_BORRADOS, CLAVE_CATALOGO, CLAVE_DB, CLAVE_FINANZAS, CLAVE_FOTOS, CLAVE_HORAS_CONFIG, ESPEJOS, ETIQUETAS, MARCAS, RE_LISTA_PREVENTIVOS, RE_TABLERO_MES,
@@ -34,7 +36,7 @@ function claveNatural(coleccion, f) {
   if (['kanban', 'reminders', 'technicalNotes', 'dailyChecks', 'pmChecks'].includes(coleccion)) return f.id ? String(f.id) : '';
   return '';
 }
-/** Registros sin identificador de la nube (archivos muy viejos): folio o plan. Con identificador en los dos lados son distintos. */
+/** Registros sin identificador de la nube (archivos muy viejos): folio o plan. */
 function claveVieja(coleccion, f) {
   if (coleccion === 'workOrders') return JSON.stringify([f.id, f.date, f.machine, f.fault]);
   if (coleccion === 'pm') return JSON.stringify(f.slice(0, 3));
@@ -44,11 +46,11 @@ function claveVieja(coleccion, f) {
 const fechaDe = f => String((Array.isArray(f) ? f[0] : f.date || f.createdAt) || '').slice(0, 10);
 const NUEVO_ARRIBA = ['events', 'workOrders', 'history', 'technicalNotes', 'dailyChecks', 'pmChecks', 'kanban'];
 
-/** Compara sin lo que pone la app sola: marcas de sincronización y, en máquinas, contadores y capacidad (la fija el catálogo). */
+/** Compara sin lo que pone la app sola: marcas de sincronización, el número de cada persona (cada equipo lleva el suyo) y, en máquinas, contadores y capacidad (la fija el catálogo). */
 function mismoContenido(coleccion, a, b) {
   const limpia = f => {
     if (Array.isArray(f)) return JSON.stringify(f.filter(x => !(typeof x === 'string' && MARCAS.test(x))));
-    const quitar = ['_supabaseId', '_cloudId', '_cloudUpdatedAt', ...(coleccion === 'machines' ? ['runtime', 'cycles', 'availability', 'powerKwh', 'lastPowerOutage', 'dailyTarget'] : [])];
+    const quitar = ['_supabaseId', '_cloudId', '_cloudUpdatedAt', ...(coleccion === 'meal.employees' ? ['id'] : []), ...(coleccion === 'machines' ? ['runtime', 'cycles', 'availability', 'powerKwh', 'lastPowerOutage', 'dailyTarget'] : [])];
     return JSON.stringify(Object.entries(f).filter(([k]) => !quitar.includes(k)).sort(([x], [y]) => (x < y ? -1 : 1)));
   };
   return limpia(a) === limpia(b);
@@ -64,22 +66,22 @@ function juntarBases(aqui, archivo, { borrados, codigos, conNube, ahora }) {
   Object.keys(ETIQUETAS).filter(k => !['catalogo', 'fotos', 'listas'].includes(k)).forEach(k => {
     const filas = filasDe(db, k), entran = filasDe(archivo, k), n = { nuevos: 0, cambian: 0, quedan: 0, borrados: 0 };
     const libres = new Set(filas.keys()), parejas = new Map();
-    const emparejar = clave => {
-      const donde = new Map();
-      libres.forEach(i => { const c = clave(filas[i]); if (c) donde.set(c, [...(donde.get(c) || []), i]); });
+    // faltaId: solo son pareja si a uno de los dos le falta el identificador.
+    const emparejar = (clave, faltaId) => {
+      const donde = new Map(), sinId = new Map(), poner = (m, c, i) => { if (m.has(c)) m.get(c).push(i); else m.set(c, [i]); };
+      libres.forEach(i => { const c = clave(filas[i]); if (!c) return; poner(donde, c, i); if (!idDe(filas[i])) poner(sinId, c, i); });
       entran.forEach((f, j) => {
         if (parejas.has(j)) return;
-        const i = (donde.get(clave(f)) || []).find(x => libres.has(x));
-        if (i === undefined) return;
-        parejas.set(j, i); libres.delete(i);
+        const fila = (faltaId && idDe(f) ? sinId : donde).get(clave(f)) || [];
+        while (fila.length && !libres.has(fila[0])) fila.shift();
+        if (!fila.length) return;
+        parejas.set(j, fila[0]); libres.delete(fila.shift());
       });
     };
     emparejar(idDe);
     emparejar(f => claveNatural(k, f));
-    // Folio o plan solo cuando a uno de los dos le falta el identificador.
-    const sinIdAqui = filas.some(f => !idDe(f)), sinIdAlla = entran.some(f => !idDe(f));
-    if (sinIdAqui || sinIdAlla) emparejar(f => claveVieja(k, f));
-    emparejar(f => huella(k, f));
+    emparejar(f => claveVieja(k, f), true);
+    emparejar(f => huella(k, f), true);
 
     // La semana de comidas es una sola cosa: si aquí ya hay una, no se mezclan días de otra.
     const cerrada = k === 'meal.semanaActual' && filas.length > 0;
@@ -104,6 +106,10 @@ function juntarBases(aqui, archivo, { borrados, codigos, conNube, ahora }) {
         cambiadas++;
       } else if (!igual && horaDe(f) > horaDe(mia)) {
         filas[i] = idDe(mia) ? conId(copia(f), idDe(mia)) : copia(f);
+        if (k === 'meal.employees' && f.id !== mia.id) { // su número aquí no cambia: el del archivo puede ser de otra persona
+          filas[i].id = mia.id;
+          if (idDe(f) === idDe(mia)) filas[i]._cloudUpdatedAt = ahora; // la nube tiene el otro número con esa misma hora
+        }
         cambiadas++;
       } else if (!idDe(mia) && idDe(f)) {
         filas[i] = conId(mia, idDe(f)); // mismo registro sin identificador: toma el del archivo
@@ -150,7 +156,7 @@ function juntarAjustes(db, archivo, horas, ahora) {
   if (esObjeto(archivo.meal?.config)) {
     const fabrica = JSON.stringify(mealVacio().config);
     if (!db.meal?.config || JSON.stringify(db.meal.config) === fabrica) {
-      if (JSON.stringify(archivo.meal.config) !== fabrica) tomar('rol de comidas', 'config.meal', () => { db.meal = { ...(db.meal || mealVacio()), config: copia(archivo.meal.config) }; });
+      if (JSON.stringify({ ...archivo.meal.config, nextId: mealVacio().config.nextId }) !== fabrica) tomar('rol de comidas', 'config.meal', () => { db.meal = { ...(db.meal || mealVacio()), config: copia(archivo.meal.config) }; });
     }
   }
   if (db.meal?.config) {
@@ -166,9 +172,16 @@ function juntarCatalogo(editadoAqui, delArchivo, fabrica, codigosBorrados) {
   if (!delArchivo) return { filas: aqui, nuevos: 0, cambian: 0, cambio: false };
   const clave = m => m.area + '\n' + m.code, codigos = new Set(aqui.map(m => m.code)), deFabrica = new Set(fabrica.map(m => m.code));
   const quitada = m => codigosBorrados.has(m.code) || (!!editadoAqui && deFabrica.has(m.code));
-  const suyas = new Map(delArchivo.map(m => [clave(m), m]));
+  // Una máquina que cambió de área se reconoce por su código, si solo hay una con ese código en cada lado.
+  const suyas = new Map(delArchivo.map(m => [clave(m), m])), unicas = lista => new Map(lista.filter(m => lista.filter(x => x.code === m.code).length === 1).map(m => [m.code, m]));
+  const unaAqui = unicas(aqui), unaAlla = unicas(delArchivo);
   let cambian = 0;
-  const filas = editadoAqui ? aqui.slice() : aqui.map(m => { const s = suyas.get(clave(m)); if (s && numero(s.dailyKg) !== numero(m.dailyKg)) { cambian++; return s; } return m; });
+  const filas = editadoAqui ? aqui.slice() : aqui.map(m => {
+    const s = suyas.get(clave(m)) || (unaAqui.has(m.code) ? unaAlla.get(m.code) : undefined);
+    if (!s || (s.area === m.area && numero(s.dailyKg) === numero(m.dailyKg))) return m;
+    cambian++;
+    return s;
+  });
   const faltan = delArchivo.filter(m => m.code && !codigos.has(m.code) && !quitada(m));
   return { filas: [...filas, ...faltan], nuevos: faltan.length, cambian, cambio: faltan.length + cambian > 0 };
 }

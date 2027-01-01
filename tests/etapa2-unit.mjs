@@ -11,7 +11,7 @@ const modulos = ['domain/duracion.js', 'domain/dates.js', 'domain/finanzas.js', 
 await writeFile(entrada, modulos.map(m => `export * from ${JSON.stringify(resolve('src', m))};`).join('\n'));
 await build({ entryPoints: [entrada], bundle: true, format: 'esm', outfile: out, logLevel: 'silent' });
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }; // core/state.js lo lee al cargar
-const { parseDuration, alCambiarDeDia, leerFinanzas, calcularFinanciero, EJEMPLO, VACIO, planDeJuntar, crearRespaldo, leerRespaldo, CLAVE_DB, idDe, state, textoKg, fueraDeLista, textoFueraDeLista } = await import(out);
+const { parseDuration, alCambiarDeDia, leerFinanzas, calcularFinanciero, escribirFinanzas, EJEMPLO, VACIO, planDeJuntar, crearRespaldo, leerRespaldo, CLAVE_DB, idDe, state, textoKg, fueraDeLista, textoFueraDeLista } = await import(out);
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log('ok   ' + name); };
@@ -24,7 +24,7 @@ test('duraciones que se entienden', () => {
 });
 
 test('duraciones dudosas: se marcan, no se leen como otro número', () => {
-  for (const t of ['toda la noche', '1,320', '1.5', '0.5', '-30 min', '1-2 h', '1:75', '07:40 p. m.', '2 meses', '30 min 2 h', '2 h 3 h', '1:05 min', '1,320 min', '120 0', '2 h pendiente']) {
+  for (const t of ['toda la noche', '1,320', '1.5', '0.5', '2.00', '3.0', '1,00', '1,000', '0.0', '1.00000', '-30 min', '1-2 h', '1:75', '07:40 p. m.', '2 meses', '30 min 2 h', '2 h 3 h', '1:05 min', '1,320 min', '120 0', '2 h pendiente']) {
     const r = parseDuration(t);
     assert.deepEqual([t, r.ok, r.minutes, !!r.empty], [t, false, 0, false]);
   }
@@ -54,20 +54,35 @@ test('justificación de compras: cuentas, huecos y valores de ejemplo', () => {
   assert.deepEqual(leerFinanzas({ costoRefaccion: '5', horasHombre: VACIO, costoHora: '1', perdidaProd: '1', multas: '0' }).campos, { costoRefaccion: '5', horasHombre: '', costoHora: '1', perdidaProd: '1', multas: '0' });
 });
 
+test('justificación de compras: lo capturado igual al ejemplo se conserva, también si pasa por un equipo con 1.2.0', () => {
+  const guardado = escribirFinanzas(EJEMPLO);
+  assert.equal(guardado.v, 2); assert.deepEqual(leerFinanzas(guardado), { campos: EJEMPLO, ejemplos: [] });
+  assert.deepEqual(leerFinanzas({ ...EJEMPLO, v: 2 }), { campos: EJEMPLO, ejemplos: [] });
+  // 1.2.0 pone lo recibido en sus campos y al guardar escribe solo esos: sin `v`, con el ejemplo donde haya un vacío.
+  const de120 = c => Object.fromEntries(Object.keys(EJEMPLO).map(k => [k, c[k] || EJEMPLO[k]]));
+  assert.deepEqual(leerFinanzas(de120(guardado)), { campos: EJEMPLO, ejemplos: [] });
+  const parcial = { costoRefaccion: '7', horasHombre: '', costoHora: '350', perdidaProd: '', multas: '' };
+  assert.deepEqual(leerFinanzas(de120(escribirFinanzas(parcial))), { campos: parcial, ejemplos: [] });
+  // Un ejemplo que venía de antes y nadie ha tocado sigue en duda.
+  const duda = escribirFinanzas({ ...EJEMPLO, costoRefaccion: '777' }, ['costoHora']);
+  assert.equal(duda.v, undefined); assert.deepEqual(leerFinanzas(duda).ejemplos, ['costoHora']);
+});
+
 test('kg: lo real es objetivo menos desperdicio', () => {
   assert.equal(textoKg({ kgTarget: 4000, kgActual: 300 }), 'Kg real 3,700 / obj 4,000 · Desperdicio 300 kg');
   assert.equal(textoKg({ kgTarget: 0, kgActual: 300 }), 'Desperdicio 300 kg');
   assert.equal(textoKg({ kgTarget: 0, kgActual: 0 }), ''); assert.equal(textoKg({}), '');
 });
 
-test('fuera de lista: solo lo que no está dado de alta, en el periodo y en toda la planta', () => {
+test('fuera de lista: solo lo que no está dado de alta en el periodo; en un área se dice que es de toda la planta', () => {
   const ev = (machine, date = '2026-12-15', minutes = 60) => ({ machine, date, minutes });
   state.db.events = [ev('BM-2'), ev('EXT-20'), ev('BK-1'), ev('RF'), ev('BM-3'), ev('RF', '2026-12-14')];
   state.currentArea = '__ALL__'; state.selectedMachine = '';
   assert.deepEqual(fueraDeLista('day', '2026-12-15'), { minutes: 120, paros: 2, maquinas: ['EXT-20', 'RF'] });
   assert.equal(textoFueraDeLista('day', '2026-12-15'), 'Fuera de lista: 2.0 h');
   assert.equal(textoFueraDeLista('day', '2026-12-13'), '');
-  state.currentArea = 'Cam'; assert.equal(textoFueraDeLista('day', '2026-12-15'), '');
+  state.currentArea = 'Cam'; assert.equal(textoFueraDeLista('day', '2026-12-15'), 'Hay 2.0 h fuera de lista en la planta');
+  assert.equal(textoFueraDeLista('day', '2026-12-13'), '');
   state.currentArea = '__ALL__'; state.selectedMachine = 'BM-2'; assert.equal(textoFueraDeLista('day', '2026-12-15'), '');
 });
 
@@ -152,6 +167,62 @@ test('juntar: archivo sin identificadores reconoce lo igual, las órdenes por fo
   assert.equal(cuenta(r.resumen.events), '1/0/1', 'dos paros iguales en el archivo son dos');
   assert.equal(cuenta(r.resumen.workOrders), '0/0/1'); assert.equal(r.db.workOrders[0].status, 'Cerrada');
   assert.equal(cuenta(r.resumen.pm), '0/0/1'); assert.deepEqual(r.db.pm, [pm]);
+});
+
+test('juntar: cada persona conserva su número aunque el archivo traiga una versión más nueva con otro', () => {
+  const p = (id, nombre, nube, t, mas = {}) => ({ id, nombre, _supabaseId: nube, _cloudUpdatedAt: T(t), ...mas }), aqui = base(), alla = base();
+  aqui.meal.employees = [p(20, 'Persona Uno', 'a1', 1), p(21, 'Persona Dos', 'a2', 1)];
+  alla.meal.employees = [p(20, 'Persona Dos', 'b1', 5, { rol: 'Eléctrico' }), p(21, 'Persona Uno', 'b2', 1)];
+  let r = junta(aqui, alla);
+  assert.deepEqual(r.db.meal.employees.map(x => [x.id, x.nombre, x.rol]), [[20, 'Persona Uno', undefined], [21, 'Persona Dos', 'Eléctrico']]);
+  assert.equal(cuenta(r.resumen['meal.employees']), '0/1/1');
+  // Mismo registro de la nube con otro número: se queda el de aquí con hora nueva, para que los equipos no se lo pasen uno al otro.
+  alla.meal.employees = [p(33, 'Persona Dos', 'a2', 5, { rol: 'Eléctrico' })];
+  r = junta(aqui, alla);
+  assert.deepEqual([r.db.meal.employees[1].id, r.db.meal.employees[1]._cloudUpdatedAt], [21, T(50)]);
+  assert.equal(junta(r.db, alla).cambian, 0);
+});
+
+test('juntar: el personal de un respaldo viejo (lista team) se cuenta y se compara antes de entrar', () => {
+  const aqui = base(), viejo = base();
+  aqui.meal.employees = [{ id: 20, nombre: 'Persona Uno', _supabaseId: 'a1' }]; aqui.meal.config.nextId = 21;
+  delete viejo.meal; viejo.team = [['persona uno', 'Técnico', 'Mecánico', 1, 'Disponible'], ['Persona Tres', 'Técnico', 'General', 1, 'Disponible'], ['Reporte diario']];
+  const lee = db => { const r = leerRespaldo(JSON.stringify(db)); assert.ok(r.ok, r.error); return r; };
+  let r = lee(viejo);
+  assert.equal(r.db.team, undefined); assert.equal(r.conteo['meal.employees'], 2); assert.deepEqual(r.equipo, ['persona uno', 'Persona Tres', 'Reporte diario']);
+  let j = planDeJuntar(new Almacen(), aqui, r, { fabrica: FABRICA });
+  assert.equal(cuenta(j.resumen['meal.employees']), '1/0/1'); assert.deepEqual(j.ajustes, []);
+  const db = JSON.parse(new Map(j.plan).get(CLAVE_DB));
+  assert.equal(db.team, undefined); assert.deepEqual(db.meal.employees.map(x => x.nombre), ['Persona Uno', 'Persona Tres']);
+  // Si el archivo sí trae a la persona con identificador y ya se borró, la lista vieja no la revive.
+  viejo.meal = { ...base().meal, employees: [{ id: 22, nombre: 'PERSONA TRES', _supabaseId: 'borrada' }] };
+  r = lee(viejo); j = planDeJuntar(new Almacen(), aqui, r, { fabrica: FABRICA, enNube: new Set(['borrada']) });
+  assert.equal(j.borrados, 1); assert.equal(cuenta(j.resumen['meal.employees']), '0/0/1');
+});
+
+test('juntar: dos paros idénticos con identificadores distintos son dos; folio y contenido solo valen si a uno le falta', () => {
+  const igual = id => ({ ...evento(1, 1), desc: 'Atorón', _supabaseId: id }), ot = (id, mas = {}) => ({ id: 'OT-1', date: '2026-12-01', machine: 'BM-2', fault: 'x', status: 'Abierta', ...(id ? { _supabaseId: id } : {}), ...mas });
+  let r = junta(base({ events: [igual('x1')] }), base({ events: [igual('y1'), igual('y2')] }));
+  assert.equal(r.db.events.length, 3); assert.equal(cuenta(r.resumen.events), '2/0/1');
+  assert.equal(junta(r.db, base({ events: [igual('y1'), igual('y2')] })).nuevos, 0);
+  // Que otro registro venga sin identificador no cambia la regla de los que sí lo traen.
+  r = junta(base({ workOrders: [ot('x')] }), base({ workOrders: [ot('y', { downtime: 5 }), ot('', { id: 'OT-9' })] }));
+  assert.deepEqual(r.db.workOrders.map(o => o._supabaseId || o.id).sort(), ['OT-9', 'x', 'y']);
+  r = junta(base({ workOrders: [ot('x')] }), base({ workOrders: [ot('', { status: 'Cerrada' })] }));
+  assert.equal(r.db.workOrders.length, 1);
+});
+
+test('juntar: una máquina que cambió de área en el archivo se reconoce; las tres FLEJADORA no se mezclan', () => {
+  const m = (area, code, dailyKg) => ({ area, code, dailyKg }), fabrica = [m('Extrusión 1', 'EXT-8', 1500), ...['Cam', 'Dim', 'Bsl'].map(a => m(a, 'FLEJADORA', 0))];
+  const catalogo = r => JSON.parse(r.almacen.getItem('SL_MACHINE_DB_CUSTOM') || 'null')?.map(x => [x.area, x.code, x.dailyKg].join());
+  const con = filas => ({ fabrica, suyos: { SL_MACHINE_DB_CUSTOM: JSON.stringify(filas) } });
+  let r = junta(base(), base(), con([m('Extrusión 2', 'EXT-8', 2000), m('Cam', 'FLEJADORA', 0), m('Dim', 'FLEJADORA', 7), m('Bsl', 'FLEJADORA', 0)]));
+  assert.deepEqual(catalogo(r), ['Extrusión 2,EXT-8,2000', 'Cam,FLEJADORA,0', 'Dim,FLEJADORA,7', 'Bsl,FLEJADORA,0']); assert.equal(r.resumen.catalogo.cambian, 2);
+  r = junta(base(), base(), con([m('Extrusión 1', 'EXT-8', 1500), m('Extrusión 2', 'FLEJADORA', 9)]));
+  assert.equal(catalogo(r), undefined, 'una FLEJADORA de otra área no se le pone a ninguna de las tres');
+  // Catálogo editado aquí: manda el de aquí.
+  r = junta(base(), base(), { ...con([m('Extrusión 2', 'EXT-8', 2000)]), locales: { SL_MACHINE_DB_CUSTOM: JSON.stringify([m('Cam', 'EXT-8', 3)]) } });
+  assert.deepEqual(catalogo(r), ['Cam,EXT-8,3']);
 });
 
 test('juntar: tablero del mes empezado en dos equipos suma las palomitas; el mismo tablero deja el más reciente', () => {

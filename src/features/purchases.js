@@ -1,5 +1,6 @@
 /** Módulo: features/purchases.js */
 import { Chart } from '../vendor.js';
+import { services } from '../core/services.js';
 
 import { state } from '../core/state.js';
 
@@ -32,6 +33,7 @@ export function agregarNegligencia(){
   const elJ=document.getElementById('ng_jefe'); if(elJ) elJ.value='';
   const elH=document.getElementById('ng_horas'); if(elH) elH.value='';
   const elJust=document.getElementById('ng_just'); if(elJust) elJust.value='';
+  services.revisarDia();
   renderNegligencia();toast('Registro guardado');
 }
 

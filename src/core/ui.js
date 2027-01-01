@@ -4,7 +4,7 @@ import { state } from './state.js';
 
 import { AREAS, syncMachines } from '../domain/machines.js';
 import { iso } from '../domain/dates.js';
-import { VACIO, leerFinanzas } from '../domain/finanzas.js';
+import { EJEMPLO, escribirFinanzas, leerFinanzas } from '../domain/finanzas.js';
 import { esc } from './format.js';
 
 import { entregarArchivo } from './descargas.js';
@@ -81,8 +81,9 @@ export const saveHooks = { before: [], after: [], fail: [] };
 /**
  * Guarda la base. Devuelve true si quedó en el equipo. Si devuelve false ya avisó «No se guardó» y la memoria volvió a lo
  * último que sí se guardó: quien llama no debe cerrar la ventana, vaciar los campos ni decir que se guardó.
+ * sola: la app guarda por su cuenta (sincronización); eso no quita el aviso de algo que la persona no pudo guardar.
  */
-export function save(){
+export function save({sola=false}={}){
   if(estaBloqueado()){
     // Restaurando: se guarda solo al terminar. Recuperación fallida: no se guarda nada hasta volver a abrir.
     if(recuperacion.estado!=='fallida'){ anotarGuardadoPendiente(); return true; }
@@ -92,7 +93,7 @@ export function save(){
   }
   try{
     saveHooks.before.forEach(fn=>fn());
-    persistDb();
+    persistDb(sola);
   }catch(error){
     console.error('[Guardar]',error);
     regresarALoGuardado();
@@ -110,10 +111,10 @@ function regresarALoGuardado(){
   try{ services.invalidateHistoryCache(); }catch{}
 }
 
-function persistDb(){
+function persistDb(sola){
   const json=JSON.stringify(state.db);
   localStorage.setItem('SL_CMMS_DB_v2',json);
-  quitarAvisoNoGuardo();
+  if(!sola) quitarAvisoNoGuardo();
   if(state._prevDbJson){
     UNDO_STACK.push({data:state._prevDbJson,t:Date.now()});
     if(UNDO_STACK.length>UNDO_MAX) UNDO_STACK.shift();
@@ -130,6 +131,8 @@ const FIN_CAMPOS={costoRefaccion:'finCostoRefaccion',horasHombre:'finHorasHombre
 
 const FIN_NOMBRES={costoRefaccion:'costo de la refacción',costoHora:'costo por hora hombre',perdidaProd:'pérdida de producción por hora',multas:'multas'};
 
+let finDudas=[]; // campos que siguen con el ejemplo de una versión anterior y nadie ha tocado
+
 let finGuardado=null; // lo que había en los campos la última vez que se cargó o se guardó; null = aún no se carga
 
 const finEnPantalla=()=>Object.fromEntries(Object.entries(FIN_CAMPOS).map(([k,id])=>[k,document.getElementById(id)?.value||'']));
@@ -138,10 +141,12 @@ const finEnPantalla=()=>Object.fromEntries(Object.entries(FIN_CAMPOS).map(([k,id
 export function saveFinConfig(conMaquina){
   if(!finGuardado) return;
   const ahora=finEnPantalla(), hayDinero=c=>Object.keys(FIN_NOMBRES).some(k=>c[k]!=='');
+  finDudas=finDudas.filter(k=>ahora[k]===finGuardado[k]);
   if(!conMaquina && JSON.stringify(ahora)===JSON.stringify(finGuardado)) return;
   if(!hayDinero(ahora) && !hayDinero(finGuardado)) return;
   try{
-    const finConfig=Object.fromEntries(Object.entries(ahora).map(([k,v])=>[k,v===''?VACIO:v]));
+    const finConfig=escribirFinanzas(ahora,finDudas);
+    if(state.finHoras.de) finConfig.horasDe=state.finHoras.de==='paros'?'paros:'+state.finHoras.maquina:state.finHoras.de;
     finConfig.machine=document.getElementById('finMachine')?.value||'';
     localStorage.setItem('SL_FIN_CONFIG',JSON.stringify(finConfig));
     finGuardado=ahora;
@@ -150,20 +155,23 @@ export function saveFinConfig(conMaquina){
 
 /** Campos que siguen con el valor que la versión anterior traía de ejemplo. */
 export function finEjemplos(){
-  const {ejemplos}=leerFinanzas(finEnPantalla());
-  return ejemplos.map(k=>FIN_NOMBRES[k]);
+  const ahora=finEnPantalla();
+  return finDudas.filter(k=>ahora[k]===EJEMPLO[k]).map(k=>FIN_NOMBRES[k]);
 }
 
 export function loadFinConfig(){
   let c=null;
   try{ c=JSON.parse(localStorage.getItem('SL_FIN_CONFIG')||'null'); }catch{}
-  const {campos}=leerFinanzas(c);
+  const {campos,ejemplos}=leerFinanzas(c), de=String(c?.horasDe||'');
+  finDudas=ejemplos;
+  const maquina=de.startsWith('paros:')?de.slice(6):'';
+  state.finHoras={de:maquina?'paros':de==='mano'?'mano':'', maquina, vista:document.getElementById('finMachine')?.value||maquina||c?.machine||''};
   Object.entries(FIN_CAMPOS).forEach(([k,id])=>{ const el=document.getElementById(id); if(el) el.value=campos[k]; });
   finGuardado=finEnPantalla();
   if(c?.machine && document.getElementById('finMachine')) window._finMachinePref=c.machine; // se aplica tras fillFinMachineSelect
 }
 
-let noGuardo=''; // aviso que se queda a la vista hasta que algo se guarde o la persona lo cierre
+let noGuardo=''; // aviso que se queda a la vista hasta que la persona guarde algo o lo cierre
 
 export function toast(msg, type){
   const t=document.getElementById('toast');

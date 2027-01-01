@@ -18,8 +18,8 @@ function minutos(texto) {
     .replace(/\(s\)/g, 's').replace(/\b(?:aprox(?:imad[oa](?:mente)?)?|unos|unas|(?:de )?paro(?: de)?|(?:en )?total)\b[.:]?|[~()]/g, ' ').replace(/\s+/g, ' ').trim();
   let m = s.match(RELOJ);
   if (m) return Number(m[1]) * 60 + Number(m[2]) + Number(m[3] || 0) / 60;
-  if (/^\d+(?:[.,]0+)?$/.test(s)) return numero(s);
-  if (/^\d+\.\d{5,}$/.test(s)) { // días de Excel: solo si da minutos cerrados
+  if (/^\d+$/.test(s)) return Number(s); // solo un número entero son minutos: «2.00» o «1,00» puede ser horas
+  if (/^\d+\.(?=\d*[1-9])\d{5,}$/.test(s)) { // días de Excel: solo si da minutos cerrados
     const n = Number(s) * 1440;
     return Math.abs(n - Math.round(n)) < 0.02 ? n : null;
   }

@@ -86,6 +86,20 @@ export function normalizeMachine(raw){
   return s;
 }
 
+const soloLetras=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9ÁÉÍÓÚÜÑ]/g,'');
+const numeros=s=>String(s||'').replace(/\D/g,'').replace(/^0+/,'');
+
+/** Código tal como está en la Base de máquinas aunque lo hayan escrito de otra forma («BK9» es bk-9, «b7» es B-7). Si no está, el código normalizado. */
+export function maquinaDelCatalogo(raw){
+  const ids=allMachineIds(), texto=String(raw||'').trim(), norma=normalizeMachine(raw);
+  if(!soloLetras(texto)) return norma;
+  return ids.find(id=>id===texto)
+    || ids.find(id=>soloLetras(id)===soloLetras(texto))
+    || ids.find(id=>normalizeMachine(id)===norma && numeros(id)===numeros(texto)) // «HORNO M2» no es HORNO M
+    || ids.find(id=>soloLetras(id)===soloLetras(norma))
+    || norma;
+}
+
 function parseExcelRows(text){
   return String(text||'')
     .split(/\r?\n/)
@@ -98,7 +112,7 @@ function parseExcelRows(text){
         row:c[0]||String(index+1),
         type:c[1]||'CORRECTIVO',
         rawMachine:c[2]||'',
-        machine:normalizeMachine(c[2]||''),
+        machine:maquinaDelCatalogo(c[2]),
         description:c[3]||'',
         start:c[4]||'',
         end:c[5]||'',
@@ -279,6 +293,9 @@ export function importWeeklyReport(){
 
   document.getElementById('weeklyPreview').innerHTML='';
   document.getElementById('weeklyPaste').value='';
+  // El siguiente reporte empieza en hoy: la fecha de este pudo quedar atrasada o ser de otro día.
+  const fecha=document.getElementById('weeklyDate');
+  fecha.value=iso(new Date()); delete fecha.dataset.elegida;
   services.render();
   toast(imported+' filas agregadas al historial');
   setTimeout(()=>{ const w=document.getElementById('importProgressWrap'); if(w) w.style.display='none'; }, 1800);
@@ -296,5 +313,6 @@ export function durationToHours(v){return durationToMinutes(v)/60}
 export function clearWeeklyImport(){
   document.getElementById('weeklyPaste').value='';
   document.getElementById('weeklyPreview').innerHTML='';
+  services.revisarDia();
 }
 

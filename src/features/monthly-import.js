@@ -11,7 +11,7 @@ import { MACHINE_TARGETS, iso } from '../domain/machines.js';
 
 import { ensurePerson } from './team.js';
 
-import { SIN_ALTA, avisoSinAlta, avisosImportadas, durationToHours, durationToMinutes, estadoFila, normalizeMachine, parseDuration, sinAlta, verDuracion } from './weekly-import.js';
+import { SIN_ALTA, avisoSinAlta, avisosImportadas, durationToHours, durationToMinutes, estadoFila, maquinaDelCatalogo, parseDuration, sinAlta, verDuracion } from './weekly-import.js';
 
 
 // ================= REPORTE MENSUAL =================
@@ -62,7 +62,7 @@ function parseMonthlyRows(text){
       const dateIso = parseSpanishDate(dateRaw) || '';
       const type = (c[1]||'').toUpperCase() || (c[3] ? 'EVENTO' : 'NOTA');
       const rawMachine = c[2]||'';
-      const machine = rawMachine ? normalizeMachine(rawMachine) : 'SIN ASIGNAR';
+      const machine = rawMachine ? maquinaDelCatalogo(rawMachine) : 'SIN ASIGNAR';
       // Si la descripción quedó vacía pero hay texto en columnas posteriores, juntar
       let description = c[3]||'';
       let start = c[4]||'', end = c[5]||'', duration = c[6]||'';
@@ -80,6 +80,7 @@ function parseMonthlyRows(text){
       }
       return {
         row: String(index+1),
+        linea: line,
         dateRaw,
         date: dateIso,
         type,
@@ -144,7 +145,7 @@ export function previewMonthlyImport(){
     </div>
     <div class="muted" style="font-size:11px;margin-top:10px">
       <strong>Cómo se interpreta:</strong> OK = fecha, máquina, descripción y duración legibles.
-      Incompleto = falta campo o duración no legible (puedes importar igual; las filas sin fecha se omiten al importar).
+      Incompleto = falta campo o duración no legible (puedes importar igual; las filas sin fecha no se agregan y se quedan en el cuadro).
       Los kg desperdiciados del periodo se estiman con <em>capacidad diaria de la máquina × (minutos de paro / 1440)</em> cuando no hay Dato1/Dato2 del reporte diario.
       Sin alta = ${SIN_ALTA}: el paro se guarda, pero se cuenta aparte como «Fuera de lista».
       ${issues.length?`<br><br><strong>Detalle:</strong><br>${issues.slice(0,15).map(esc).join('<br>')}${issues.length>15?'<br>…':''}`:''}
@@ -154,6 +155,7 @@ export function previewMonthlyImport(){
 export function importMonthlyReport(){
   const rows=parseMonthlyRows(document.getElementById('monthlyPaste').value);
   if(!rows.length){toast('No hay filas para importar');return;}
+  if(!rows.some(r=>r.date)){ previewMonthlyImport(); toast('Ninguna fila tiene una fecha que se entienda: no se agregó nada','err'); return; }
 
   const ref=document.getElementById('monthlyRef').value.trim() || 'Reporte mensual';
   const tech=document.getElementById('monthlyTech').value.trim();
@@ -214,14 +216,15 @@ export function importMonthlyReport(){
 
   if(!save()) return; // lo pegado sigue en el cuadro
   document.getElementById('monthlyImportSummary').innerHTML=
-    `<div class="success"><strong>${imported} intervenciones agregadas</strong>${skipped?` · ${skipped} omitidas (sin fecha válida)`:''}.<br>
+    `<div class="success"><strong>${imported} intervenciones agregadas</strong>${skipped?` · ${skipped} sin agregar`:''}.<br>
     Referencia: ${esc(ref)} • Responsable: ${esc(techLabel)}${area?' • Área: '+esc(area):''}<br>
-    No se eliminaron ni omitieron registros con fecha válida.</div>${avisosImportadas(rows.filter(r=>r.date))}`;
+    Todas las filas con fecha válida quedaron guardadas.</div>${skipped?`<div class="notice"><strong>${skipped} fila(s) no se agregaron</strong> porque no se entendió la fecha. Siguen en el cuadro: corrige la fecha (por ejemplo, 2 de agosto de 2026) y vuelve a tocar «Agregar al historial».</div>`:''}${avisosImportadas(rows.filter(r=>r.date))}`;
 
   document.getElementById('monthlyPreview').innerHTML='';
-  document.getElementById('monthlyPaste').value='';
+  document.getElementById('monthlyPaste').value=rows.filter(r=>!r.date).map(r=>r.linea).join('\n');
+  if(skipped) previewMonthlyImport(); // enseña qué les falta
   services.render();
-  toast(imported+' filas del reporte mensual agregadas');
+  toast(imported+' filas del reporte mensual agregadas'+(skipped?' · '+skipped+' siguen en el cuadro':''));
 }
 
 export function clearMonthlyImport(){

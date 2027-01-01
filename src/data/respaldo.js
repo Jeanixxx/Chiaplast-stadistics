@@ -2,7 +2,8 @@
  * Respaldo completo y restauración segura. Lógica pura: recibe la base y un almacén tipo localStorage.
  * No importa nada de la interfaz (se prueba en tests/respaldo.mjs).
  */
-import { sanearDb, soloNumero } from '../domain/saneo.js';
+import { pasarEquipo, sanearDb, soloNumero } from '../domain/saneo.js';
+import { mealVacio } from './seed.js';
 
 export const CLAVE_DB = 'SL_CMMS_DB_v2';
 export const FORMATO = 'chiaplast-statistics-respaldo';
@@ -132,7 +133,9 @@ function revisarDb(db) {
     if (db.meal.config === null) delete db.meal.config;
     if (db.meal.config !== undefined && !esObjeto(db.meal.config)) return null;
   }
-  return { db: sanearDb(db), omitidos };
+  // El personal de la lista vieja entra como personas: así se cuenta, se compara y se avisa antes de agregarlo.
+  const equipo = (db.team || []).map(t => String(t[0] ?? ''));
+  return { db: pasarEquipo(sanearDb(db), mealVacio), omitidos, equipo };
 }
 
 /** Deja solo claves conocidas y con la forma correcta: un archivo no puede escribir en otra parte del equipo. */
@@ -158,8 +161,8 @@ function revisarLocales(locales) {
 
 /**
  * Lee y comprueba un archivo sin tocar nada.
- * Devuelve {ok:false, error} o {ok:true, completo, db, locales, conteo, creado, version, omitidos}.
- * completo=false es un respaldo del formato anterior (solo la base).
+ * Devuelve {ok:false, error} o {ok:true, completo, db, locales, conteo, creado, version, omitidos, equipo}.
+ * completo=false es un respaldo del formato anterior (solo la base). equipo: nombres de la lista vieja de personal, si la trae.
  */
 export function leerRespaldo(texto) {
   let r;

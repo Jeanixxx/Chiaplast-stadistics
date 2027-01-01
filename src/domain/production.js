@@ -68,11 +68,12 @@ export function fueraDeLista(period, refDate){
   return {minutes:downtimeMinutes(evs), paros:evs.length, maquinas:[...new Set(evs.map(x=>x.machine||'SIN ASIGNAR'))]};
 }
 
-/** «Fuera de lista: X h» para poner junto al total de toda la planta; '' si no hay o si se ve un área o una máquina. */
+/** «Fuera de lista: X h» para poner junto al total; en un área dice que es de toda la planta. '' si no hay o si se ve una máquina. */
 export function textoFueraDeLista(period, refDate){
-  if(!isAllAreas() || state.selectedMachine) return '';
-  const {minutes}=fueraDeLista(period, refDate);
-  return minutes>0?'Fuera de lista: '+(minutes/60).toFixed(1)+' h':'';
+  if(state.selectedMachine) return '';
+  const {minutes}=fueraDeLista(period, refDate), horas=(minutes/60).toFixed(1)+' h';
+  if(!(minutes>0)) return '';
+  return isAllAreas()?'Fuera de lista: '+horas:'Hay '+horas+' fuera de lista en la planta';
 }
 
 /** Kg de un evento: Dato 1 es el objetivo y Dato 2 el desperdicio; lo real es la resta. '' si no trae kg. */

@@ -86,7 +86,7 @@ const SINGLETONS = [
     { key: 'config.finanzas', type: 'configuracion_financiera',
       get: () => { try { return JSON.parse(localStorage.getItem('SL_FIN_CONFIG') || 'null'); } catch { return null; } },
       // loadFinConfig pasa lo recibido a los campos; si no, el siguiente guardado escribiría los valores viejos encima.
-      set: v => { try { localStorage.setItem('SL_FIN_CONFIG', JSON.stringify(v)); loadFinConfig(); } catch {} } }
+      set: v => { try { localStorage.setItem('SL_FIN_CONFIG', JSON.stringify(v)); loadFinConfig(); } catch { return false; } } }
   ];
 
 function status(message, kind = 'info') {
@@ -186,13 +186,23 @@ function singletonId(key) {
     return ids[key];
   }
 
+// Horas de los ajustes recibidos de la nube que aún no quedan guardados en el equipo. Se anotan solo cuando save() termina bien:
+// con la hora nueva y el valor viejo, la nube ya nunca ganaría (guardado que no cupo, o app cerrada tras una subida fallida).
+let horasRecibidas = {};
+
 function singletonTimestamp(key, value) {
     const times = readMeta(TIMES_KEY);
     if (value !== undefined) {
       times[key] = value || '';
+      delete horasRecibidas[key];
       try { localStorage.setItem(TIMES_KEY, JSON.stringify(times)); } catch {}
     }
-    return times[key] || '';
+    return (key in horasRecibidas ? horasRecibidas[key] : times[key]) || '';
+  }
+
+function anotarHorasRecibidas() {
+    if (!Object.keys(horasRecibidas).length) return;
+    try { localStorage.setItem(TIMES_KEY, JSON.stringify({ ...readMeta(TIMES_KEY), ...horasRecibidas })); horasRecibidas = {}; } catch {}
   }
 
 function findSingleton(key) { return SINGLETONS.find(item => item.key === key); }
@@ -349,7 +359,7 @@ function findCollection(key) { return COLLECTIONS.find(col => col.key === key); 
 
 function removeLocalRecord(collection, id) {
     const singleton = findSingleton(collection);
-    if (singleton) { singleton.set(null); singletonTimestamp(collection, ''); return; }
+    if (singleton) { if (singleton.set(null) !== false) horasRecibidas[collection] = ''; return; }
     const col = findCollection(collection);
     if (!col) return;
     const rows = col.get();
@@ -360,9 +370,9 @@ function removeLocalRecord(collection, id) {
 function putLocalRecord(collection, id, record, timestamp) {
     const singleton = findSingleton(collection);
     if (singleton) {
-      singleton.set(record);
+      if (singleton.set(record) === false) return; // no cupo: sin la hora nueva, se vuelve a recibir en la siguiente vuelta
       singletonId(collection);
-      singletonTimestamp(collection, timestamp || '');
+      horasRecibidas[collection] = timestamp || '';
       return;
     }
     const col = findCollection(collection);
@@ -441,7 +451,7 @@ function decodeRemote(row) {
 
 function mergeRemote(rows) {
     let changed = false;
-    const remoteById = new Map();
+    const remoteById = new Map(), recibidos = [];
     (rows || []).forEach(row => {
       const item = decodeRemote(row);
       if (item) remoteById.set(item.id, item);
@@ -449,6 +459,7 @@ function mergeRemote(rows) {
     remoteById.forEach(remote => {
       if (remote.deleted) {
         removeLocalRecord(remote.collection, remote.id);
+        recibidos.push(remote);
         changed = true;
         return;
       }
@@ -459,6 +470,7 @@ function mergeRemote(rows) {
       const local = singleton ? singleton.get() : localRows.find(row => idOf(row) === remote.id);
       if (local == null) {
         putLocalRecord(remote.collection, remote.id, remote.record, remote.updatedAt);
+        recibidos.push(remote);
         changed = true;
         return;
       }
@@ -466,9 +478,18 @@ function mergeRemote(rows) {
       const remoteTime = Date.parse(remote.updatedAt || '') || 0;
       if (remoteTime > localTime) {
         putLocalRecord(remote.collection, remote.id, remote.record, remote.updatedAt);
+        recibidos.push(remote);
         changed = true;
       }
     });
+    // Lo recibido no es un cambio de este equipo: si la subida falla, el siguiente guardado no debe ponerle la hora de ahora.
+    if (lastSnapshot && recibidos.length) {
+      const foto = snapshotNow();
+      recibidos.forEach(({ collection, id }) => {
+        const key = collection + ':' + (findSingleton(collection) ? singletonId(collection) : id);
+        if (foto.has(key)) lastSnapshot.set(key, foto.get(key)); else lastSnapshot.delete(key);
+      });
+    }
     return { changed, remoteById };
   }
 
@@ -547,7 +568,7 @@ async function syncAll() {
 
       // Un registro que sigue en este equipo (o volvió con Deshacer) ya no se borra de la nube.
       const vivos = new Set(collectionEntries().map(item => item.id));
-      const antesDeRecibir = JSON.stringify(state.db), horasAntes = localStorage.getItem(TIMES_KEY);
+      const antesDeRecibir = JSON.stringify(state.db);
       const merged = mergeRemote(rows);
       const llegoAlgo = JSON.stringify(state.db) !== antesDeRecibir;
       status('Enviando cambios pendientes a Supabase…', 'upload');
@@ -593,13 +614,9 @@ async function syncAll() {
       syncingRemote = true;
       try {
         // Si no cabe, la memoria vuelve a lo guardado y lo recibido se baja otra vez en la siguiente vuelta.
-        const guardado = save();
+        const guardado = save({ sola: true });
         if (merged.changed) services.render();
-        if (!guardado) {
-          // Sin esto, la cuadrilla o las palabras viejas quedarían con la hora de las nuevas y se subirían encima.
-          try { if (horasAntes === null) localStorage.removeItem(TIMES_KEY); else localStorage.setItem(TIMES_KEY, horasAntes); } catch {}
-          throw new Error('no se guardó en este equipo lo que llegó de la nube.');
-        }
+        if (!guardado) throw new Error('no se guardó en este equipo lo que llegó de la nube.');
       } finally {
         syncingRemote = false;
       }
@@ -667,12 +684,19 @@ function installSaveHook() {
       if (!syncingRemote) markLocalChanges();
     });
     saveHooks.fail.push(() => {
+      horasRecibidas = {};
+      // La memoria ya volvió a lo último guardado. Finanzas no vive en la base: si tenía un cambio sin marcar, lo sigue teniendo.
+      const antes = previo?.foto || lastSnapshot, finanzas = 'config.finanzas:' + singletonId('config.finanzas');
+      if (antes) {
+        lastSnapshot = snapshotNow();
+        if (antes.has(finanzas)) lastSnapshot.set(finanzas, antes.get(finanzas)); else lastSnapshot.delete(finanzas);
+      }
       if (!previo) return;
       borradosSinAnotar = null;
-      lastSnapshot = previo.foto;
       previo.claves.forEach(([k, valor]) => { try { if (valor === null) localStorage.removeItem(k); else localStorage.setItem(k, valor); } catch {} });
     });
     saveHooks.after.push(() => {
+      anotarHorasRecibidas();
       if (borradosSinAnotar) setPendingDeletions(borradosSinAnotar);
       // save() también escribe ajustes sueltos (p. ej. SL_FIN_CONFIG): volver a marcar tras guardar.
       if (!syncingRemote) markLocalChanges();

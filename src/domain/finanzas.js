@@ -9,13 +9,27 @@ export const EJEMPLO = { costoRefaccion: '25000', horasHombre: '8', costoHora: '
  */
 export const VACIO = '0.00';
 
-/** Lo guardado -> lo que va en los campos. ejemplos: campos que siguen con el valor de fábrica junto a otros que sí se capturaron. */
+const DINERO = ['costoRefaccion', 'costoHora', 'perdidaProd', 'multas'];
+
+/**
+ * Lo que va en los campos -> lo que se guarda. Un valor capturado que es igual al de ejemplo lleva «.0» («25000.0»): es la
+ * seña que sobrevive a un equipo con 1.2.0, que al guardar quita `v`. dudas: campos con un ejemplo que nadie ha tocado.
+ */
+export function escribirFinanzas(campos, dudas = []) {
+  const out = Object.fromEntries(Object.entries(campos).map(([k, v]) => [k, v === '' ? VACIO : DINERO.includes(k) && v === EJEMPLO[k] && !dudas.includes(k) ? v + '.0' : v]));
+  return dudas.length ? out : { ...out, v: 2 };
+}
+
+/**
+ * Lo guardado -> lo que va en los campos. Con v: 2 todo lo capturó la persona. Sin ella, ejemplos: campos que siguen con el
+ * valor de fábrica junto a otros que sí se capturaron.
+ */
 export function leerFinanzas(guardado) {
-  const campos = {}, igual = k => String(guardado?.[k]) === EJEMPLO[k], dinero = ['costoRefaccion', 'costoHora', 'perdidaProd', 'multas'];
+  const campos = {}, igual = k => !(guardado?.v >= 2) && String(guardado?.[k]) === EJEMPLO[k], dinero = DINERO;
   const nadieCapturo = dinero.every(igual);
   Object.keys(EJEMPLO).forEach(k => {
     const v = guardado?.[k];
-    campos[k] = v == null || v === VACIO || (nadieCapturo && igual(k)) ? '' : String(v);
+    campos[k] = v == null || v === VACIO || (nadieCapturo && igual(k)) ? '' : v === EJEMPLO[k] + '.0' ? EJEMPLO[k] : String(v);
   });
   return { campos, ejemplos: nadieCapturo ? [] : dinero.filter(igual) };
 }

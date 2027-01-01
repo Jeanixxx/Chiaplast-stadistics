@@ -7,7 +7,7 @@ import { esc } from '../core/format.js';
 
 import { mealVacio, seed } from '../data/seed.js';
 
-import { numero, sanearDb } from './saneo.js';
+import { pasarEquipo, sanearDb } from './saneo.js';
 
 
 
@@ -245,17 +245,7 @@ if(!Array.isArray(state.db.pmChecks)) state.db.pmChecks=[];
 
 if(!state.db.crew) state.db.crew={personasTotal:0,horasTurno:8,indirectoPct:15,reservaEmergenciaPct:10};
 
-if(state.db.team){
- const drop=new Set(['Reporte diario','Carlos Méndez','Ana Torres','Luis Pérez','Sofía Ramírez']);
- state.db.team.forEach(t=>{
-  const nombre=t[0];
-  if(drop.has(nombre)||state.db.meal.employees.some(e=>e.nombre===nombre))return;
-  const id=numero(state.db.meal.config.nextId)||(Math.max(0,...state.db.meal.employees.map(e=>numero(e.id)))+1);
-  state.db.meal.employees.push({id,nombre,grupo:'A',turnoNoche:false,enCapacitacion:false,ausencias:'',ultimaFecha:'',vecesAsignado:0,activo:true,rol:t[1]||'Técnico',especialidad:t[2]||'General',estado:t[4]||'Disponible'});
-  state.db.meal.config.nextId=id+1;
- });
- delete state.db.team;
-}
+pasarEquipo(state.db, mealVacio);
 
 // Asegura que existan todas las máquinas de MACHINE_DB y actualiza dailyTarget
 

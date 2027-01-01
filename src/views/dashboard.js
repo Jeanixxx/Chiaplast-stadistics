@@ -136,22 +136,32 @@ function elegirFecha(fecha){
   fechaElegida=fecha===hoy?'':hoy;
 }
 
+/** Una fecha atrasada pasa a hoy, salvo que la persona la haya elegido hoy mismo (dataset.elegida, ver vigilarDia). */
+function pasarAHoy(id,hoy){
+  const campo=document.getElementById(id);
+  if(campo?.value && campo.value<hoy && campo.dataset.elegida!==hoy) campo.value=hoy;
+}
+
+/** Fechas de los formularios: no se tocan mientras tengan algo escrito. */
+function pasarFormularios(hoy){
+  Object.entries({weeklyDate:['weeklyPaste'],ng_fecha:['ng_pieza','ng_jefe','ng_horas','ng_just']}).forEach(([id,escritos])=>{
+    if(!escritos.some(e=>document.getElementById(e)?.value.trim())) pasarAHoy(id,hoy);
+  });
+  services.pasarFechas(hoy);
+}
+
 export function revisarDia(){
   const hoy=iso(new Date()), antes=diaVisto;
   const que=alCambiarDeDia({visto:antes,hoy,fecha:state.dashRefDate,elegida:fechaElegida,ventana:!!document.querySelector('#modal.open')});
-  if(que==='nada') return;
+  if(que==='nada'){ pasarFormularios(hoy); return; } // el que se estaba llenando a medianoche y ya se guardó o se vació
   if(que==='esperar'){
     if(avisadoVentana!==hoy) toast('Ya es '+hoy+'. Revisa la fecha de esta ventana antes de guardar.','err');
     avisadoVentana=hoy;
     return;
   }
   diaVisto=hoy;
-  // Las fechas propuestas que nadie cambió también pasan a hoy, salvo que ya se esté llenando ese formulario.
-  Object.entries({weeklyDate:['weeklyPaste'],ng_fecha:['ng_pieza','ng_jefe','ng_just'],teamRefDate:[],preventiveChecklistDate:[]}).forEach(([id,escritos])=>{
-    const campo=document.getElementById(id);
-    if(campo?.value===antes && !escritos.some(e=>document.getElementById(e)?.value.trim())) campo.value=hoy;
-  });
-  services.pasarFechas(antes,hoy);
+  ['teamRefDate','preventiveChecklistDate'].forEach(id=>pasarAHoy(id,hoy));
+  pasarFormularios(hoy);
   if(que==='mover'){
     elegirFecha(hoy);
     toast('Ya es '+hoy+': la app pasó a hoy');
@@ -162,6 +172,7 @@ export function revisarDia(){
 }
 
 export function vigilarDia(){
+  document.addEventListener('change',e=>{ if(e.target?.type==='date') e.target.dataset.elegida=iso(new Date()); },true);
   setInterval(revisarDia,30000);
   ['focus','pageshow'].forEach(e=>window.addEventListener(e,revisarDia));
   document.addEventListener('visibilitychange',revisarDia); // el teléfono detiene los relojes con la app en segundo plano

@@ -55,6 +55,26 @@ export function sanearFila(coleccion, fila) {
   return copia || fila;
 }
 
+// Renglones de ejemplo que traía la lista vieja.
+const EJEMPLOS_EQUIPO = new Set(['Reporte diario', 'Carlos Méndez', 'Ana Torres', 'Luis Pérez', 'Sofía Ramírez']);
+
+/** Las versiones viejas guardaban al personal en `team`: lo pasa a la lista de personas sin repetir nombres (modifica la base). */
+export function pasarEquipo(db, mealVacio) {
+  if (!Array.isArray(db?.team)) return db;
+  const meal = db.meal ||= mealVacio(), personas = meal.employees ||= [], config = meal.config ||= mealVacio().config;
+  const igual = s => String(s ?? '').trim().toUpperCase(), ya = new Set(personas.map(p => igual(p.nombre)));
+  db.team.forEach(t => {
+    const nombre = t?.[0];
+    if (!igual(nombre) || EJEMPLOS_EQUIPO.has(nombre) || ya.has(igual(nombre))) return;
+    const id = numero(config.nextId) || Math.max(0, ...personas.map(p => numero(p.id))) + 1;
+    personas.push({ id, nombre: String(nombre), grupo: 'A', turnoNoche: false, enCapacitacion: false, ausencias: '', ultimaFecha: '', vecesAsignado: 0, activo: true, rol: t[1] || 'Técnico', especialidad: t[2] || 'General', estado: t[4] || 'Disponible' });
+    ya.add(igual(nombre));
+    config.nextId = id + 1;
+  });
+  delete db.team;
+  return db;
+}
+
 /** Aplica sanearFila a toda la base (la modifica). */
 export function sanearDb(db) {
   if (!db || typeof db !== 'object') return db;

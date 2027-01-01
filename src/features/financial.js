@@ -29,12 +29,22 @@ export function fillFinMachineSelect(){
 
 export function onFinMachineChange(){
   const m=document.getElementById('finMachine')?.value||'';
-  if(m) usarHorasRealesFin(false);
+  if(m && !horasPropias()) usarHorasRealesFin(false);
   else renderFinanciero();
   saveFinConfig(true);
 }
 
-let notaHoras=''; // de dónde salieron las horas, para decirlo en pantalla
+/** Horas escritas a mano, o guardadas por una versión que no anotaba de dónde salieron: cambiar de máquina no las toca. */
+const horasPropias=()=>!!document.getElementById('finHorasHombre')?.value && state.finHoras.de!=='paros';
+
+/** De dónde salen las horas, para decirlo en pantalla. */
+function textoHoras(){
+  const {de,maquina,nota}=state.finHoras, otra='Para usar los paros de la máquina elegida, toca «Usar horas reales del periodo».';
+  if(nota) return nota;
+  if(!document.getElementById('finHorasHombre')?.value) return '';
+  return de==='paros'?`Horas de paro tomadas de los paros de ${maquina}.`:de==='mano'?'Horas de paro escritas a mano. '+otra
+    :'Horas de paro guardadas antes: revisa que sean de esta máquina. '+otra;
+}
 
 export function usarHorasRealesFin(showToast){
   const machine=document.getElementById('finMachine')?.value||state.selectedMachine||'';
@@ -47,13 +57,14 @@ export function usarHorasRealesFin(showToast){
   const mins=downtimeMinutes(evs);
   const hours=+(mins/60).toFixed(2);
   const el=document.getElementById('finHorasHombre');
+  state.finHoras={de:'paros',maquina:machine,vista:machine};
   if(el){
     el.value=hours>0?hours:'';
     el.style.transition='background-color .5s';
     el.style.backgroundColor='#dcfce7';
     setTimeout(()=>{ el.style.backgroundColor=''; },1500);
   }
-  notaHoras=hours>0?`Horas de paro: ${hours} h de ${evs.length} evento(s) de ${machine} en el periodo.`
+  state.finHoras.nota=hours>0?`Horas de paro: ${hours} h de ${evs.length} evento(s) de ${machine} en el periodo.`
     :`${machine} no tiene paros registrados en el periodo: escribe las horas a mano.`;
   if(showToast!==false){
     toast(hours>0?(hours+' h reales · '+evs.length+' evento(s) en el periodo'):'Sin paros en el periodo: escribe las horas a mano');
@@ -61,14 +72,21 @@ export function usarHorasRealesFin(showToast){
   renderFinanciero();
 }
 
-/** Escribieron las horas a mano: la nota de las horas reales ya no aplica. */
-export function onFinHorasChange(){ notaHoras=''; renderFinanciero(); }
+/** Escribieron las horas a mano: se quedan aunque cambie la máquina. Si las borran, vuelven a salir de los paros. */
+export function onFinHorasChange(){
+  const de=document.getElementById('finHorasHombre')?.value?'mano':'';
+  state.finHoras={de,maquina:'',vista:document.getElementById('finMachine')?.value||''};
+  renderFinanciero();
+}
 
 const pesos=n=>n==null?'—':'$'+n.toLocaleString('es-MX');
 
 export function renderFinanciero(){
   services.fillFinMachineSelect();
   const machine=document.getElementById('finMachine')?.value||'';
+  // Cambió la máquina en el filtro de arriba: las horas de los paros de la anterior no valen para esta.
+  if(machine && machine!==state.finHoras.vista && !horasPropias()) return usarHorasRealesFin(false);
+  state.finHoras.vista=machine||state.finHoras.vista;
   const capturado=id=>{ const v=document.getElementById(id)?.value??''; return v===''?null:Number(v)||0; };
   const costoRefaccion=capturado('finCostoRefaccion');
   const horasHombre=capturado('finHorasHombre');
@@ -92,7 +110,7 @@ export function renderFinanciero(){
   if(nota) nota.textContent=[
     completo?'':'Falta capturar: '+faltan.join(', ')+'.',
     multas==null&&completo?'Multas sin capturar: se cuentan como $0.':'',
-    notaHoras,
+    textoHoras(),
     finEjemplos().length?'Mismo valor que la versión anterior traía de ejemplo, revisa que sea el tuyo: '+finEjemplos().join(', ')+'.':''
   ].filter(Boolean).join(' ');
 

@@ -18,6 +18,8 @@ export const state = {
   db: JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')||'null')||seed,
   finCharts: {},
   finData: undefined,
+  /** De dónde salen las horas de paro de Justificación de compras. de: 'paros' | 'mano' | '' (no se sabe). maquina: la de esos paros. vista: la elegida entonces. nota: cuántos paros suman, recién tomadas. */
+  finHoras: { de: '', maquina: '', vista: '' },
   historyPage: 0,
   machinePeriod: 'day',
   selectedMachine: '',

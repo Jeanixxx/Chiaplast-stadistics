@@ -73,7 +73,7 @@ El botón **JSON** descarga un archivo con todo lo del equipo: la base, el catá
 
 El botón **⇧** lo importa (también acepta los respaldos del formato anterior). Revisa el archivo y abre la ventana «Esto va a cambiar», con cuántos registros son nuevos, cuántos cambian y cuántos se quedan en cada lista. Hay dos opciones:
 
-- **Juntar** (la normal): agrega lo que falta y no borra nada, ni en el equipo ni en la nube. Si un registro está en los dos, queda el que se cambió más tarde; si no se puede saber, el del equipo. Lo que se borró a propósito después del respaldo no regresa, y la ventana dice cuántos son. Las palabras clave, la cuadrilla y los ajustes se quedan los del equipo, salvo que sigan como de fábrica.
+- **Juntar** (la normal): agrega lo que falta y no borra nada, ni en el equipo ni en la nube. Si un registro está en los dos, queda el que se cambió más tarde; si no se puede saber, el del equipo. Dos paros idénticos con identificadores distintos se quedan los dos: uno repetido se ve y se borra, uno perdido no. Lo que se borró a propósito después del respaldo no regresa, y la ventana dice cuántos son. Las palabras clave, la cuadrilla y los ajustes se quedan los del equipo, salvo que sigan como de fábrica.
 - **Dejar este equipo igual que el archivo**: para un equipo nuevo o recién instalado. Cambia lo del equipo por lo del archivo, después de preguntar otra vez.
 
 En los dos casos guarda antes una copia de lo actual (en las descargas y dentro de la app) y aplica todo o nada con la pantalla tapada; si algo falla o la app se cierra a la mitad, los datos vuelven a como estaban. Después, en el panel de sincronización queda el botón «Volver a lo que había antes de importar».
@@ -84,11 +84,11 @@ Las personas del equipo no vienen en el código: un equipo nuevo empieza con la 
 
 ### Si algo no se guardó
 
-Cuando la memoria del equipo está llena sale «No se guardó» y se queda a la vista hasta que algo se guarde o se cierre el aviso. La ventana sigue abierta con lo escrito, y tocar Guardar otra vez no repite el registro.
+Cuando la memoria del equipo está llena sale «No se guardó» y se queda a la vista hasta que la persona guarde algo o cierre el aviso; una sincronización no lo quita. En el Historial, una descripción que no se guardó queda marcada «Sin guardar» con lo que se escribió. La ventana sigue abierta con lo escrito, y tocar Guardar otra vez no repite el registro.
 
 ### Paros de máquinas sin dar de alta
 
-Los totales solo suman las máquinas de la Base de máquinas. Al pegar un reporte, la vista previa marca las que no están dadas de alta; sus paros se guardan y se enseñan aparte, junto al total de toda la planta, como «Fuera de lista: X h».
+Los totales solo suman las máquinas de la Base de máquinas. Al pegar un reporte, la vista previa marca las que no están dadas de alta; sus paros se guardan y se enseñan aparte, junto al total de toda la planta, como «Fuera de lista: X h». Viendo un área dice «Hay X h fuera de lista en la planta».
 
 ## Estructura del código
 

@@ -77,7 +77,7 @@ export function mtDeleteTask(id){if(confirm('¿Eliminar esta tarea?')){state.db.
 
 function renderReminders(){var h=$('mtReminderRows');if(!h)return;var rows=state.db.reminders.slice().sort(function(a,b){return a.date.localeCompare(b.date);});h.innerHTML=rows.length?rows.map(function(r){return '<tr><td>'+escT(r.date)+' '+escT(r.time||'')+'</td><td><strong>'+escT(r.title)+'</strong><div class="muted">'+escT(r.details||'')+'</div></td><td>'+escT(r.machineLabel||'General')+'</td><td>'+escT(r.owner||'—')+'</td><td>'+(r.done?'Atendido':r.date<today()?'Vencido':'Pendiente')+'</td><td>'+(r.done?'':'<button class="btn" onclick="mtCompleteReminder('+argJs(r.id)+')">Atender</button>')+' <button class="btn" onclick="mtDeleteReminder('+argJs(r.id)+')">Eliminar</button></td></tr>';}).join(''):'<tr><td colspan="6">No hay recordatorios.</td></tr>';}
 
-export function mtAddReminder(){var title=$('mtReminderTitle').value.trim(),date=$('mtReminderDate').value;if(!title||!date)return toastT('Indica recordatorio y fecha.');var code=$('mtReminderMachine').value,m=machines().find(function(x){return x.code===code;});state.db.reminders.unshift({id:uid(),title:title,date:date,time:$('mtReminderTime').value,owner:$('mtReminderOwner').value.trim(),details:$('mtReminderDetails').value.trim(),machine:code,machineLabel:m?m.area+' · '+m.code:'General',done:false,createdAt:new Date().toISOString()});if(!persist())return;['mtReminderTitle','mtReminderTime','mtReminderOwner','mtReminderDetails'].forEach(function(i){$(i).value='';});renderReminders();toastT('Recordatorio guardado');}
+export function mtAddReminder(){var title=$('mtReminderTitle').value.trim(),date=$('mtReminderDate').value;if(!title||!date)return toastT('Indica recordatorio y fecha.');var code=$('mtReminderMachine').value,m=machines().find(function(x){return x.code===code;});state.db.reminders.unshift({id:uid(),title:title,date:date,time:$('mtReminderTime').value,owner:$('mtReminderOwner').value.trim(),details:$('mtReminderDetails').value.trim(),machine:code,machineLabel:m?m.area+' · '+m.code:'General',done:false,createdAt:new Date().toISOString()});if(!persist())return;['mtReminderTitle','mtReminderTime','mtReminderOwner','mtReminderDetails'].forEach(function(i){$(i).value='';});services.revisarDia();renderReminders();toastT('Recordatorio guardado');}
 
 export function mtCompleteReminder(id){var r=state.db.reminders.find(function(x){return x.id===id;});if(r){r.done=true;persist();renderReminders();}}
 
@@ -94,7 +94,7 @@ export async function mtAddNote(){var title=$('mtNoteTitle').value.trim(),body=$
 
 export function mtDeleteNote(id){if(confirm('¿Eliminar esta nota?')){state.db.technicalNotes=state.db.technicalNotes.filter(function(n){return n.id!==id;});if(persist()){var ev=evidenceRead();delete ev[id];evidenceWrite(ev);}renderNotes();}}
 
-export function mtSaveDaily(){var code=$('mtDailyMachine').value,m=machines().find(function(x){return x.code===code;});var r={id:uid(),date:$('mtDailyDate').value||today(),machine:code,area:m?m.area:'',machineLabel:m?m.area+' · '+m.code:code,technician:$('mtDailyTech').value.trim(),status:$('mtDailyStatus').value,checks:[$('mtD1').checked,$('mtD2').checked,$('mtD3').checked,$('mtD4').checked,$('mtD5').checked,$('mtD6').checked],notes:$('mtDailyNotes').value.trim(),createdAt:new Date().toISOString()};state.db.dailyChecks.unshift(r);if(!persist())return;renderDaily();$('mtDailyNotes').value='';toastT('Chequeo diario guardado.');}
+export function mtSaveDaily(){var code=$('mtDailyMachine').value,m=machines().find(function(x){return x.code===code;});var r={id:uid(),date:$('mtDailyDate').value||today(),machine:code,area:m?m.area:'',machineLabel:m?m.area+' · '+m.code:code,technician:$('mtDailyTech').value.trim(),status:$('mtDailyStatus').value,checks:[$('mtD1').checked,$('mtD2').checked,$('mtD3').checked,$('mtD4').checked,$('mtD5').checked,$('mtD6').checked],notes:$('mtDailyNotes').value.trim(),createdAt:new Date().toISOString()};state.db.dailyChecks.unshift(r);if(!persist())return;renderDaily();$('mtDailyNotes').value='';$('mtDaily').dataset.guardado='1';services.revisarDia();toastT('Chequeo diario guardado.');}
 
 function renderDaily(){var h=$('mtDailyRows');if(!h)return;h.innerHTML=state.db.dailyChecks.slice(0,100).map(function(r){return '<tr><td>'+escT(r.date)+'</td><td>'+escT(r.machineLabel||r.machine)+'</td><td>'+escT(r.technician||'—')+'</td><td>'+escT(r.status)+'</td><td>'+escT(r.notes||'—')+'</td></tr>';}).join('')||'<tr><td colspan="5">Sin registros.</td></tr>';}
 
@@ -193,7 +193,7 @@ var pad=function(n){return String(n).padStart(2,'0');};
 
 var fd=function(d){d=String(d||'');return d.length>=10?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):d;};
 
-var pmMonth=today().slice(0,7),pmDate=today();
+var pmMonth=today().slice(0,7),pmDate=today(),pmElegida='';
 
 var monthName=function(m,short){var p=m.split('-').map(Number);return new Date(p[0],p[1]-1,1).toLocaleDateString('es-MX',{month:short?'short':'long',year:'numeric'});};
 
@@ -231,13 +231,13 @@ export function mtSavePreventive(){var code=$('mtPmMachine').value,m=machines().
  var grease=Array.from(document.querySelectorAll('.mtPmG:checked')).map(function(i){return Number(i.value);});
  var ok=checks.filter(function(x){return x.v==='OK';}).length,fails=checks.filter(function(x){return x.v==='Falla';}).length;
  state.db.pmChecks.unshift({id:uid(),date:date,machine:code,area:area,machineLabel:m?m.area+' · '+m.code:code,technician:$('mtPmTech').value.trim(),checks:checks,measures:measures,tests:tests,grease:grease,completed:ok,fails:fails,total:checks.length,notes:$('mtPmNotes').value.trim(),createdAt:new Date().toISOString()});
- pmMarkMachine(code,area,date);if(!persist())return;renderPreventive();renderCalendar();mtUpdatePmChecklist();$('mtPmNotes').value='';toastT('Preventivo registrado'+(fails?' · '+fails+' falla(s)':'')+'.');}
+ pmMarkMachine(code,area,date);if(!persist())return;renderPreventive();renderCalendar();mtUpdatePmChecklist();$('mtPmNotes').value='';services.revisarDia();toastT('Preventivo registrado'+(fails?' · '+fails+' falla(s)':'')+'.');}
 
 function renderPreventive(){var h=$('mtPmRows');if(!h)return;h.innerHTML=state.db.pmChecks.filter(function(r){return r&&!r._syncKind;}).slice(0,100).map(function(r){var f=(r.checks||[]).filter(function(x){return x.v==='Falla';}).map(function(x){return x.item;});return '<tr><td>'+escT(r.date)+'</td><td>'+escT(r.area)+'</td><td>'+escT(r.machineLabel||r.machine)+'</td><td>'+escT(r.technician||'—')+'</td><td>'+(Number(r.completed)||0)+'/'+(Number(r.total)||0)+(f.length?' · ⚠'+f.length:'')+'</td><td>'+escT((f.length?'Fallas: '+f.join(', ')+'. ':'')+(r.notes||'')||'—')+'</td></tr>';}).join('')||'<tr><td colspan="6">Sin preventivos registrados.</td></tr>';}
 
-export function mtShiftMonth(delta){var p=pmMonth.split('-').map(Number),d=new Date(p[0],p[1]-1+delta,1);pmMonth=d.getFullYear()+'-'+pad(d.getMonth()+1);pmDate=pmMonth===today().slice(0,7)?today():pmMonth+'-01';renderCalendar();}
+export function mtShiftMonth(delta){var p=pmMonth.split('-').map(Number),d=new Date(p[0],p[1]-1+delta,1);pmMonth=d.getFullYear()+'-'+pad(d.getMonth()+1);pmDate=pmMonth===today().slice(0,7)?today():pmMonth+'-01';pmElegida=today();renderCalendar();}
 
-export function mtPmSetDate(v){if(!v||v.slice(0,7)!==pmMonth){toastT('La fecha debe estar dentro de '+monthName(pmMonth)+'.');$('mtPmDateIn').value=pmDate;return;}pmDate=v;}
+export function mtPmSetDate(v){if(!v||v.slice(0,7)!==pmMonth){toastT('La fecha debe estar dentro de '+monthName(pmMonth)+'.');$('mtPmDateIn').value=pmDate;return;}pmDate=v;pmElegida=today();}
 
 export function mtPmToggle(id){var it=PM_ITEMS.find(function(i){return i.id===id;});if(!it)return;var r=pmRec(pmMonth,true);if(r.board.done[id]){if(!confirm('¿Quitar el check de '+it.name+'?'))return;delete r.board.done[id];}else r.board.done[id]={d:pmDate,t:Date.now()};pmCommit(r);renderCalendar();}
 
@@ -260,12 +260,14 @@ function renderCalendar(){var h=$('mtPmPlant');if(!h)return;var month=pmMonth,da
  var kpi=function(a,b,c){return '<div class="pm-kpi"><span>'+a+'</span><b>'+b+'</b><small>'+escT(c)+'</small></div>';};
  $('mtPmStats').innerHTML='<div class="section-title">Estadísticas de '+escT(mlabel)+'</div><div class="pm-kpis">'+kpi('CON PREVENTIVO',n,'de '+total+' máquinas')+kpi('PENDIENTES',pending,'por atender')+kpi('AVANCE DEL MES',pct+'%','cumplimiento')+kpi('RITMO DIARIO',rateTxt,rateNote)+'</div><div class="pm-panels"><div class="pm-panel"><h3>Avance por área</h3>'+PM_LAYOUT.map(function(z){var s=zs(z.code);return row(z.title,s.done,s.total);}).join('')+'</div><div class="pm-panel"><h3>Preventivos por día</h3><div class="pm-days">'+perDay.map(function(v,i){return '<div class="pm-day" title="Día '+(i+1)+': '+v+'">'+(v?'<u>'+v+'</u>':'')+'<i style="height:'+Math.round(v*100/mx)+'%"></i></div>';}).join('')+'</div><div class="pm-axis">'+perDay.map(function(v,i){return '<span>'+((i===0||(i+1)%5===0)?i+1:'')+'</span>';}).join('')+'</div></div><div class="pm-panel"><h3>Máquinas pendientes</h3>'+pend+'</div><div class="pm-panel"><h3>Historial de meses</h3>'+(hist.length?hist.map(function(x){return row(monthName(x.month,true),x.done,total);}).join(''):'<p class="muted">Aún no hay meses guardados.</p>')+'</div></div>';}
 
-/** Cambió el día: pasan a hoy las fechas propuestas, menos las de un formulario que ya se empezó a llenar. */
-services.pasarFechas=function(antes,hoy){
- [['mtReminderDate','mtReminders'],['mtDailyDate','mtDaily'],['mtPmDate','mtPreventive']].forEach(function(p){var campo=$(p[0]),s=$(p[1]);if(!campo||campo.value!==antes)return;
-  var empezado=Array.from(s.querySelectorAll('textarea')).some(function(x){return x.value.trim();})||(p[1]==='mtReminders'&&$('mtReminderTitle').value.trim())||s.querySelector('input:checked');if(!empezado)campo.value=hoy;});
- if(pmDate===antes){pmDate=hoy;if(pmMonth===antes.slice(0,7))pmMonth=hoy.slice(0,7);}
+/** Las fechas atrasadas pasan a hoy, menos las que se eligieron hoy y las de un formulario que ya se empezó a llenar. */
+services.pasarFechas=function(hoy){
+ [['mtReminderDate','mtReminders'],['mtDailyDate','mtDaily'],['mtPmDate','mtPreventive']].forEach(function(p){var campo=$(p[0]),s=$(p[1]);if(!campo||!campo.value||campo.value>=hoy||campo.dataset.elegida===hoy)return;
+  var empezado=!s.dataset.guardado&&(Array.from(s.querySelectorAll('textarea,input[inputmode]')).some(function(x){return x.value.trim();})||(p[1]==='mtReminders'&&$('mtReminderTitle').value.trim())||s.querySelector('input:checked'));if(!empezado)campo.value=hoy;});
+ if(pmDate<hoy&&pmElegida!==hoy){pmDate=hoy;pmMonth=hoy.slice(0,7);}
 };
+// Las palomitas del chequeo diario se quedan puestas al guardar: no cuentan como algo a medias hasta que se marque o escriba algo más.
+document.addEventListener('input',function(e){var s=e.target.closest&&e.target.closest('#mtDaily');if(s&&/checkbox|textarea/.test(e.target.type))delete s.dataset.guardado;});
 
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('#mtPmPlant [data-id]');if(b)mtPmToggle(b.dataset.id);});
 

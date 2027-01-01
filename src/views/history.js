@@ -5,12 +5,18 @@ import { state } from '../core/state.js';
 
 import { badge, descargarArchivo, esc, save, toast } from '../core/ui.js';
 
+import { idDe } from '../data/respaldo.js';
+
 import { MACHINES, isAllAreas, iso, parseLocalDate } from '../domain/machines.js';
 
 import { eventsInPeriod, periodRange } from '../domain/production.js';
 
 
 const historySelected=new Set();
+
+// Descripciones escritas que no se pudieron guardar: registro -> texto. Se siguen viendo, marcadas, hasta que se guarden.
+const sinGuardar=new Map();
+const claveDe=r=>idDe(r)||JSON.stringify(r);
 
 state._histFilterCache = {key:'', rows:null};
 
@@ -101,10 +107,15 @@ export function renderHistory(){
    const machTxt=state.selectedMachine||'todas las máquinas';
    hl.textContent=`Filtro: ${areaTxt} · ${machTxt} · ${iso(start)}${period==='day'?'':' → '+iso(end)} · ${total} registros`;
  }
+ const descripcion=(r,idx)=>{
+   const pendiente=sinGuardar.get(claveDe(r));
+   return `<input value="${esc(pendiente??r[3])}" style="min-width:220px${pendiente==null?'':';border-color:var(--red)'}" onchange="historyEditDesc(${idx},this.value)">`
+     +(pendiente==null?'':`<div class="actions" style="margin-top:4px"><span class="badge b-bad">Sin guardar</span><button class="btn" onclick="historyEditDesc(${idx},this.closest('td').querySelector('input').value)">Guardar</button></div>`);
+ };
  document.getElementById('historyTable').innerHTML=slice.map(({r,idx})=>`<tr>
    <td><input type="checkbox" ${historySelected.has(idx)?'checked':''} onchange="historyToggleSel(${idx},this.checked)"></td>
    <td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td>
-   <td><input value="${esc(r[3])}" style="min-width:220px" onchange="historyEditDesc(${idx},this.value)"></td>
+   <td>${descripcion(r,idx)}</td>
    <td>${esc(r[4])}</td><td>${esc(r[5])}</td>
    <td><button class="btn red" onclick="historyDeleteRow(${idx})">✕</button></td></tr>`).join('')||`<tr><td colspan="8" class="empty">Sin registros en el alcance actual (área / máquina / periodo)</td></tr>`;
  const pager=document.getElementById('historyPager');
@@ -118,7 +129,15 @@ export function renderHistory(){
  if(ca) ca.checked=slice.length>0 && slice.every(({idx})=>historySelected.has(idx));
 }
 
-export function historyEditDesc(idx,value){if(!state.db.history[idx])return;state.db.history[idx][3]=value;if(save())toast('Descripción actualizada');}
+export function historyEditDesc(idx,value){
+  const r=state.db.history[idx];
+  if(!r) return;
+  const clave=claveDe(r), marcada=sinGuardar.delete(clave);
+  r[3]=value;
+  if(!save()){ sinGuardar.set(clave,value); renderHistory(); return; } // lo escrito se queda a la vista, marcado
+  if(marcada) renderHistory();
+  toast('Descripción actualizada');
+}
 
 export function historyDeleteRow(idx){if(!state.db.history[idx])return;if(!confirm('¿Eliminar este registro del historial?'))return;state.db.history.splice(idx,1);historySelected.delete(idx);invalidateHistoryCache();const guardado=save();renderHistory();if(guardado)toast('Registro eliminado');}
 

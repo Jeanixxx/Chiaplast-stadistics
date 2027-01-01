@@ -342,9 +342,129 @@ await caso('10) Máquinas que no están dadas de alta', async () => {
   await e.ir('dashboard');
   check(/Fuera de lista: 2\.0 h/.test(await e.texto('downtimeNote')), 'Dashboard de toda la planta');
   await e.poner({ areaSelect: 'Cam' });
-  check(!/Fuera de lista/.test(await e.texto('downtimeNote')), 'en un área no se enseña');
+  check(/Hay 2\.0 h fuera de lista en la planta/.test(await e.texto('downtimeNote')), 'en un área dice que es de toda la planta');
   const d = await e.db();
   check(d.events.length === 5 && !d.machines.some(m => ['EXT-20', 'RF'].includes(m.id)), 'los 5 paros están guardados y el catálogo no cambia');
+  await e.context.close();
+});
+
+await caso('11) Fechas de los formularios: el siguiente reporte no queda en un día viejo', async () => {
+  const e = await equipo(new Nube(), { fecha: '2026-12-30T23:50' });
+  const dia2 = async f => { await e.reloj(f); await e.page.evaluate(() => { window.dispatchEvent(new Event('focus')); }); };
+  const fechas = async () => (await Promise.all(['weeklyDate', 'ng_fecha', 'mtDailyDate'].map(e.valor))).join();
+  await e.poner({ weeklyPaste: dia(['BM-2', '00:30']), ng_pieza: 'pieza', ng_jefe: 'Área', ng_horas: '2', mtDailyNotes: 'a medias' });
+  await e.page.evaluate(() => document.getElementById('mtD1').click());
+  await dia2('2026-12-31T00:05');
+  check(await fechas() === '2026-12-30,2026-12-30,2026-12-30', 'a medianoche con algo escrito: conservan su fecha');
+  await e.ir('importar');
+  await e.boton('Agregar al historial', '#importar');
+  await e.ir('negligencia');
+  await e.page.evaluate(() => { window.agregarNegligencia(); window.mtSaveDaily(); });
+  check((await e.db()).events[0].date === '2026-12-30' && await fechas() === '2026-12-31,2026-12-31,2026-12-31', 'al guardar pasan a hoy: ' + await fechas());
+  await dia2('2027-01-01T08:00');
+  check(await fechas() === '2027-01-01,2027-01-01,2027-01-01', 'los días siguientes también: ' + await fechas());
+  await e.poner({ weeklyDate: '2026-12-20', ng_fecha: '2026-12-20', mtDailyDate: '2026-12-20' });
+  await dia2('2027-01-01T18:00');
+  check(await fechas() === '2026-12-20,2026-12-20,2026-12-20', 'una fecha elegida a propósito se queda ese día');
+  await e.poner({ weeklyPaste: dia(['BM-3', '00:30']) });
+  await e.boton('Agregar al historial', '#importar');
+  check((await e.db()).events[0].date === '2026-12-20' && await e.valor('weeklyDate') === '2027-01-01', 'el reporte va al día elegido y el siguiente empieza en hoy');
+  await dia2('2027-01-02T00:05');
+  check(await fechas() === '2027-01-02,2027-01-02,2027-01-02', 'al otro día ya no');
+  check(!e.errores.length, 'sin errores ' + e.errores.slice(0, 2).join(' | '));
+  await e.context.close();
+});
+
+await caso('12) «No se guardó» no lo quita la sincronización', async () => {
+  const e = await equipo(new Nube(), { sesion: true });
+  await e.evento('original');
+  await e.ir('historial');
+  const escribir = v => e.page.evaluate(x => { const c = document.querySelector('#historyTable input[onchange^="historyEditDesc"]'); c.value = x; c.dispatchEvent(new Event('change', { bubbles: true })); }, v);
+  const campo = () => e.page.evaluate(() => document.querySelector('#historyTable input[onchange^="historyEditDesc"]').value);
+  const visible = () => e.page.evaluate(() => { const t = document.getElementById('toast'); return t.classList.contains('show') && t.classList.contains('fijo') && /^No se guardó/.test(t.textContent); });
+  await e.llena(true);
+  await escribir('corregida');
+  await e.llena(false);
+  await e.sincronizar();
+  check(await visible(), 'tras sincronizar el aviso sigue');
+  check(await campo() === 'corregida' && /Sin guardar/.test(await e.texto('historyTable')) && (await e.db()).history[0][3] === 'original', 'Historial: lo escrito se queda a la vista y marcado «Sin guardar»');
+  await e.boton('Guardar', '#historyTable');
+  check((await e.db()).history[0][3] === 'corregida' && !/Sin guardar/.test(await e.texto('historyTable')) && !await visible(), 'al guardar se quitan la marca y el aviso');
+  await e.llena(true);
+  await escribir('otra');
+  await e.llena(false);
+  await e.boton('Entendido', '#toast');
+  check(!await visible() && /Sin guardar/.test(await e.texto('historyTable')), '«Entendido» quita el aviso, no la marca');
+  await e.context.close();
+});
+
+await caso('13) Ajustes de la nube: gana lo nuevo aunque falle la subida o la memoria', async () => {
+  const cuadrilla = (e, n) => e.page.evaluate(x => { document.getElementById('cr_personas').value = x; window.guardarCrew(); }, n);
+  for (const como of ['cerrar la app', 'un guardado que no cabe']) {
+    const nube = new Nube(), a = await equipo(nube, { sesion: true }), b = await equipo(nube, { sesion: true });
+    const personas = async e => (await e.db()).crew.personasTotal;
+    await a.sincronizar(); await b.sincronizar();
+    await cuadrilla(b, 5); await b.sincronizar(); await a.sincronizar();
+    await espera(20);
+    await cuadrilla(b, 9); await b.sincronizar();
+    await a.evento('por subir');
+    nube.sinSubida = true;
+    await a.sincronizar();
+    check(/Error/.test(await a.texto('supabaseSyncStatus')) && await personas(a) === 5, como + ': bajó 9, la subida falló y en disco sigue 5');
+    if (como === 'cerrar la app') { await a.abrir(); await espera(200); } else { await a.llena(true); await a.evento('no cabe'); await a.llena(false); }
+    nube.sinSubida = false;
+    await a.sincronizar(); await b.sincronizar(); await a.sincronizar();
+    check(await personas(a) === 9 && await personas(b) === 9, `${como}: los dos equipos quedan en 9 (${await personas(a)}, ${await personas(b)})`);
+    await a.context.close(); await b.context.close();
+  }
+});
+
+await caso('14) Códigos escritos distinto que en la Base de máquinas', async () => {
+  const e = await equipo(new Nube(), { guardado: { SL_MACHINE_DB_CUSTOM: JSON.stringify([['Bsl', 'bk-9'], ['Bsl', 'B-7'], ['Dim', 'HORNO M'], ['Dim', 'HORNO M2'], ['Dim', 'BM-2']].map(([area, code]) => ({ area, code, dailyKg: 100 }))) } });
+  await e.ir('importar');
+  await e.poner({ weeklyPaste: dia(['BK-9', '01:00'], ['bk9', '01:00'], ['B07', '01:00'], ['horno m2', '01:00'], ['HORNO', '01:00'], ['bm 2', '01:00'], ['BM-3', '01:00']) });
+  await e.boton('Analizar tabla', '#importar');
+  check(/1 fila\(s\): esta máquina no está dada de alta \(BM-3\)/.test(await e.texto('weeklyPreview')), 'solo avisa de la que de verdad falta');
+  await e.boton('Agregar al historial', '#importar');
+  const guardadas = (await e.db()).events.map(x => x.machine).reverse().join();
+  check(guardadas === 'bk-9,bk-9,B-7,HORNO M2,HORNO M,BM-2,BM-3', 'se guardan como están en la Base de máquinas: ' + guardadas);
+  await e.context.close();
+});
+
+await caso('15) Justificación de compras: horas de la máquina elegida y valores iguales al ejemplo', async () => {
+  const e = await equipo();
+  await e.ir('importar');
+  await e.poner({ weeklyPaste: dia(['BM-2', '03:00'], ['BM-3', '00:30']) });
+  await e.boton('Agregar al historial', '#importar');
+  await e.ir('financiero');
+  await e.poner({ finMachine: 'BM-2' });
+  await e.poner({ finCostoRefaccion: '25000', finCostoHora: '350', finPerdidaProd: '5000', finMultas: '15000' });
+  const antes = await e.valor('finHorasHombre');
+  await e.poner({ machineSelect: 'BM-3' });
+  check(antes === '3' && await e.valor('finMachine') === 'BM-3' && await e.valor('finHorasHombre') === '0.5' && /0\.5 h de 1 evento\(s\) de BM-3/.test(await e.texto('finNota')), 'al cambiar el filtro de arriba las horas son las de BM-3');
+  await e.abrir();
+  await e.ir('financiero');
+  check(['25000', '0.5', '350', '5000', '15000'].join() === (await Promise.all(['finCostoRefaccion', 'finHorasHombre', 'finCostoHora', 'finPerdidaProd', 'finMultas'].map(e.valor))).join(), 'capturados a mano iguales al ejemplo: siguen al reabrir');
+  check(!/de ejemplo/.test(await e.texto('finNota')), 'y no se ponen en duda');
+  await e.poner({ finHorasHombre: '4' });
+  await e.poner({ machineSelect: 'BM-2' });
+  check(await e.valor('finHorasHombre') === '4' && /escritas a mano/.test(await e.texto('finNota')), 'las horas escritas a mano se quedan y se dice');
+  await e.boton('Usar horas reales del periodo', '#financiero');
+  check(await e.valor('finHorasHombre') === '3', '«Usar horas reales» las cambia por las de la máquina');
+  await e.context.close();
+});
+
+await caso('16) Reporte mensual: lo que no entró se queda en el cuadro', async () => {
+  const e = await equipo(), mala = '31-dic-26\tCORRECTIVO\tBM-3\tCuchilla\t08:00\t10:00\t02:00';
+  await e.ir('mensual');
+  await e.poner({ monthlyPaste: MES + '\n' + mala });
+  await e.boton('Agregar al historial', '#mensual');
+  check((await e.db()).events.length === 2 && await e.valor('monthlyPaste') === mala && /1 fila\(s\) no se agregaron/.test(await e.texto('monthlyImportSummary')), 'entran 2, la otra sigue en el cuadro y lo dice');
+  await e.boton('Agregar al historial', '#mensual');
+  check((await e.db()).events.length === 2 && await e.valor('monthlyPaste') === mala && /Ninguna fila/.test(await e.texto('toast')), 'otra vez igual: no agrega nada');
+  await e.poner({ monthlyPaste: mala.replace('31-dic-26', '31/12/2026') });
+  await e.boton('Agregar al historial', '#mensual');
+  check((await e.db()).events.length === 3 && await e.valor('monthlyPaste') === '', 'corregida la fecha entra y el cuadro queda vacío');
   await e.context.close();
 });
 

@@ -26,7 +26,7 @@ export const services = {
   render: () => {},
   /** Si ya es otro día, pasa la fecha de trabajo a hoy (views/dashboard.js). */
   revisarDia: () => {},
-  /** (antes, hoy): las herramientas de mantenimiento cambian las fechas propuestas que nadie ha tocado. */
+  /** (hoy): las herramientas de mantenimiento pasan a hoy sus fechas atrasadas, menos las de un formulario a medias. */
   pasarFechas: () => {},
   getDashPeriod: () => 'day',
   syncMaintenanceStorageFromDb: () => {},
