@@ -55,7 +55,7 @@ Cada máquina, persona, ajuste y preventivo tiene un identificador que sale de s
 
 ### Limpiar duplicados y tabla nueva
 
-Lo que ya está repetido en la nube se junta en una tabla aparte; la de hoy no se borra ni se cambia. Los pasos, en este orden y con todos los equipos ya en 1.4.0 o más nueva y sincronizados:
+Lo que ya está repetido en la nube se junta en una tabla aparte; la de hoy no se borra ni se cambia. Los pasos, en este orden y con todos los equipos ya en 1.5.0 o más nueva y sincronizados (la 1.4.0 juntaría dos folios de la misma máquina y el mismo día si no traen nada distinto):
 
 1. En Supabase, editor de SQL: `supabase/etapa-3/1-tabla-nueva.sql` y después `supabase/etapa-3/2-cerrar-tabla-vieja.sql`. Desde el segundo, las versiones anteriores siguen abriendo y guardando en su equipo, pero ya no suben.
 2. En la app, Base de máquinas, botón **Limpiar duplicados**: «Ensayar» dice cuántos registros hay y cuántos quedarían, sin cambiar nada; «Revisar» pregunta lo que la app no puede decidir; «Pasar a la tabla nueva» comprueba que la de hoy ya esté cerrada, copia, vuelve a leer, compara y solo entonces marca la tabla como lista.
@@ -115,14 +115,14 @@ La primera vez que se abre la 1.4.0, los datos del equipo se pasan a esta lista:
 Un preventivo se escribe una vez, en `pmChecks`. El tablero del mes, el plano, la lista del Dashboard, el CSV y el informe PDF lo calculan de ahí (`src/domain/preventivos.js`); ninguno guarda «hecho» aparte.
 
 - **Hecho en el mes**: al menos un preventivo liberado con fecha en ese mes. Una máquina cuenta una vez. «No liberada» se ve aparte y sigue pendiente.
-- **Ya se hizo, sin formato**: desde el tablero o el Dashboard queda un registro con solo la máquina y la fecha. Se puede quitar. Un folio no se quita ahí: se corrige en Informes.
-- **Marcas de las versiones anteriores**: se siguen viendo, pero ya no se escriben. Quitar una deja un registro que lo dice; el tablero viejo no se toca. Un equipo con la 1.4.0 no ve en su tablero lo que se registra con esta versión; en sus «Últimas ejecuciones» sí.
+- **Ya se hizo, sin formato**: desde el tablero o el Dashboard queda un registro con solo la máquina y la fecha. Se ve en el tablero, no en «Últimas ejecuciones», y se puede quitar. Lo que se capturó aquí se quita desde su detalle. Un folio no se quita: se corrige en Informes.
+- **Marcas de las versiones anteriores**: se siguen viendo, pero ya no se escriben. Quitar una deja un registro que lo dice; el tablero viejo no se toca. Si un mes quedó solo en la memoria de un equipo, el tablero mensual pregunta una vez si se suma. Un equipo con la 1.4.0 no ve en su tablero lo que se registra con esta versión; en sus «Últimas ejecuciones» sí.
 - **Lo que no se sabe** dice «Sin dato», nunca cero.
 - Los preventivos no entran a paros, MTTR, MTBF ni disponibilidad.
 
-**Traer preventivos de Informes** (en Preventivo, junto a «Últimas ejecuciones») recibe el archivo `Preventivos-Informes-….json`. Primero enseña cuántos son nuevos, corregidos o ya estaban, y guarda todo o nada al confirmar. Traer el mismo archivo otra vez, o en otro equipo, no repite nada. Una corrección llega como revisión del mismo folio y la anterior se puede ver. Deshacer quita la importación. Las fotos y los dibujos de las firmas se quedan en la tablet.
+**Traer preventivos de Informes** (en Preventivo, junto a «Últimas ejecuciones») recibe el archivo `Preventivos-Informes-….json`. Primero enseña cuántos son nuevos, corregidos o ya estaban, y guarda todo o nada al confirmar. Traer el mismo archivo otra vez, o en otro equipo, no repite nada. Una corrección llega como revisión del mismo folio y la anterior se puede ver. Un folio que pasa a correctivo se queda en la lista como «Correctivo» y deja de contar. Las fotos y los dibujos de las firmas se quedan en la tablet.
 
-Las listas de puntos están en `src/domain/listas-preventivo.js`. Una lista que ya se usó no se cambia: se agrega otra, porque los registros guardados solo llevan una letra por punto. «Limpiar duplicados» se corre desde esta versión: la 1.4.0 juntaría dos folios de la misma máquina y el mismo día si no traen nada distinto.
+Las listas de puntos están en `src/domain/listas-preventivo.js`. Una lista que ya se usó no se cambia: se agrega otra, porque los registros guardados solo llevan una letra por punto. «Limpiar duplicados» se corre con todos los equipos en la 1.5.0 o más nueva (ver arriba).
 
 ### Plano de la planta
 
@@ -131,6 +131,8 @@ En Base de máquinas y en Ficha de máquina hay un botón «Plano de la planta»
 ### Deshacer
 
 Deshacer repone solo los registros que se cambiaron en ese equipo. Si otra persona los cambió después, los deja como están y lo dice.
+
+Deshacer la importación de un archivo de Informes quita de la nube solo lo que ese equipo subió. Si otro equipo trajo el mismo preventivo, el suyo se queda y vuelve a aparecer en la siguiente sincronización; cada equipo marca lo que trajo con `_propio`, que no viaja. Una corrección deshecha deja de valer hasta la revisión que se deshizo; una revisión mayor entra normal. El registro lo guarda en `regresos: [{ regresoDe, a, hora }]` y conserva todas sus revisiones.
 
 ### Cerrar sesión
 
