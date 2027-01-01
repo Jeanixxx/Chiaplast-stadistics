@@ -442,7 +442,7 @@ await caso('15) Justificación de compras: horas de la máquina elegida y valore
   await e.poner({ finCostoRefaccion: '25000', finCostoHora: '350', finPerdidaProd: '5000', finMultas: '15000' });
   const antes = await e.valor('finHorasHombre');
   await e.poner({ machineSelect: 'BM-3' });
-  check(antes === '3' && await e.valor('finMachine') === 'BM-3' && await e.valor('finHorasHombre') === '0.5' && /0\.5 h de 1 evento\(s\) de BM-3/.test(await e.texto('finNota')), 'al cambiar el filtro de arriba las horas son las de BM-3');
+  check(antes === '3' && await e.valor('finMachine') === 'BM-3' && await e.valor('finHorasHombre') === '0.5' && /0\.5 h de 1 falla de BM-3/.test(await e.texto('finNota')), 'al cambiar el filtro de arriba las horas son las de BM-3');
   await e.abrir();
   await e.ir('financiero');
   check(['25000', '0.5', '350', '5000', '15000'].join() === (await Promise.all(['finCostoRefaccion', 'finHorasHombre', 'finCostoHora', 'finPerdidaProd', 'finMultas'].map(e.valor))).join(), 'capturados a mano iguales al ejemplo: siguen al reabrir');

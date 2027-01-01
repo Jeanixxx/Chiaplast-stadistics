@@ -76,7 +76,7 @@ await caso('3) Colores según los datos', async () => {
   await registrar(e, 'BK-1', 'Apagón');
   await esperado(e, 'CAM:BK-1', 'aten', 'BK-1, 1 evento');
   await registrar(e, 'BK-1', 'Falla');
-  await registrar(e, 'FLEJADORA CAM', 'Sensor');
+  await registrar(e, 'FLEJADORA CAM', 'Apagón');
   await registrar(e, 'BSL-1', 'Falla');
   await esperado(e, 'CAM:BK-1', 'falla', 'BK-1, 1 falla');
   await esperado(e, 'CAM:FLEJADORA', 'aten', 'FLEJADORA, 1 evento, por confirmar: duda inventada');
