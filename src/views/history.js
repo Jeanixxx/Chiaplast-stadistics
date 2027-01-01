@@ -3,41 +3,81 @@ import { services } from '../core/services.js';
 
 import { state } from '../core/state.js';
 
-import { badge, descargarArchivo, esc, save, toast } from '../core/ui.js';
+import { argJs, badge, descargarArchivo, esc, save, toast } from '../core/ui.js';
 
-import { idDe } from '../data/respaldo.js';
+import { idDe } from '../data/registros.js';
+
+import { camposClasificacion } from '../domain/failure-classifier.js';
 
 import { enAlcance, isAllAreas, iso, nombreArea, parseLocalDate } from '../domain/machines.js';
 
-import { eventsInPeriod, periodRange } from '../domain/production.js';
+import { borrarParo, corregirParo, enFechas, tecnicoDe, trozosDe } from '../domain/paros.js';
+
+import { eventsInPeriod, olvidarParos, parosActuales, periodRange } from '../domain/production.js';
+
+import { queSeBorra } from '../features/paros.js';
 
 
+// Renglones elegidos, por su clave: lo que llega de otro equipo no cambia a cuál apuntan.
 const historySelected=new Set();
 
-// Descripciones escritas que no se pudieron guardar: registro -> texto. Se siguen viendo, marcadas, hasta que se guarden.
+// Descripciones escritas que no se pudieron guardar: clave -> texto. Se siguen viendo, marcadas, hasta que se guarden.
 const sinGuardar=new Map();
-const claveDe=r=>idDe(r)||JSON.stringify(r);
 
 state._histFilterCache = {key:'', rows:null};
 
 export function invalidateHistoryCache(){ state._histFilterCache={key:'', rows:null}; }
 
+const fechaDe=f=>iso(parseLocalDate(f));
+
+/** Un paro como renglón del historial: [fecha, tipo, máquina, descripción, técnico, resultado]. */
+function filaDeParo(p){
+  const e=p.evento, r=p.renglones[0], o=p.ordenes[0], cerrado=p.renglones.some(x=>x[5]==='Cerrado')||(r?.[5]==='Abierta' && o?.status==='Cerrada');
+  return [e.date, r?.[1]||e.type, e.machine, e.desc, tecnicoDe(p), cerrado?'Cerrado':r?.[5]||(o?(o.status==='Cerrada'?'Cerrado':o.status):'Registrado')];
+}
+
+let armados={de:null, filas:[]};
+/** Un renglón por paro, tenga o no orden, y los que no son de ningún paro. Lo último capturado primero. { clave, fila, paro, renglon } */
+function renglonesDelHistorial(){
+  const a=parosActuales();
+  if(armados.de===a) return armados.filas;
+  const dueno=new Map(), puestos=new Set(), filas=[];
+  a.paros.forEach(p=>{ p.renglones.forEach(r=>dueno.set(r,p)); p.repetidos.forEach(x=>x.renglones.forEach(r=>dueno.set(r,null))); });
+  const deParo=p=>({clave:p.clave, fila:filaDeParo(p), paro:p, renglon:null});
+  state.db.history.forEach(r=>{
+    const p=dueno.get(r);
+    if(p===undefined) filas.push({clave:idDe(r)||JSON.stringify(r), fila:r.slice(0,6), paro:null, renglon:r});
+    else if(p && !puestos.has(p)){ puestos.add(p); filas.push(deParo(p)); }
+  });
+  // Un paro sin renglón guardado entra por su fecha.
+  const faltan=a.paros.filter(p=>!puestos.has(p)).map(deParo).sort((x,y)=>fechaDe(x.fila[0])<fechaDe(y.fila[0])?1:-1), juntas=[];
+  filas.forEach(f=>{ while(faltan.length && fechaDe(faltan[0].fila[0])>fechaDe(f.fila[0])) juntas.push(faltan.shift()); juntas.push(f); });
+  armados={de:a, filas:[...juntas, ...faltan]};
+  const hay=new Set(armados.filas.map(f=>f.clave));
+  historySelected.forEach(c=>{ if(!hay.has(c)) historySelected.delete(c); });
+  return armados.filas;
+}
+const buscar=clave=>renglonesDelHistorial().find(f=>f.clave===clave);
+
 function historyFilteredRows(){
  const q=(document.getElementById('historyFilter')?.value||'').toLowerCase();
  const scopeIds=enAlcance();
  const period=services.getDashPeriod();
- const {start,end}=periodRange(period, state.dashRefDate);
- const key=[q,state.selectedMachine||'',state.currentArea||'',period,state.dashRefDate,iso(start),iso(end),state.db.history.length].join('|');
- if(state._histFilterCache.key===key && state._histFilterCache.rows) return state._histFilterCache.rows;
- const rows=state.db.history.map((r,idx)=>({r,idx})).filter(({r})=>{
-   if(state.selectedMachine && r[2]!==state.selectedMachine) return false;
-   if(r[2] && r[2]!=='SIN ASIGNAR' && !scopeIds.has(r[2])) return false;
-   const d=parseLocalDate(r[0]);
-   if(d<start || d>end) return false;
+ const {start,end}=periodRange(period, state.dashRefDate), desde=iso(start), hasta=iso(end);
+ const todas=renglonesDelHistorial();
+ const key=[q,state.selectedMachine||'',state.currentArea||'',period,state.dashRefDate,desde,hasta].join('|');
+ if(state._histFilterCache.key===key && state._histFilterCache.todas===todas) return state._histFilterCache.rows;
+ // Un paro de varios días sale en el periodo si toca alguno.
+ const tocan=new Set(enFechas(parosActuales().paros, desde, hasta).map(x=>x.paro));
+ const rows=todas.filter(({fila,paro})=>{
+   if(state.selectedMachine && fila[2]!==state.selectedMachine) return false;
+   if(fila[2] && fila[2]!=='SIN ASIGNAR' && !scopeIds.has(fila[2])) return false;
+   if(paro?!tocan.has(paro):fechaDe(fila[0])<desde || fechaDe(fila[0])>hasta) return false;
    if(!q) return true;
-   return r.join(' ').toLowerCase().includes(q);
+   const mas=paro?[...paro.renglones.map(r=>r[5]), ...paro.ordenes.map(o=>o.id)]:[];
+   return [...fila,...mas].join(' ').toLowerCase().includes(q);
  });
- state._histFilterCache={key, rows};
+ state._histFilterCache={key, todas, rows};
  return rows;
 }
 
@@ -46,8 +86,8 @@ function updateHistorySelCount(){
   if(el) el.textContent=historySelected.size+' seleccionados';
 }
 
-export function historyToggleSel(idx,on){
-  if(on) historySelected.add(idx); else historySelected.delete(idx);
+export function historyToggleSel(clave,on){
+  if(on) historySelected.add(clave); else historySelected.delete(clave);
   updateHistorySelCount();
 }
 
@@ -55,31 +95,46 @@ export function historySelectPage(on){
   const rows=historyFilteredRows();
   const limit=Number(document.getElementById('historyPageSize')?.value)||50;
   const slice=rows.slice(state.historyPage*limit, state.historyPage*limit+limit);
-  slice.forEach(({idx})=>{ if(on) historySelected.add(idx); else historySelected.delete(idx); });
+  slice.forEach(({clave})=>{ if(on) historySelected.add(clave); else historySelected.delete(clave); });
   renderHistory();
 }
 
 export function historySelectFiltered(on){
   const rows=historyFilteredRows();
-  if(on) rows.forEach(({idx})=>historySelected.add(idx));
+  if(on) rows.forEach(({clave})=>historySelected.add(clave));
   else historySelected.clear();
   renderHistory();
 }
 
+/** Borra esos renglones; el que es de un paro se lleva el paro completo. */
+function borrar(filas){
+  filas.forEach(({paro,renglon})=>{
+    if(paro) borrarParo(state.db,paro);
+    else state.db.history=state.db.history.filter(r=>r!==renglon);
+  });
+  olvidarParos();
+  const guardado=save();
+  olvidarParos();
+  renderHistory();
+  return guardado;
+}
+
 export function historyDeleteSelected(){
-  if(!historySelected.size){ toast('No hay registros seleccionados','err'); return; }
-  if(!confirm('¿Eliminar '+historySelected.size+' registros del historial?')) return;
-  const idxs=[...historySelected].sort((a,b)=>b-a);
-  idxs.forEach(i=>{ if(state.db.history[i]) state.db.history.splice(i,1); });
-  historySelected.clear();
-  invalidateHistoryCache();
-  if(!save()){ renderHistory(); return; }
-  renderHistory(); toast(idxs.length+' registros eliminados');
+  const filas=renglonesDelHistorial().filter(f=>historySelected.has(f.clave)), paros=filas.filter(f=>f.paro).map(f=>f.paro), otros=filas.length-paros.length;
+  if(!filas.length){ toast('No hay registros seleccionados','err'); return; }
+  if(!confirm('¿Eliminar '+filas.length+' registros del historial?'+(paros.length?'\n\n'+paros.length+(paros.length===1?' es un paro. ':' son paros. ')+queSeBorra(paros):'')+(otros && paros.length?'\n\nLos otros '+otros+' solo están en el Historial.':''))) return;
+  if(borrar(filas)) toast(filas.length+' registros eliminados');
+}
+
+export function historyDeleteRow(clave){
+  const f=buscar(clave);
+  if(!f) return;
+  if(!confirm('¿Eliminar este registro del historial?'+(f.paro?'\n\nEs un paro. '+queSeBorra([f.paro]):''))) return;
+  if(borrar([f])) toast('Registro eliminado');
 }
 
 export function historyExportSelected(){
-  const idxs=[...historySelected].sort((a,b)=>a-b);
-  const source=idxs.length?idxs.map(i=>state.db.history[i]).filter(Boolean):historyFilteredRows().map(x=>x.r);
+  const elegidas=renglonesDelHistorial().filter(f=>historySelected.has(f.clave)), source=(elegidas.length?elegidas:historyFilteredRows()).map(f=>f.fila);
   if(!source.length){ toast('Nada que exportar','err'); return; }
   const rows=[['Fecha','Tipo','Máquina','Descripción','Técnico','Resultado']];
   source.forEach(h=>rows.push([h[0],h[1],h[2],String(h[3]||'').replace(/;/g,','),h[4],h[5]]));
@@ -107,17 +162,20 @@ export function renderHistory(){
    const machTxt=state.selectedMachine||'todas las máquinas';
    hl.textContent=`Filtro: ${areaTxt} · ${machTxt} · ${iso(start)}${period==='day'?'':' → '+iso(end)} · ${total} registros`;
  }
- const descripcion=(r,idx)=>{
-   const pendiente=sinGuardar.get(claveDe(r));
-   return `<input value="${esc(pendiente??r[3])}" style="min-width:220px${pendiente==null?'':';border-color:var(--red)'}" onchange="historyEditDesc(${idx},this.value)">`
-     +(pendiente==null?'':`<div class="actions" style="margin-top:4px"><span class="badge b-bad">Sin guardar</span><button class="btn" onclick="historyEditDesc(${idx},this.closest('td').querySelector('input').value)">Guardar</button></div>`);
+ const nota=texto=>`<div class="muted" style="font-size:13px;white-space:nowrap">${esc(texto)}</div>`;
+ const dias=p=>{ const n=p?trozosDe(p).length:1; return n>1?nota(n+' días'):''; };
+ const cierre=(p,fecha)=>{ const c=p && (p.ordenes.find(o=>o.cerrada)?.cerrada||p.cerrado); return c && c!==fechaDe(fecha)?nota('el '+c):''; };
+ const descripcion=(clave,texto)=>{
+   const pendiente=sinGuardar.get(clave), k=argJs(clave);
+   return `<input value="${esc(pendiente??texto)}" aria-label="Descripción" style="min-width:220px${pendiente==null?'':';border-color:var(--red)'}" onchange="historyEditDesc(${k},this.value)">`
+     +(pendiente==null?'':`<div class="actions" style="margin-top:4px"><span class="badge b-bad">Sin guardar</span><button class="btn" onclick="historyEditDesc(${k},this.closest('td').querySelector('input').value)">Guardar</button></div>`);
  };
- document.getElementById('historyTable').innerHTML=slice.map(({r,idx})=>`<tr>
-   <td><input type="checkbox" ${historySelected.has(idx)?'checked':''} onchange="historyToggleSel(${idx},this.checked)"></td>
-   <td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td>
-   <td>${descripcion(r,idx)}</td>
-   <td>${esc(r[4])}</td><td>${esc(r[5])}</td>
-   <td><button class="btn red" onclick="historyDeleteRow(${idx})">✕</button></td></tr>`).join('')||`<tr><td colspan="8" class="empty">Sin registros en el alcance actual (área / máquina / periodo)</td></tr>`;
+ document.getElementById('historyTable').innerHTML=slice.map(({clave,fila:r,paro})=>`<tr>
+   <td><input type="checkbox" aria-label="Elegir" ${historySelected.has(clave)?'checked':''} onchange="historyToggleSel(${argJs(clave)},this.checked)"></td>
+   <td>${esc(r[0])}${dias(paro)}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td>
+   <td>${descripcion(clave,r[3])}</td>
+   <td>${esc(r[4])}</td><td>${esc(r[5])}${cierre(paro,r[0])}</td>
+   <td><div class="actions" style="flex-wrap:nowrap">${paro?`<button class="btn" onclick="abrirParo(${argJs(clave)})">Ver</button>`:''}<button class="btn red" aria-label="Eliminar" onclick="historyDeleteRow(${argJs(clave)})">✕</button></div></td></tr>`).join('')||`<tr><td colspan="8" class="empty">Sin registros en el alcance actual (área / máquina / periodo)</td></tr>`;
  const pager=document.getElementById('historyPager');
  if(pager){
    pager.innerHTML=`<button class="btn" onclick="historyGoTo(${state.historyPage-1})" ${state.historyPage<=0?'disabled':''}>← Anterior</button>
@@ -126,20 +184,23 @@ export function renderHistory(){
  }
  updateHistorySelCount();
  const ca=document.getElementById('historyCheckAll');
- if(ca) ca.checked=slice.length>0 && slice.every(({idx})=>historySelected.has(idx));
+ if(ca) ca.checked=slice.length>0 && slice.every(({clave})=>historySelected.has(clave));
 }
 
-export function historyEditDesc(idx,value){
-  const r=state.db.history[idx];
-  if(!r) return;
-  const clave=claveDe(r), marcada=sinGuardar.delete(clave);
-  r[3]=value;
-  if(!save()){ sinGuardar.set(clave,value); renderHistory(); return; } // lo escrito se queda a la vista, marcado
+/** Cambia la descripción. Si es de un paro, también en Fallas y eventos y en su orden. */
+export function historyEditDesc(clave,value){
+  const f=buscar(clave);
+  if(!f) return;
+  const marcada=sinGuardar.delete(clave);
+  if(f.paro && value!==f.paro.evento.desc) corregirParo(state.db,f.paro,{desc:value,...camposClasificacion(value)},new Date().toISOString());
+  else if(f.renglon) f.renglon[3]=value;
+  olvidarParos();
+  const guardado=save();
+  olvidarParos();
+  if(!guardado){ sinGuardar.set(clave,value); renderHistory(); return; } // lo escrito se queda a la vista, marcado
   if(marcada) renderHistory();
   toast('Descripción actualizada');
 }
-
-export function historyDeleteRow(idx){if(!state.db.history[idx])return;if(!confirm('¿Eliminar este registro del historial?'))return;state.db.history.splice(idx,1);historySelected.delete(idx);invalidateHistoryCache();const guardado=save();renderHistory();if(guardado)toast('Registro eliminado');}
 
 export function recomendarRefacciones(){
   const period=services.getDashPeriod();

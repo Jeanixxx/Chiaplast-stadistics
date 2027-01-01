@@ -91,7 +91,7 @@ await caso('3) Colores según los datos', async () => {
   // Una OT abierta cuenta sin importar su fecha; cerrada, no.
   await e.page.evaluate(() => { window.openModal('person'); document.getElementById('per_n').value = 'Persona Inventada'; window.savePerson(); window.openModal('workOrder'); document.getElementById('f_d').value = '2026-01-15'; document.getElementById('f_m').value = 'BK-2'; document.getElementById('f_f').value = 'algo'; window.saveWO(); });
   await esperado(e, 'CAM:BK-2', 'falla', 'BK-2, 1 OT abierta');
-  await e.page.evaluate(() => { window.closeWO(JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).workOrders.find(x => x.machine === 'BK-2').id); });
+  await e.page.evaluate(() => { window.closeWO(JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).workOrders.find(x => x.machine === 'BK-2')._supabaseId); document.getElementById('otCerrar').click(); });
   await esperado(e, 'CAM:BK-2', '', 'BK-2, sin datos');
   sinErrores(e);
   await e.context.close();

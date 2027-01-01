@@ -5,7 +5,9 @@ import { state } from '../core/state.js';
 
 import { badge, esc, save, toast } from '../core/ui.js';
 
-import { camposClasificacion } from '../domain/failure-classifier.js';
+import { foliosDe } from '../domain/ordenes.js';
+
+import { olvidarParos } from '../domain/production.js';
 
 import { iso } from '../domain/machines.js';
 
@@ -15,7 +17,9 @@ import { esRegistro } from '../domain/preventivos.js';
 
 import { ensurePerson } from './team.js';
 
-import { SIN_ALTA, avisoSinAlta, avisosImportadas, durationToHours, durationToMinutes, estadoFila, maquinaDelCatalogo, parseDuration, sinAlta, verDuracion } from './weekly-import.js';
+import { uno } from './paros.js';
+
+import { SIN_ALTA, TITULOS_PEGADO, agregarImportado, avisoSinAlta, avisosImportadas, celdasPegado, escucharCasillas, estadoFila, maquinaDelCatalogo, parseDuration, resumenPegado, revisarPegado, sinAlta, textoNoAgregadas, verDuracion } from './weekly-import.js';
 
 
 // ================= REPORTE MENSUAL =================
@@ -98,8 +102,16 @@ function parseMonthlyRows(text,area){
     });
 }
 
+/** Filas del reporte mensual y qué se hace con cada una. */
+function leerMensual(){
+  const texto=document.getElementById('monthlyPaste').value, area=document.getElementById('monthlyArea').value, rows=parseMonthlyRows(texto,area);
+  return {rows, plan:revisarPegado('mensual',rows,JSON.stringify([texto,area]))};
+}
+// Con otra área la máquina puede ser otra y la comparación también.
+document.getElementById('monthlyArea')?.addEventListener('change',()=>{ if(document.getElementById('monthlyPreview').innerHTML) previewMonthlyImport(); });
+
 export function previewMonthlyImport(){
-  const rows=parseMonthlyRows(document.getElementById('monthlyPaste').value,document.getElementById('monthlyArea').value);
+  const {rows,plan}=leerMensual();
   const box=document.getElementById('monthlyPreview');
   if(!rows.length){
     box.innerHTML='<div class="notice">No se encontraron filas para analizar.</div>';
@@ -123,15 +135,15 @@ export function previewMonthlyImport(){
     ? `<div class="notice"><strong>Indicador:</strong> ${ok} correctas · ${warn} con observaciones · ${rows.length} filas detectadas</div>`
     : `<div class="success"><strong>✓ Indicador:</strong> ${ok}/${rows.length} filas correctas — listo para importar</div>`;
   box.innerHTML=`
-    ${head}${avisoSinAlta(rows)}
+    ${resumenPegado(plan)}${head}${avisoSinAlta(rows)}
     <div style="overflow:auto;margin-top:10px">
       <table>
-        <thead><tr><th>#</th><th>Fecha</th><th>Tipo</th><th>Equipo original</th><th>Máquina</th><th>Descripción</th><th>Inicio</th><th>Fin</th><th>Duración</th><th>Estado</th></tr></thead>
+        <thead><tr>${TITULOS_PEGADO}<th>#</th><th>Fecha</th><th>Tipo</th><th>Equipo original</th><th>Máquina</th><th>Descripción</th><th>Inicio</th><th>Fin</th><th>Duración</th><th>Estado</th></tr></thead>
         <tbody>
           ${rows.map((r,i)=>{
             const miss=rowStatus[i];
             const st=estadoFila(r,miss);
-            return `<tr>
+            return `<tr>${celdasPegado(plan[i],i,rows)}
             <td>${esc(r.row)}</td>
             <td>${r.date?esc(r.date):'<span class="badge b-bad">'+esc(r.dateRaw)+'</span>'}</td>
             <td>${badge(r.type)}</td>
@@ -150,80 +162,43 @@ export function previewMonthlyImport(){
     <div class="muted" style="font-size:13px;margin-top:10px">
       <strong>Cómo se interpreta:</strong> OK = fecha, máquina, descripción y duración legibles.
       Incompleto = falta campo o duración no legible (puedes importar igual; las filas sin fecha no se agregan y se quedan en el cuadro).
-      Los kg desperdiciados del periodo se estiman con <em>capacidad diaria de la máquina × (minutos de paro / 1440)</em> cuando no hay Dato1/Dato2 del reporte diario.
+      Los kg desperdiciados del periodo se estiman con <em>capacidad diaria de la máquina × (minutos de paro / minutos que trabaja su área al día)</em> cuando no hay Dato1/Dato2 del reporte diario.
       Sin alta = ${SIN_ALTA}: el paro se guarda, pero se cuenta aparte como «Fuera de lista».
       ${issues.length?`<br><br><strong>Detalle:</strong><br>${issues.slice(0,15).map(esc).join('<br>')}${issues.length>15?'<br>…':''}`:''}
     </div>`;
+  escucharCasillas(box,'mensual',plan);
 }
 
 export function importMonthlyReport(){
-  const rows=parseMonthlyRows(document.getElementById('monthlyPaste').value,document.getElementById('monthlyArea').value);
+  const {rows,plan}=leerMensual();
   if(!rows.length){toast('No hay filas para importar');return;}
   if(!rows.some(r=>r.date)){ previewMonthlyImport(); toast('Ninguna fila tiene una fecha que se entienda: no se agregó nada','err'); return; }
 
   const ref=document.getElementById('monthlyRef').value.trim() || 'Reporte mensual';
   const tech=document.getElementById('monthlyTech').value.trim();
-  if(tech) ensurePerson(tech);
+  const nuevas=rows.filter((r,i)=>plan[i].agregar), imported=nuevas.length, skipped=rows.filter(r=>!r.date).length;
+  if(tech && imported) ensurePerson(tech);
   const area=document.getElementById('monthlyArea').value.trim() || '';
   const techLabel=tech||'Sin asignar';
 
-  let imported=0, skipped=0;
-  rows.forEach(r=>{
-    if(!r.date){ skipped++; return; }
-    const machine=r.machine || 'SIN ASIGNAR';
+  const folios=foliosDe(state.db);
+  nuevas.forEach(r=>agregarImportado(r,{
+    date:r.date, tecnico:techLabel, prefijo:'OT-MEN-', folios,
+    resultado:`Mensual • ${ref}${area?' • '+area:''} • ${r.rawMachine||'—'} • ${r.start} - ${r.end} • ${r.duration}`
+  }));
 
-    state.db.history.unshift([
-      r.date,
-      r.type,
-      machine,
-      r.description,
-      techLabel,
-      `Mensual • ${ref}${area?' • '+area:''} • ${r.rawMachine||'—'} • ${r.start} - ${r.end} • ${r.duration}`
-    ]);
-
-    if(String(r.type).toUpperCase().includes('CORRECTIVO')){
-      state.db.workOrders.unshift({
-        id:'OT-MEN-'+Date.now().toString().slice(-7)+'-'+imported,
-        date:r.date,
-        machine:machine,
-        fault:r.description,
-        priority:'Media',
-        status:'Cerrada',
-        downtime:durationToHours(r.duration),
-        technician:techLabel
-      });
-    }
-
-    const clas=camposClasificacion(r.description);
-    state.db.events.unshift({
-      date:r.date,
-      machine:machine,
-      type:r.type,
-      severity:'Media',
-      desc:r.description,
-      minutes:durationToMinutes(r.duration),
-      kgTarget:0,
-      kgActual:0,
-      start:r.start,
-      end:r.end,
-      duration:r.duration,
-      ...clas
-    });
-
-    imported++;
-  });
-
-  if(!save()) return; // lo pegado sigue en el cuadro
+  olvidarParos();
+  if(imported && !save()) return; // lo pegado sigue en el cuadro
+  const otras=textoNoAgregadas(plan);
   document.getElementById('monthlyImportSummary').innerHTML=
-    `<div class="success"><strong>${imported} intervenciones agregadas</strong>${skipped?` · ${skipped} sin agregar`:''}.<br>
-    Referencia: ${esc(ref)} • Responsable: ${esc(techLabel)}${area?' • Área: '+esc(area):''}<br>
-    Todas las filas con fecha válida quedaron guardadas.</div>${skipped?`<div class="notice"><strong>${skipped} fila(s) no se agregaron</strong> porque no se entendió la fecha. Siguen en el cuadro: corrige la fecha (por ejemplo, 2 de agosto de 2026) y vuelve a tocar «Agregar al historial».</div>`:''}${avisosImportadas(rows.filter(r=>r.date))}`;
+    `<div class="success"><strong>${imported?uno(imported,'intervención agregada','intervenciones agregadas'):'No se agregó nada'}</strong>${otras?` · ${otras}`:''}${skipped?` · ${skipped} sin agregar`:''}.<br>
+    Referencia: ${esc(ref)} • Responsable: ${esc(techLabel)}${area?' • Área: '+esc(area):''}</div>${skipped?`<div class="notice"><strong>${skipped} fila(s) no se agregaron</strong> porque no se entendió la fecha. Siguen en el cuadro: corrige la fecha (por ejemplo, 2 de agosto de 2026) y vuelve a tocar «Agregar al historial».</div>`:''}${avisosImportadas(nuevas)}`;
 
   document.getElementById('monthlyPreview').innerHTML='';
   document.getElementById('monthlyPaste').value=rows.filter(r=>!r.date).map(r=>r.linea).join('\n');
   if(skipped) previewMonthlyImport(); // enseña qué les falta
   services.render();
-  toast(imported+' filas del reporte mensual agregadas'+(skipped?' · '+skipped+' siguen en el cuadro':''));
+  toast((imported?uno(imported,'fila del reporte mensual agregada','filas del reporte mensual agregadas'):'No se agregó nada')+(otras?' · '+otras:'')+(skipped?' · '+skipped+(skipped===1?' sigue':' siguen')+' en el cuadro':''));
 }
 
 export function clearMonthlyImport(){

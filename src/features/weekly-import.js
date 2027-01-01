@@ -13,6 +13,18 @@ import { SIN_PRECISAR, maquinaEscrita } from '../domain/catalogo.js';
 
 import { parseDuration } from '../domain/duracion.js';
 
+import { folioNuevo, foliosDe } from '../domain/ordenes.js';
+
+import { agregarParo, compararPegado, fijar, inicioDe } from '../domain/paros.js';
+
+import { olvidarParos, parosActuales } from '../domain/production.js';
+
+import { numero } from '../domain/saneo.js';
+
+import { azar } from '../data/registros.js';
+
+import { lineaDeParo, uno } from './paros.js';
+
 import { ensurePerson } from './team.js';
 
 
@@ -123,8 +135,103 @@ export function avisosImportadas(filas){
     +(sinLeer.length?`<div class="notice">${sinLeer.length} fila(s) con una duración que no se entendió (${esc(sinLeer.slice(0,5).map(r=>'«'+r.duration+'»').join(', '))}): quedaron en 0 minutos.</div>`:'');
 }
 
+// ---------- Lo pegado contra lo que ya está ----------
+
+/** Casillas «Agregar» que la persona cambió en cada pantalla. Valen solo para ese mismo texto, fecha y área. */
+const elegidas={};
+
+/** Qué se agrega si nadie dice otra cosa. Lo parecido entra y queda como posible repetido; dos iguales sin hora pueden ser dos trabajos. */
+export const agregarSola=(estado,fila)=>estado==='nuevo'||estado==='parecido'||(estado==='doble' && inicioDe(fila.start)===null);
+
+/** Por fila: { estado, con, agregar }. filas: con date, machine, description, start y duration. pantalla: 'diario' o 'mensual'. Una fila sin fecha no se compara ni se agrega. */
+export function revisarPegado(pantalla,filas,firma){
+  if(elegidas[pantalla]?.firma!==firma) elegidas[pantalla]={firma,casillas:new Map()};
+  const con=filas.map((r,i)=>({i,f:{date:r.date,machine:r.machine||'SIN ASIGNAR',start:r.start,minutes:durationToMinutes(r.duration),desc:r.description}})).filter(x=>x.f.date), out=filas.map(()=>({estado:'sin-fecha',con:null,agregar:false}));
+  compararPegado(con.map(x=>x.f),parosActuales().paros).forEach((c,j)=>{
+    const {i,f}=con[j];
+    out[i]={estado:c.estado, con:c.estado==='doble'?con[c.con].i:c.con, agregar:elegidas[pantalla].casillas.get(i)??agregarSola(c.estado,f)};
+  });
+  return out;
+}
+
+/** «3 nuevas · 5 ya estaban · 1 por revisar» */
+function conteoPegado(plan){
+  const n=(...e)=>plan.filter(p=>e.includes(p.estado)).length, sinFecha=n('sin-fecha');
+  return [uno(n('nuevo'),'nueva','nuevas'), uno(n('ya'),'ya estaba','ya estaban'), n('parecido','doble')+' por revisar', ...(sinFecha?[uno(sinFecha,'sin fecha','sin fecha')]:[])].join(' · ');
+}
+const seAgregan=plan=>`Se agregan <strong>${plan.filter(p=>p.agregar).length}</strong> de ${plan.length}. La casilla «Agregar» lo cambia en cada fila.`;
+
+export function resumenPegado(plan){
+  const revisar=plan.some(p=>p.estado==='parecido'||p.estado==='doble');
+  return `<div class="${revisar?'notice':'success'}"><strong>${conteoPegado(plan)}</strong><br><span data-van>${seAgregan(plan)}</span></div>`;
+}
+
+export const TITULOS_PEGADO='<th>Agregar</th><th>¿Ya está?</th>';
+/** Las dos primeras celdas de una fila de la vista previa. */
+export function celdasPegado(p,i,filas){
+  const nota=t=>`<div style="font-size:13px;min-width:200px;margin-top:4px">${esc(t)}</div>`;
+  const dice={
+    nuevo:()=>'<span class="badge b-ok">Nueva</span>',
+    ya:()=>'<span class="badge b-info">Ya estaba</span>',
+    parecido:()=>'<span class="badge b-warn">¿Es el mismo?</span>'+nota('Guardado: '+lineaDeParo(p.con)),
+    doble:()=>'<span class="badge b-warn">Dos veces en lo pegado</span>'+nota('Igual a la fila '+(filas[p.con].row||p.con+1)),
+    'sin-fecha':()=>'<span class="badge b-bad">Sin fecha</span>',
+  }[p.estado]();
+  return `<td><label style="display:flex;align-items:center;justify-content:center;min-width:42px;min-height:42px"><input type="checkbox" data-agregar="${i}" aria-label="Agregar la fila ${esc(filas[i].row||i+1)}" style="width:20px;height:20px"${p.agregar?' checked':''}${p.estado==='sin-fecha'?' disabled':''}></label></td><td>${dice}</td>`;
+}
+/** Las casillas de la vista previa recién pintada. */
+export function escucharCasillas(box,pantalla,plan){
+  box.onchange=e=>{
+    const i=e.target.dataset?.agregar;
+    if(i===undefined) return;
+    elegidas[pantalla].casillas.set(Number(i),e.target.checked);
+    plan[i].agregar=e.target.checked;
+    box.querySelector('[data-van]').innerHTML=seAgregan(plan);
+  };
+}
+
+/** Agrega un paro importado con su renglón y, si es correctivo, su orden cerrada. folios: los que ya hay. */
+export function agregarImportado(r,{date,tecnico,resultado,prefijo,folios,kgTarget=0,kgActual=0}){
+  const machine=r.machine||'SIN ASIGNAR', minutes=durationToMinutes(r.duration);
+  agregarParo(state.db,{
+    clave:azar(),
+    datos:{date,machine,type:r.type,severity:'Media',desc:r.description,minutes,kgTarget,kgActual,start:r.start,end:r.end,duration:r.duration,tecnico,...camposClasificacion(r.description)},
+    renglon:[date,String(r.type).toUpperCase(),machine,r.description,tecnico,resultado],
+    orden:String(r.type).toUpperCase().includes('CORRECTIVO')?{id:folioNuevo(folios,prefijo),date,machine,fault:r.description,priority:'Media',status:'Cerrada',downtime:minutes/60,technician:tecnico}:null
+  });
+}
+
+/** «5 ya estaban y no se agregaron · 1 sin agregar porque quitaste su casilla», para el resumen. */
+export function textoNoAgregadas(plan){
+  const fuera=plan.filter(p=>!p.agregar && p.estado!=='sin-fecha'), ya=fuera.filter(p=>p.estado==='ya').length, dobles=fuera.filter(p=>p.estado==='doble').length, otras=fuera.length-ya-dobles;
+  return [ya?uno(ya,'ya estaba','ya estaban'):'', dobles?uno(dobles,'venía','venían')+' dos veces en lo pegado':'', otras?uno(otras,'se dejó','se dejaron')+' sin agregar':''].filter(Boolean).join(' · ');
+}
+
+/** El reporte trae los kg de un paro que se había pegado sin ellos (del mensual): se completan en el que ya estaba. Devuelve cuántos. */
+function completarKg(rows,plan){
+  let n=0;
+  rows.forEach((r,i)=>{
+    const p=plan[i], objetivo=parseKg(r.value1), muerto=parseKg(r.value2);
+    if(p.estado!=='ya' || p.agregar || !(objetivo>0 || muerto>0)) return;
+    const queda=parosActuales().paros.find(x=>x===p.con || x.repetidos.includes(p.con))||p.con;
+    if(numero(queda.evento.kgTarget)>0 || numero(queda.evento.kgActual)>0) return;
+    Object.assign(fijar(state.db,queda).evento,{kgTarget:objetivo,kgActual:muerto});
+    n++;
+  });
+  return n;
+}
+
+/** Filas del reporte diario como se van a comparar y a guardar, con la fecha de arriba. */
+function leerDiario(){
+  const texto=document.getElementById('weeklyPaste').value, area=document.getElementById('weeklyArea').value, date=document.getElementById('weeklyDate').value || iso(new Date());
+  const rows=parseExcelRows(texto,area).map(r=>({...r,date}));
+  return {rows, date, plan:revisarPegado('diario',rows,JSON.stringify([texto,area,date]))};
+}
+// Con otra fecha o área la comparación es otra.
+['weeklyDate','weeklyArea'].forEach(id=>document.getElementById(id)?.addEventListener('change',()=>{ if(document.getElementById('weeklyPreview').innerHTML) previewWeeklyImport(); }));
+
 export function previewWeeklyImport(){
-  const rows=parseExcelRows(document.getElementById('weeklyPaste').value,document.getElementById('weeklyArea').value);
+  const {rows,plan}=leerDiario();
   const box=document.getElementById('weeklyPreview');
   if(!rows.length){
     box.innerHTML='<div class="notice">No se encontraron filas para analizar.</div>';
@@ -147,15 +254,15 @@ export function previewWeeklyImport(){
     ? `<div class="notice"><strong>Indicador:</strong> ${ok} correctas · ${warn} con observaciones · ${rows.length} filas detectadas</div>`
     : `<div class="success"><strong>✓ Indicador:</strong> ${ok}/${rows.length} filas correctas — listo para importar</div>`;
   box.innerHTML=`
-    ${head}${avisoSinAlta(rows)}
+    ${resumenPegado(plan)}${head}${avisoSinAlta(rows)}
     <div style="overflow:auto;margin-top:10px">
       <table>
-        <thead><tr><th>#</th><th>Tipo</th><th>Equipo original</th><th>Máquina</th><th>Descripción</th><th>Inicio</th><th>Fin</th><th>Duración</th><th>Kg objetivo</th><th>Producción muerta</th><th>Estado</th></tr></thead>
+        <thead><tr>${TITULOS_PEGADO}<th>#</th><th>Tipo</th><th>Equipo original</th><th>Máquina</th><th>Descripción</th><th>Inicio</th><th>Fin</th><th>Duración</th><th>Kg objetivo</th><th>Producción muerta</th><th>Estado</th></tr></thead>
         <tbody>
           ${rows.map((r,i)=>{
             const miss=rowStatus[i];
             const st=estadoFila(r,miss);
-            return `<tr>
+            return `<tr>${celdasPegado(plan[i],i,rows)}
             <td>${esc(r.row)}</td>
             <td>${badge(r.type)}</td>
             <td>${esc(r.rawMachine)}</td>
@@ -178,6 +285,7 @@ export function previewWeeklyImport(){
       Sin alta = ${SIN_ALTA}: el paro se guarda, pero se cuenta aparte como «Fuera de lista».
       ${issues.length?`<br><br><strong>Detalle:</strong><br>${issues.slice(0,15).map(esc).join('<br>')}${issues.length>15?'<br>…':''}`:''}
     </div>`;
+  escucharCasillas(box,'diario',plan);
 }
 
 function setImportProgress(wrapId, barId, labelId, pct, text){
@@ -190,77 +298,36 @@ function setImportProgress(wrapId, barId, labelId, pct, text){
 }
 
 export function importWeeklyReport(){
-  const rows=parseExcelRows(document.getElementById('weeklyPaste').value,document.getElementById('weeklyArea').value);
+  const {rows,date,plan}=leerDiario();
   if(!rows.length){toast('No hay filas para importar','err');return;}
 
   setImportProgress('importProgressWrap','importProgressBar','importProgressLabel',5,'Preparando '+rows.length+' filas…');
 
-  const date=document.getElementById('weeklyDate').value || iso(new Date());
   const week=document.getElementById('weeklyWeek').value.trim() || ('Día '+date);
   const tech=document.getElementById('weeklyTech').value.trim();
-  if(tech) ensurePerson(tech);
   const area=document.getElementById('weeklyArea').value.trim() || '';
+  const nuevas=rows.filter((r,i)=>plan[i].agregar), conKg=completarKg(rows,plan), imported=nuevas.length;
+  if(tech && imported) ensurePerson(tech);
 
-  let imported=0;
-  const techLabel=tech||'Sin asignar';
-  const total=rows.length;
-  rows.forEach((r,idx)=>{
-    if(idx%5===0) setImportProgress('importProgressWrap','importProgressBar','importProgressLabel',5+(idx/total)*90, 'Importando '+ (idx+1) +' / '+total);
-    const machine=r.machine || 'SIN ASIGNAR';
-
-    // Cada fila se agrega SIEMPRE. No se comparan ni eliminan duplicados.
-    state.db.history.unshift([
-      date,
-      r.type.toUpperCase(),
-      machine,
-      r.description,
-      techLabel,
-      `Importado • ${week}${area?' • '+area:''} • ${r.rawMachine} • ${r.start} - ${r.end} • ${r.duration} • D1:${r.value1} • D2:${r.value2}`
-    ]);
-
-    // Si es correctivo, también queda como OT histórica.
-    if(String(r.type).toUpperCase().includes('CORRECTIVO')){
-      state.db.workOrders.unshift({
-        id:'OT-IMP-'+Date.now().toString().slice(-7)+'-'+imported,
-        date:date,
-        machine:machine,
-        fault:r.description,
-        priority:'Media',
-        status:'Cerrada',
-        downtime:durationToHours(r.duration),
-        technician:techLabel
-      });
-    }
-
-    // Todo evento importado se conserva como evento de máquina.
-    const clas=camposClasificacion(r.description);
-    state.db.events.unshift({
-      date:date,
-      machine:machine,
-      type:r.type,
-      severity:'Media',
-      desc:r.description,
-      minutes:durationToMinutes(r.duration),
-      kgTarget:parseKg(r.value1),
-      kgActual:parseKg(r.value2),
-      start:r.start,
-      end:r.end,
-      duration:r.duration,
-      ...clas
+  const techLabel=tech||'Sin asignar', folios=foliosDe(state.db);
+  nuevas.forEach((r,idx)=>{
+    if(idx%5===0) setImportProgress('importProgressWrap','importProgressBar','importProgressLabel',5+(idx/imported)*90, 'Importando '+ (idx+1) +' / '+imported);
+    agregarImportado(r,{
+      date, tecnico:techLabel, prefijo:'OT-IMP-', folios, kgTarget:parseKg(r.value1), kgActual:parseKg(r.value2),
+      resultado:`Importado • ${week}${area?' • '+area:''} • ${r.rawMachine} • ${r.start} - ${r.end} • ${r.duration} • D1:${r.value1} • D2:${r.value2}`
     });
-
-    imported++;
   });
 
-  if(!save()){ // lo pegado sigue en el cuadro
+  olvidarParos();
+  if((imported || conKg) && !save()){ // lo pegado sigue en el cuadro
     document.getElementById('importProgressWrap').style.display='none';
     return;
   }
   setImportProgress('importProgressWrap','importProgressBar','importProgressLabel',100, imported+' filas importadas');
+  const otras=textoNoAgregadas(plan);
   document.getElementById('weeklyImportSummary').innerHTML=
-    `<div class="success"><strong>${imported} intervenciones agregadas.</strong><br>
-    Fecha: ${esc(date)} • ${esc(week)} • Responsable: ${esc(tech)}${area?' • Área: '+esc(area):''}<br>
-    No se eliminaron ni omitieron registros.</div>${avisosImportadas(rows)}`;
+    `<div class="success"><strong>${imported?uno(imported,'intervención agregada','intervenciones agregadas'):'No se agregó nada'}</strong>${otras?` · ${otras}`:''}.<br>
+    Fecha: ${esc(date)} • ${esc(week)} • Responsable: ${esc(tech)}${area?' • Área: '+esc(area):''}${conKg?`<br>A ${uno(conKg,'paro que ya estaba se le completaron','paros que ya estaban se les completaron')} los kg del reporte.`:''}</div>${avisosImportadas(nuevas)}`;
 
   document.getElementById('weeklyPreview').innerHTML='';
   document.getElementById('weeklyPaste').value='';
@@ -268,7 +335,7 @@ export function importWeeklyReport(){
   const fecha=document.getElementById('weeklyDate');
   fecha.value=iso(new Date()); delete fecha.dataset.elegida;
   services.render();
-  toast(imported+' filas agregadas al historial');
+  toast(imported?uno(imported,'fila agregada','filas agregadas')+' al historial'+(otras?' · '+otras:''):'No se agregó nada: '+otras);
   setTimeout(()=>{ const w=document.getElementById('importProgressWrap'); if(w) w.style.display='none'; }, 1800);
 }
 

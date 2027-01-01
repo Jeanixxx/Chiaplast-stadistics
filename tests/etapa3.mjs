@@ -16,6 +16,10 @@ const guardar = (e, k) => e.page.evaluate(x => localStorage.getItem(x), k);
 /** Espera a que termine cualquier sincronización en curso o programada. */
 const quieto = async e => { await e.sincronizar(); await espera(450); await e.page.waitForFunction(() => /completada|Error/.test(document.getElementById('supabaseSyncStatus').textContent)); };
 
+/** Clave con la que el Historial reconoce un renglón: la de su paro. cual: su descripción o su lugar. */
+const clave = async (e, cual) => { const { history } = await e.db(); return (typeof cual === 'number' ? history[cual] : history.find(h => h[3] === cual))[6].slice('paro:'.length); };
+const borrarHistorial = async (e, cual) => e.page.evaluate(c => window.historyDeleteRow(c), await clave(e, cual)), corregirHistorial = async (e, cual, texto) => e.page.evaluate(([c, t]) => window.historyEditDesc(c, t), [await clave(e, cual), texto]);
+
 await caso('1) 1,400 registros con tope de 1,000: los 3 equipos los ven todos y nadie reescribe', async () => {
   for (const jsonb of [false, true]) {
     const nube = new Nube();
@@ -66,7 +70,7 @@ await caso('3) Borrar mientras sincroniza: no regresa', async () => {
   const nube = new Nube(), a = await equipo(nube, { sesion: true });
   for (const d of ['uno', 'dos', 'tres']) await a.evento(d);
   await quieto(a);
-  const quitar = d => a.page.evaluate(x => { const i = JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).history.findIndex(h => h[3] === x); window.historyDeleteRow(i); }, d);
+  const quitar = d => borrarHistorial(a, d);
   await quitar('uno');
   let una = true;
   nube.alEscribir = async () => { if (una) { una = false; await quitar('dos'); } }; // mientras sube el primer borrado
@@ -125,20 +129,19 @@ await caso('5) Deshacer: equipo sin red vuelve, captura mal y deshace', async ()
   await quieto(b); await quieto(a);
   check(await lista(a) === 'a1,a2,a3' && nube.de('events').length === 3, 'más toques tampoco tocan lo ajeno');
   // Borrado ya sincronizado: al deshacer vuelve, también en la nube y en el otro equipo.
-  await a.page.evaluate(() => window.historyDeleteRow(0));
+  await borrarHistorial(a, 0);
   await quieto(a); await quieto(b);
   const antes = nube.de('history').length;
   await a.page.evaluate(() => window.undoLastChange());
   await quieto(a); await quieto(b);
   check(antes === 2 && nube.de('history').length === 3 && (await b.db()).history.length === 3, 'deshacer un borrado que ya había subido lo regresa a todos');
   // Otro equipo cambia lo mismo: no se toca y se dice.
-  await a.page.evaluate(() => window.historyEditDesc(0, 'de A'));
+  await corregirHistorial(a, 0, 'de A');
   await quieto(a); await quieto(b); await espera(20);
-  const i = (await b.db()).history.findIndex(h => h[3] === 'de A');
-  await b.page.evaluate(x => window.historyEditDesc(x, 'de B'), i);
+  await corregirHistorial(b, 'de A', 'de B');
   await quieto(b); await quieto(a);
   await a.page.evaluate(() => window.undoLastChange());
-  check(/No se deshizo: 1 registro que otro equipo ya cambió/.test(await a.texto('toast')) && (await a.db()).history.some(h => h[3] === 'de B'), 'lo que otro cambió se queda y se dice');
+  check(/No se deshizo: 2 registros que otro equipo ya cambió/.test(await a.texto('toast')) && (await a.db()).history.some(h => h[3] === 'de B'), 'lo que otro cambió se queda y se dice');
   errores(a, b);
   await cerrar(a, b);
 });
@@ -453,7 +456,6 @@ await caso('14) Importar un respaldo de antes de la limpieza no regresa repetido
   const nube = nubeSucia(), a = await equipo(nube, { sesion: true });
   await a.evento('se va a borrar'); await quieto(a);
   const viejo = await a.respaldo();
-  const borrarHistorial = (e, d) => e.page.evaluate(x => window.historyDeleteRow(JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).history.findIndex(h => h[3] === x)), d);
   await a.evento('borrado antes de limpiar'); await quieto(a);
   const medio = await a.respaldo();
   await borrarHistorial(a, 'borrado antes de limpiar'); await quieto(a);
@@ -461,7 +463,7 @@ await caso('14) Importar un respaldo de antes de la limpieza no regresa repetido
   await limpiar(a, nube); await quieto(a);
   await borrarHistorial(a, 'se va a borrar'); await quieto(a);
   const bien = cuenta(nube), historial = () => nube.nueva('history').map(f => f.datos.record[3]).sort().join();
-  check(bien === '1,4,1,1,1,103', 'después de limpiar: ' + bien);
+  check(bien === '1,2,1,1,1,103', 'después de limpiar: ' + bien);
   for (const [modo, texto] of [['importarJuntar', viejo], ['importarIgual', viejo], ['importarJuntar', medio], ['importarIgual', medio]]) {
     await a.ventana(texto);
     if (modo === 'importarJuntar') check(/sale aquí como nuevo, pero al sincronizar se reconoce/.test(await a.texto('modalBody')), 'la ventana no promete como nuevo lo que no lo será');
@@ -469,7 +471,7 @@ await caso('14) Importar un respaldo de antes de la limpieza no regresa repetido
     await a.aviso(modo === 'importarJuntar' ? 'Respaldo juntado' : 'Respaldo restaurado');
     await quieto(a); await quieto(a);
     const d = await a.db();
-    check(cuenta(nube) === bien && historial() === 'paro repetido' && [d.meal.employees.length, d.events.length, d.workOrders.length, d.history.length].join() === '1,4,1,1', modo + ': nada se repite y lo borrado sigue borrado: ' + cuenta(nube) + ' · ' + historial());
+    check(cuenta(nube) === bien && historial() === 'paro repetido' && [d.meal.employees.length, d.events.length, d.workOrders.length, d.history.length].join() === '1,2,1,1', modo + ': nada se repite y lo borrado sigue borrado: ' + cuenta(nube) + ' · ' + historial());
   }
   check(a.preguntas.some(p => /lo que ya se borró ahí sigue borrado, salvo lo que se corrigió después de borrarse\./.test(p)), 'y la pregunta dice exactamente eso');
   check(!!await guardar(a, 'SL_SUPABASE_TABLA_NUEVA_V1'), 'el equipo vuelve a quedar en la tabla nueva');
@@ -644,8 +646,7 @@ await caso('20) Borrar no le gana a lo que otro corrigió después', async () =>
   const nube = new Nube(), a = await equipo(nube, { sesion: true }), b = await equipo(nube, { sesion: true });
   for (const d of ['uno', 'dos', 'tres']) await a.evento(d);
   await quieto(a); await quieto(b);
-  const lugar = async (e, d) => (await e.db()).history.findIndex(h => h[3] === d);
-  const quitar = async (e, d) => e.page.evaluate(i => window.historyDeleteRow(i), await lugar(e, d)), corregir = async (e, d, x) => e.page.evaluate(([i, t]) => window.historyEditDesc(i, t), [await lugar(e, d), x]);
+  const quitar = borrarHistorial, corregir = corregirHistorial;
   const lista = async e => (await e.db()).history.map(h => h[3]).sort().join();
   nube.sinSubida = true;
   await corregir(b, 'dos', 'dos de b'); await espera(20);
@@ -668,20 +669,20 @@ await caso('21) Dos ventanas abiertas: ninguna borra lo que guardó la otra', as
   for (const d of ['uno', 'dos']) await e.evento(d);
   const c = await equipo(nube, { guardado: await memoria(e) }); // la otra ventana: la misma memoria
   await c.evento('de la otra');
-  await c.page.evaluate(() => window.historyDeleteRow(JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).history.findIndex(h => h[3] === 'uno')));
+  await borrarHistorial(c, 'uno');
   await otraVentana(e, await memoria(c));
   await e.evento('de esta');
   const d = await e.db(), eventos = d.events.map(x => x.desc).sort().join();
-  check(eventos === 'de esta,de la otra,dos,uno' && d.history.map(h => h[3]).sort().join() === 'de esta,de la otra,dos', 'quedó lo de las dos: ' + eventos + ' · historial: ' + d.history.map(h => h[3]).sort().join());
+  check(eventos === 'de esta,de la otra,dos' && d.history.map(h => h[3]).sort().join() === 'de esta,de la otra,dos', 'quedó lo de las dos: ' + eventos + ' · historial: ' + d.history.map(h => h[3]).sort().join());
   await espera(50);
   await e.page.evaluate(() => window.undoLastChange());
-  check((await e.db()).events.map(x => x.desc).sort().join() === 'de la otra,dos,uno', 'Deshacer quita solo lo de esta ventana');
+  check((await e.db()).events.map(x => x.desc).sort().join() === 'de la otra,dos', 'Deshacer quita solo lo de esta ventana');
   await e.page.evaluate(() => localStorage.setItem('prueba-sesion', '1'));
   // Otra vez atrasada: al sincronizar tampoco regresa lo que la otra borró.
   const f = await equipo(nube, { guardado: await memoria(e) });
   await quieto(f); await quieto(e);
   await f.page.evaluate(() => localStorage.removeItem('prueba-sesion'));
-  await f.page.evaluate(() => window.historyDeleteRow(JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).history.findIndex(h => h[3] === 'dos')));
+  await borrarHistorial(f, 'dos');
   await otraVentana(e, { ...await memoria(f), 'prueba-sesion': '1' });
   await quieto(e); await quieto(e);
   check((await e.db()).history.map(h => h[3]).join() === 'de la otra' && nube.de('history').map(x => x.datos.record[3]).join() === 'de la otra', 'lo que borró la otra ventana queda borrado también en la nube: ' + nube.de('history').map(x => x.datos.record[3]).join());
