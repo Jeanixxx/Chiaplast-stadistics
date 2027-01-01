@@ -3,6 +3,7 @@ import { services } from '../core/services.js';
 import { Chart } from '../vendor.js';
 
 import { predecirProximaFalla } from '../domain/predictions.js';
+import { cuandoFalla, deDonde } from '../domain/proxima-falla.js';
 import { state } from '../core/state.js';
 
 import { argJs, badge, esc, escAttr, save, toast } from '../core/ui.js';
@@ -13,6 +14,7 @@ import { MACHINE_TARGETS, allMachineIds, filaDe, isAllAreas, nombreArea } from '
 
 import { kgDe } from '../domain/catalogo.js';
 import { numero } from '../domain/saneo.js';
+import { idDe } from '../data/registros.js';
 
 import { preventivos } from '../domain/preventivos.js';
 
@@ -37,7 +39,7 @@ export function guardarCrew(){
 }
 
 export function backlogToggleReady(id,checked){
-  const wo=state.db.workOrders.find(x=>x.id===id);
+  const wo=state.db.workOrders.find(x=>(idDe(x)||x.id)===id);
   if(!wo)return;
   wo.ready=checked;save();renderBacklog(); // si no se guardó, la casilla vuelve a como estaba
 }
@@ -231,7 +233,7 @@ export function renderFichaMaquina(){
       <div class="item"><div class="flex"><span>Método A (reportado)</span><strong>${hybrid.reported.waste.toLocaleString('es-MX',{maximumFractionDigits:0})} kg desp.</strong></div></div>
       <div class="item"><div class="flex"><span>Método B (estimado)</span><strong>${kgEstimados(hybrid.estimated)==='sin dato'?'sin dato de kg por día':kgEstimados(hybrid.estimated)+' kg desp.'}</strong></div></div>
       <div class="muted" style="font-size:13px;margin-top:6px">Útil / obj A: ${hybrid.reported.actual.toLocaleString('es-MX',{maximumFractionDigits:0})} / ${hybrid.reported.target.toLocaleString('es-MX',{maximumFractionDigits:0})}</div>
-      ${pred?`<div class="notice mt">Próxima falla estimada ~ ${esc(pred.proxima)} (intervalo medio ${pred.promedio} d, n=${pred.n})</div>`:''}
+      ${pred?`<div class="notice mt">Por sus fallas anteriores ${cuandoFalla(pred)} · ${deDonde(pred)}</div>`:''}
     </div>
     <div class="card">
       <div class="section-title">Componentes más frecuentes</div>
@@ -326,7 +328,7 @@ export function renderBacklog(){
   document.getElementById('cr_reserva').value=state.db.crew.reservaEmergenciaPct||'';
 
   const abiertas=state.db.workOrders.filter(x=>x.status!=='Cerrada');
-  document.getElementById('backlogOtTable').innerHTML=abiertas.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${Number(x.downtime)||0}</td><td style="text-align:center"><input type="checkbox" ${x.ready?'checked':''} onchange="backlogToggleReady(${argJs(x.id)},this.checked)"></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Sin OTs abiertas</td></tr>';
+  document.getElementById('backlogOtTable').innerHTML=abiertas.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.machine)}</td><td>${esc(x.fault)}</td><td>${Number(x.downtime)||0}</td><td style="text-align:center"><input type="checkbox" ${x.ready?'checked':''} onchange="backlogToggleReady(${argJs(idDe(x)||x.id)},this.checked)"></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Sin OTs abiertas</td></tr>';
 
   const st=getBacklogStats();
   document.getElementById('bkReadyWork').textContent=st.readyWork.toFixed(1);

@@ -57,6 +57,7 @@ function renglonesDelHistorial(){
   historySelected.forEach(c=>{ if(!hay.has(c)) historySelected.delete(c); });
   return armados.filas;
 }
+export const filasDelHistorial=()=>renglonesDelHistorial().map(f=>f.fila);
 const buscar=clave=>renglonesDelHistorial().find(f=>f.clave===clave);
 
 function historyFilteredRows(){

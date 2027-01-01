@@ -321,7 +321,7 @@ export function closeMobileMenu(){
 
 export function exportCSV(){
   const rows=[['Fecha','Tipo','Máquina','Descripción','Técnico','Resultado']];
-  (state.db.history||[]).forEach(h=>rows.push([h[0],h[1],h[2],String(h[3]||'').replace(/;/g,','),h[4],h[5]]));
+  services.filasDelHistorial().forEach(h=>rows.push([h[0],h[1],h[2],String(h[3]||'').replace(/;/g,','),h[4],h[5]]));
   const csv='\uFEFF'+rows.map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(';')).join('\n');
   const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
   descargarArchivo('historial_chiaplast_'+iso(new Date())+'.csv',blob,'CSV exportado');

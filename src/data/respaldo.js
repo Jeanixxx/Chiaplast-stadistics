@@ -285,7 +285,7 @@ export function planDeRestauracion(almacen, dbActual, respaldo) {
   });
   // Sincronización: la configuración restaurada no debe pasar por más nueva que la de la nube.
   const horas = leerJson(almacen.getItem(CLAVE_HORAS_CONFIG) || '{}', {});
-  ['config.keywords', 'config.crew', 'config.meal'].forEach(k => delete horas[k]);
+  ['config.keywords', 'config.crew', 'config.meal', 'config.cuenta'].forEach(k => delete horas[k]);
   if (locales[CLAVE_FINANZAS]) delete horas['config.finanzas'];
   if (almacen.getItem(CLAVE_HORAS_CONFIG) !== null) plan.set(CLAVE_HORAS_CONFIG, JSON.stringify(horas));
   // Un borrado que aún no subía se cancela si el archivo trae de vuelta ese registro.

@@ -46,7 +46,8 @@ await caso('2) La cuenta se abre con un toque y cada paro se puede abrir', async
   check(/Qué no entróFallas sin minutos capturados1Preventivo1 · 4\.0 h/.test(t) && /Supuesto, falta confirmar.*Dos fallas el mismo día.*Un apagón no cuenta como falla/.test(t), 'lo que no entró y los supuestos');
   check(/Paros que entraron \(3\)/.test(t) && !/2026-08-20 ·/.test(t), 'la lista trae solo las fallas que entraron');
   await e.page.evaluate(() => { document.querySelector('#modalBody .cuenta-paro').click(); });
-  check(/Tiempo promedio/.test(await ventana(e)), 'sin la ventana del paro no pasa nada');
+  check(/^Paro/.test(await ventana(e)) && await e.page.evaluate(() => !!document.getElementById('paGuardar')), 'tocar un paro abre su ventana');
+  await e.page.evaluate(() => window.closeModal()); await tocarNumero(e, '#fichaContent', 'mttr');
   await e.page.evaluate(() => { window.abrirParo = c => { window.__abierto = c; }; document.querySelector('#modalBody .cuenta-paro').click(); });
   check(await e.page.evaluate(() => window.__abierto) === 'p' + (k - 2), 'tocar un paro lo abre, del más nuevo al más viejo: ' + await e.page.evaluate(() => window.__abierto));
   for (const [que, r] of [['total', /360 min de fallas \+ 240 min de preventivo = 600 min ÷ 60 = 10\.0 h/], ['disponibilidad', /\(744 h − 10 h de paro\) ÷ 744 h = 98\.7 %.*DIM trabaja 24 h al día/], ['mtbf', /23 días ÷ 3 tramos entre fallas = 7\.7 d/]]) { await tocarNumero(e, '#fichaContent', que); t = await ventana(e); check(r.test(t), que + ': ' + t.slice(0, 260)); }

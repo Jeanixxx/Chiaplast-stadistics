@@ -106,6 +106,18 @@ try {
   ok(await elegirPreventivos(), 'se elige otra vez'); await espera(4000);
   ok(await a.ev("document.getElementById('recibirGuardar').disabled"), 'el mismo archivo no agrega nada');
   intenta('shell', `run-as ${P} kill -9 $(pidof ${P})`); a.cerrar(); await espera(800); a = await abrir(); ok(await a.ev(registros) === TRAE, 'cerrada a la fuerza: los preventivos siguen');
+
+  /* Paros: pegar dos veces el mismo reporte, corregir uno y que siga tras cerrarla a la fuerza */
+  const PAROS = ['1\tCORRECTIVO\tBM-3\tCambio de balero\t08:00\t09:00\t01:00', '2\tCORRECTIVO\tBM-3\tBanda rota\t10:00\t12:00\t02:00'].join('\n');
+  const pegar = () => a.ev(`document.querySelector('.nav button[data-view="importar"]').click();document.getElementById('weeklyDate').value='2026-12-02';document.getElementById('weeklyPaste').value=${JSON.stringify(PAROS)};importWeeklyReport();1`);
+  const minutos = () => a.ev(DB + ".events.reduce((s,e)=>s+Number(e.minutes||0),0)");
+  await pegar(); ok(await minutos() === 180, 'el reporte pegado suma 3 h');
+  await pegar(); ok(await minutos() === 180, 'pegado otra vez no cambia nada');
+  await a.ev("document.querySelector('.nav button[data-view=\"historial\"]').click();window.dashPeriod='month';abrirParo(" + DB + ".events.find(e=>/Banda/.test(e.desc)).paro);1"); await espera(800);
+  ok(await a.ev("document.getElementById('modal').classList.contains('open')&&/Banda rota/.test(document.getElementById('modalBody').innerHTML)"), 'el paro se abre para corregirlo');
+  await a.ev("document.getElementById('pa_tiempo').value='30';document.getElementById('paGuardar').click();1"); await espera(600);
+  ok(await minutos() === 90 && await a.ev(DB + ".workOrders.find(o=>/Banda/.test(o.fault)).downtime") === 0.5, 'corregido en el paro y en su orden');
+  intenta('shell', `run-as ${P} kill -9 $(pidof ${P})`); a.cerrar(); await espera(800); a = await abrir(); ok(await minutos() === 90, 'cerrada a la fuerza: la corrección sigue');
   console.log('\n' + n + ' comprobaciones en Android OK'); process.exit(0);
 } catch (e) {
   console.error(e); info('pantalla: ' + textos(pantalla()));

@@ -35,6 +35,8 @@ export const services = {
   destroyCharts: () => {},
   destroyFinCharts: () => {},
   invalidateHistoryCache: () => {},
+  /** El historial como se ve, un renglón por paro (views/history.js): [[fecha, tipo, máquina, descripción, técnico, resultado]]. */
+  filasDelHistorial: () => [],
   /** Avisos de la lista única en Base de máquinas (features/lista-unica.js). */
   renderAvisosLista: () => {},
   /** Lectura y escritura de la nube para la limpieza (sync/supabase-sync.js). */

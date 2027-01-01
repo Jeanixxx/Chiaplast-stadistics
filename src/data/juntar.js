@@ -168,6 +168,7 @@ function juntarAjustes(db, archivo, horas, ahora) {
   }
   const capturada = c => numero(c?.personasTotal) > 0 || numero(c?.horasSemanaPersona) > 0;
   if (capturada(archivo.crew) && !capturada(db.crew)) tomar('cuadrilla', 'config.crew', () => { db.crew = copia(archivo.crew); });
+  if (Object.keys(archivo.cuenta || {}).length && !Object.keys(db.cuenta || {}).length) tomar('cómo se cuentan los paros', 'config.cuenta', () => { db.cuenta = copia(archivo.cuenta); });
   if (esObjeto(archivo.meal?.config)) {
     const fabrica = JSON.stringify(mealVacio().config);
     if (!db.meal?.config || JSON.stringify(db.meal.config) === fabrica) {
@@ -216,7 +217,7 @@ export function planDeJuntar(almacen, dbActual, respaldo, { enNube = new Set(), 
   const codigos = new Set([...catalogo.filas.map(m => String(m.code)), ...(dbActual.machines || []).map(m => String(m.id))]);
 
   const { db, resumen } = juntarBases(dbActual, respaldo.db, { borrados, codigos, conNube, ahora });
-  Object.keys(respaldo.db).forEach(k => { if (db[k] === undefined) db[k] = copia(respaldo.db[k]); });
+  Object.keys(respaldo.db).forEach(k => { if (db[k] === undefined && k !== 'cuenta') db[k] = copia(respaldo.db[k]); });
   const horas = leerJson(almacen.getItem(CLAVE_HORAS_CONFIG) || '{}', {});
   const ajustes = juntarAjustes(db, respaldo.db, horas, ahora);
 

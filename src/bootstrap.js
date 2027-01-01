@@ -4,13 +4,13 @@ import { services } from './core/services.js';
 import { render, getDashPeriod, revisarDia, syncPeriodControls, updateDashPeriodLabel, vigilarDia } from './views/dashboard.js';
 import { syncMaintenanceStorageFromDb } from './features/monthly-import.js';
 import { destroyCharts, destroyFinCharts } from './ui/charts.js';
-import { invalidateHistoryCache } from './views/history.js';
+import { filasDelHistorial, invalidateHistoryCache } from './views/history.js';
 import { fillFichaMachineSelect } from './views/backlog.js';
 import { fillNegligenciaMachineSelect } from './features/purchases.js';
 
 // Registro de servicios de capas superiores (ver src/core/services.js). Debe ir antes de cualquier llamada a save()/render().
 Object.assign(services, {
-  render, getDashPeriod, syncMaintenanceStorageFromDb, destroyCharts, destroyFinCharts, invalidateHistoryCache,
+  render, getDashPeriod, syncMaintenanceStorageFromDb, destroyCharts, destroyFinCharts, invalidateHistoryCache, filasDelHistorial,
   fillAreaSelectUI, fillReportMachineSelect, fillFinMachineSelect, fillFichaMachineSelect, fillNegligenciaMachineSelect,
   syncPeriodControls, updateDashPeriodLabel, revisarDia, closeModal, openModal, navigateToView, save, avisarNoGuardo, pedirCierre,
 });

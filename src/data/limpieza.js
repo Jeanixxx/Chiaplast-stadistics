@@ -14,7 +14,7 @@ import { AJUSTES, canon, conMarcas, idAjuste, idDe, leerFilaNube } from './regis
 import { ETIQUETAS } from './respaldo.js';
 
 const ms = t => Date.parse(t || '') || 0;
-const NOMBRES = { ...ETIQUETAS, catalogo: 'Cambios a la lista de máquinas', 'config.keywords': 'Palabras clave', 'config.crew': 'Cuadrilla', 'config.meal': 'Ajustes del rol de comidas', 'config.finanzas': 'Justificación de compras' };
+const NOMBRES = { ...ETIQUETAS, catalogo: 'Cambios a la lista de máquinas', 'config.keywords': 'Palabras clave', 'config.crew': 'Cuadrilla', 'config.meal': 'Ajustes del rol de comidas', 'config.cuenta': 'Cómo se cuentan los paros', 'config.finanzas': 'Justificación de compras' };
 export const nombreDe = coleccion => NOMBRES[coleccion] || coleccion;
 
 const agrupar = (lista, clave) => { const m = new Map(); lista.forEach(x => { const k = clave(x); if (k === null) return; if (m.has(k)) m.get(k).push(x); else m.set(k, [x]); }); return [...m.values()]; };
@@ -67,7 +67,7 @@ export function ensayar(filas, decisiones = {}) {
   limpiarTableros();
   const quitados = limpiarParos();
   // Lo demás pasa igual, con su identificador.
-  const listos = new Set(['machines', 'catalogo', 'meal.employees', 'config.keywords', 'config.crew', 'config.meal', 'config.finanzas', 'pmChecks', 'events', 'workOrders', 'history']);
+  const listos = new Set(['machines', 'catalogo', 'meal.employees', 'config.keywords', 'config.crew', 'config.meal', 'config.cuenta', 'config.finanzas', 'pmChecks', 'events', 'workOrders', 'history']);
   todos.filter(r => !listos.has(r.collection)).forEach(r => pasar(r));
 
   const min = parosPorMes(queCuentan(todos), () => true), minDespues = parosPorMes(queCuentan(out), () => true);

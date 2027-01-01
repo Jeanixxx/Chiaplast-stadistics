@@ -24,6 +24,22 @@ for (const [tam, ancho, alto] of [['tel', 412, 892], ['pc', 1280, 800]]) {
   if (await e.page.evaluate(() => !!globalThis.dibujarPlano && typeof abrirPlano === 'function')) { await e.page.evaluate(() => abrirPlano()); await foto(e.page, tam + '-plano'); await e.page.evaluate(() => { const b = [...document.querySelectorAll('#planoDibujo button')].find(x => /^CAM/.test(x.textContent)); b?.click(); }); await foto(e.page, tam + '-plano-area'); await e.page.evaluate(() => cerrarPlano()); }
   if (tam === 'tel') { await e.page.evaluate(() => toggleMobileMenu()); await foto(e.page, 'tel-menu'); }
   if (tam === 'pc') { await e.ir('dashboard'); await e.page.evaluate(() => toggleDarkMode()); await foto(e.page, 'pc-oscuro'); }
+  if (await e.page.evaluate(() => typeof verFormula === 'function')) { // Etapa 5
+    await e.ir('importar'); await e.poner({ weeklyPaste: PAROS }); await e.boton('Analizar tabla', '#importar'); await foto(e.page, tam + '-reporte-repetido');
+    const q = await equipo(undefined, { fecha: '2026-12-31T10:00', ancho, alto, guardado: { SL_CUENTA_NUEVA_DESDE: '2026-12-30', SL_CMMS_DB_v2: JSON.stringify({ machines: [], listaUnica: 1, catalogo: [], history: [], pmChecks: [],
+      workOrders: [{ id: 'OT-1', date: '2026-12-22', machine: 'BK-3', fault: 'Sello abierto', priority: 'Alta', status: 'Cerrada', downtime: 4, technician: 'Técnico 1' }],
+      events: [['02', 60, 'Cambio de balero'], ['02', 120, 'Banda rota'], ['12', 180, 'Motor trabado'], ['20', 240, 'Preventivo mensual', 'PREVENTIVO'], ['24', 60, 'Cuchilla', 'CORRECTIVO', 'BK-3'], ['24', 60, 'Cuchilla', 'CORRECTIVO', 'BK-3'], ['10', 90, 'Resistencia', 'CORRECTIVO', 'EXT-9'], ['17', 90, 'Resistencia', 'CORRECTIVO', 'EXT-9'], ['24', 90, 'Resistencia', 'CORRECTIVO', 'EXT-9']].map(([d, minutes, desc, type = 'CORRECTIVO', machine = 'BM-3']) => ({ date: '2026-12-' + d, machine, type, severity: 'Media', desc, minutes, start: '08:00' })) }) } });
+    await q.page.evaluate(() => { document.getElementById('bootLoader')?.remove(); document.getElementById('chiaplastAuthGate').hidden = true; window.dashPeriod = 'month'; });
+    const ver = async (v, nombre, entera) => { await q.ir(v); await q.page.evaluate(() => { closeMobileMenu(); scrollTo(0, 0); }); await foto(q.page, tam + '-5-' + nombre, entera); };
+    await ver('dashboard', 'alertas', true); await ver('semanaPlanta', 'semana'); await ver('eventos', 'eventos', true); await ver('historial', 'historial'); await ver('correctivo', 'ordenes');
+    await q.ir('fichaMaquina'); await q.poner({ fichaMachineSelect: 'BM-3' }); await q.page.evaluate(() => { renderFichaMaquina(); scrollTo(0, 0); }); await foto(q.page, tam + '-5-ficha', true);
+    await q.page.evaluate(() => verFormula('mtbf', 'BM-3')); await foto(q.page, tam + '-5-formula');
+    await q.page.evaluate(() => { closeModal(); verComoSeCuenta(); }); await foto(q.page, tam + '-5-como-se-cuenta');
+    await q.page.evaluate(() => { closeModal(); revisarRepetidos(); }); await foto(q.page, tam + '-5-repetidos');
+    await q.page.evaluate(() => { closeModal(); abrirParo(JSON.parse(localStorage.getItem('SL_CMMS_DB_v2')).events[0]._supabaseId); }); await foto(q.page, tam + '-5-paro');
+    await q.page.evaluate(() => closeModal()); await ver('equipo', 'equipo'); await ver('predictivo', 'predictivo', true);
+    await q.context.close();
+  }
   await e.context.close();
   // Etapa 4: preventivos traídos de Informes. La versión de antes no los conoce.
   const p = await equipo(undefined, { fecha: '2027-01-15T10:00', ancho, alto });

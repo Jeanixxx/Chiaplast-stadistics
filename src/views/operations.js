@@ -24,13 +24,11 @@ import { parseDuration, textoDuracion } from '../domain/duracion.js';
 
 import { trozosDe } from '../domain/paros.js';
 
-import { downtimeMinutes, eventsInPeriod, parosActuales, periodMinutes, periodRange, productionFromEvents, textoKg } from '../domain/production.js';
+import { eventsInPeriod, numerosDe, parosActuales, periodRange, productionFromEvents, textoKg } from '../domain/production.js';
 
 import { machineFilter } from '../features/weekly-import.js';
 
 import { abrirParo, abrirVentana, avisoRepetidos, guardarParos, uno, verFecha } from '../features/paros.js';
-
-import { numerosDe } from '../domain/production.js';
 
 import { parado, verHoras, verParado } from '../features/formulas.js';
 
