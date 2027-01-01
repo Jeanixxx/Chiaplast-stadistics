@@ -64,4 +64,10 @@ Q -c "delete from auth.users where id='$T1'"; ok "con la cuenta borrada, su sesi
 ok "en tiempo real una sola vez" "$(Q -c "select count(*) from pg_publication_tables where tablename='chiaplast_tablet_envios'")" 1
 Q -f "$W/sql/etapa-6/4-regresar.sql"; no "4-regresar: el buzón deja de recibir" "$(env $T1 "$E1")"; ok "y lo que llegó sigue ahí" "$(R authenticated $P "select count(*) from chiaplast_tablet_envios")" 3
 Q -f "$W/sql/etapa-6/1-tablets.sql" >/dev/null 2>&1; ok "volver a correr 1 lo prende otra vez, sin perder nada" "$(env $T1 "$E1" | grep -c recibidas)$(Q -c "select count(*) from chiaplast_tablet_envios")" 13
+ok "0-proyecto-de-prueba no corre donde ya hay datos" "$(Q -f "$W/sql/etapa-6/0-proyecto-de-prueba.sql" 2>&1 | grep -c 'ya tiene la tabla')$(R authenticated $P "select count(*)>0 from chiaplast_reportes")" 1t
+# Un proyecto nuevo, en el orden de los pasos.
+Q -c "drop table chiaplast_reportes, chiaplast_registros, chiaplast_reportes_copia, chiaplast_tablets, chiaplast_tablet_envios cascade"
+for f in 0-proyecto-de-prueba 1-tablets 2-archivos; do Q -f "$W/sql/etapa-6/$f.sql" >/dev/null 2>"$W/err"; grep -i error "$W/err"; done; Q -c "select chiaplast_alta_tablet('cam@ejemplo','Tablet CAM')" >/dev/null
+ok "en un proyecto nuevo no queda nada por arreglar" "$(malos)" ""; ok "la tablet envía" "$(env $T2 "$E1" | grep -c '"rechazadas": \[\]')" 1
+ok "y la persona guarda y lee" "$(R authenticated $P "insert into chiaplast_reportes(id,tipo,fecha_reporte) values(gen_random_uuid(),'diario','2026-12-02')")$(R authenticated $P "select (select count(*) from chiaplast_reportes) + (select count(*) from chiaplast_tablet_envios)")" 3
 [ $mal = 0 ] && echo "SQL de la etapa 6: todo bien"; exit $mal
