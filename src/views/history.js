@@ -46,7 +46,7 @@ function renglonesDelHistorial(){
   const dueno=new Map(), puestos=new Set(), filas=[];
   a.paros.forEach(p=>{ p.renglones.forEach(r=>dueno.set(r,p)); p.repetidos.forEach(x=>x.renglones.forEach(r=>dueno.set(r,null))); });
   const deParo=p=>({clave:p.clave, fila:filaDeParo(p), paro:p, renglon:null});
-  state.db.history.forEach(r=>{
+  state.db.history.filter(Array.isArray).forEach(r=>{
     const p=dueno.get(r);
     if(p===undefined) filas.push({clave:idDe(r)||JSON.stringify(r), fila:r.slice(0,6), paro:null, renglon:r});
     else if(p && !puestos.has(p)){ puestos.add(p); filas.push(deParo(p)); }

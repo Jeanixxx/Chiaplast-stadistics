@@ -65,7 +65,8 @@ export function armarParos(db) {
 
   const sueltas = [];
   lista('workOrders').forEach(o => {
-    const p = o.paro ? porClave.get(o.paro) : (porLlave.get(llave(o.date, o.machine, o.fault)) || []).find(x => !x.ordenes.length);
+    const libres = o.paro ? [] : (porLlave.get(llave(o.date, o.machine, o.fault)) || []).filter(x => !x.ordenes.length);
+    const p = o.paro ? porClave.get(o.paro) : libres.find(x => Math.abs(x.minutos - numero(o.downtime) * 60) < 0.01) || libres[0];
     if (p) p.ordenes.push(o); else sueltas.push(o);
   });
   sueltas.forEach(o => {
@@ -93,6 +94,18 @@ export function armarParos(db) {
     p.renglones.push(r);
     p.cerrado = fechaDe(r[0]);
     return false;
+  });
+
+  // La 1.5.0 corregía el texto solo en el Historial: el renglón que sobra es del paro al que le falta, si no hay otro con quien confundirlo.
+  const faltos = new Map(), sobran = new Map(), sumar = (mapa, k, x) => { if (mapa.has(k)) mapa.get(k).push(x); else mapa.set(k, [x]); };
+  paros.forEach(p => { if (!p.renglones.length) sumar(faltos, fechaDe(p.evento.date) + '\n' + p.evento.machine, p); });
+  if (faltos.size) renglones.forEach(r => { const k = fechaDe(r[0]) + '\n' + r[2]; if (!paroDeRenglon(r) && faltos.has(k)) sumar(sobran, k, r); });
+  sobran.forEach((suyos, k) => {
+    const [p, otro] = faltos.get(k), r = suyos[0], clase = claseDe(r[1]);
+    if (otro || suyos.length > 1 || (clase !== p.clase && r[1] !== 'Evento')) return;
+    if (!textoParecido(r[3], p.evento.desc) && !(r[4] && normal(r[4]) === normal(tecnicoDe(p)))) return;
+    p.renglones.push(r);
+    renglones.splice(renglones.indexOf(r), 1);
   });
 
   // Los juntados como repetidos cuelgan del que queda. Si ese ya no está, vuelven a contar: no se pierden horas sin que nadie lo decida.
@@ -299,16 +312,16 @@ export function fijar(db, paro) {
 /** Quién lo atendió, venga de donde venga. */
 export const tecnicoDe = p => p.evento.tecnico || p.ordenes.find(o => o.technician)?.technician || p.renglones.find(r => r[4])?.[4] || '';
 
-const DE_LA_CAPTURA = ['date', 'machine', 'type', 'severity', 'minutes', 'start', 'end', 'desc', 'tecnico'];
+const DE_LA_CAPTURA = ['date', 'machine', 'type', 'severity', 'minutes', 'start', 'end', 'desc', 'tecnico', 'minutosOrden'];
 /** Corrige un paro. cambios: campos del evento, y tecnico. Lo que se capturó primero queda en evento.capturado. */
 export function corregirParo(db, paro, cambios, cuando) {
-  const antes = { ...paro.evento, minutes: paro.minutos, tecnico: tecnicoDe(paro) }, { tecnico, ...campos } = cambios;
+  const deOrden = Math.max(0, ...paro.ordenes.map(o => numero(o.downtime) * 60)), antes = { ...paro.evento, minutes: paro.minutos, tecnico: tecnicoDe(paro), ...(deOrden && Math.abs(deOrden - paro.minutos) > 0.01 ? { minutosOrden: deOrden } : {}) }, { tecnico, ...campos } = cambios;
   fijar(db, paro);
   const e = paro.evento;
   if (!e.capturado) e.capturado = Object.fromEntries(DE_LA_CAPTURA.filter(k => antes[k] !== undefined && antes[k] !== '').map(k => [k, antes[k]]));
   // Sin minutos propios, los suyos son los de su orden: corregir otra cosa no los borra.
   Object.assign(e, { minutes: antes.minutes }, campos, tecnico ? { tecnico } : {}, { corregido: cuando });
-  paro.ordenes.forEach(o => { o.date = e.date; o.machine = e.machine; o.fault = e.desc; o.downtime = numero(e.minutes) / 60; if (campos.severity) o.priority = campos.severity; if (tecnico) o.technician = tecnico; });
+  paro.ordenes.forEach(o => { o.corregido = cuando; o.date = e.date; o.machine = e.machine; o.fault = e.desc; o.downtime = numero(e.minutes) / 60; if (campos.severity) o.priority = campos.severity; if (tecnico) o.technician = tecnico; });
   paro.renglones = paro.renglones.map(r => {
     const otra = r.slice();
     if (r[5] !== 'Cerrado' || fechaDe(r[0]) === fechaDe(antes.date)) otra[0] = e.date; // el «Cerrado» de antes lleva la fecha del cierre
@@ -329,12 +342,13 @@ export function borrarParo(db, paro) {
   return n;
 }
 
-/** El que se queda al juntar: el que trae kg; si no, el que trae orden; si no, el más antiguo (los nuevos van al principio). */
-export const quedaDe = paros => paros.reduce((a, b) => { const v = p => (numero(p.evento.kgTarget) > 0 ? 2 : 0) + (p.ordenes.length && !p.deOrden ? 1 : 0); return v(b) >= v(a) ? b : a; });
+/** El que se queda al juntar: el que trae kg; si no, el que trae orden; si no, siempre el mismo en todos los equipos, aunque cada uno los junte por su lado. */
+export const quedaDe = paros => paros.reduce((a, b) => { const v = p => (numero(p.evento.kgTarget) > 0 ? 2 : 0) + (p.ordenes.length && !p.deOrden ? 1 : 0); return v(b) !== v(a) ? (v(b) > v(a) ? b : a) : b.clave < a.clave ? b : a; });
 
 /** Junta paros que son el mismo: los demás quedan guardados, sin contar, colgados del que queda. */
 export function juntarParos(db, paros, queda = quedaDe(paros)) {
   fijar(db, queda);
+  delete queda.evento.repetidoDe; // dos equipos pudieron juntarlos al revés
   paros.filter(p => p !== queda).forEach(p => { fijar(db, p); p.evento.repetidoDe = queda.clave; delete p.evento.unico; });
   return queda;
 }

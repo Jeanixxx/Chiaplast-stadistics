@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
 const dir = await mkdtemp(join(tmpdir(), 'chiaplast-etapa5a-')), entrada = join(dir, 'entrada.js'), out = join(dir, 'modulos.mjs');
-const modulos = ['domain/paros.js', 'domain/ordenes.js', 'domain/duracion.js', 'data/registros.js', 'data/limpieza.js', 'core/deshacer.js', 'features/powerbi-export.js'];
+const modulos = ['domain/paros.js', 'domain/ordenes.js', 'domain/duracion.js', 'data/registros.js', 'data/limpieza.js', 'data/cambio-tabla.js', 'core/deshacer.js', 'features/powerbi-export.js'];
 await writeFile(entrada, modulos.map(m => `export * from ${JSON.stringify(resolve('src', m))};`).join('\n') + `\nexport { agregarSola } from ${JSON.stringify(resolve('src/features/weekly-import.js'))};`);
 await writeFile(join(dir, 'nada.js'), 'export default class{}\nexport class jsPDF{}\nexport const createClient=null;');
 await build({ entryPoints: [entrada], bundle: true, format: 'esm', outfile: out, logLevel: 'silent', alias: Object.fromEntries(['chart.js/auto', 'jspdf', '@supabase/supabase-js'].map(k => [k, join(dir, 'nada.js')])) });
@@ -166,5 +166,29 @@ test('limpiar: al juntar, lo que apuntaba al que se va apunta al que queda; nada
   assert.deepEqual([paros.length, paros[0].minutos, paros[0].ordenes.length, paros[0].renglones.length, paros[0].repetidos.length, renglones.length], [1, 60, 1, 1, 1, 0]);
   assert.deepEqual(r.horas, [{ mes: '2026-08', antes: 120, despues: 60, juntadas: 60 }]);
   const estan = new Set(r.filas.flatMap(f => f.de_antes)); assert.ok(filas.every(f => estan.has(f.id)), 'cada fila vieja está en la nueva, directa o en de_antes');
+});
+test('limpiar: la orden del paro que se va, también con folio a mano, no queda suelta con sus horas', () => {
+  const cargar = filas => { const db = { events: [], workOrders: [], history: [] }; filas.forEach(f => db[f.collection || f.datos.collection]?.push(M.conMarcas(f.record || f.datos.record, f.id, ''))); return M.armarParos(db); }, min = a => a.paros.reduce((s, p) => s + p.minutos, 0);
+  const casos = [
+    [fila('events', ev({ type: 'PREVENTIVO', desc: 'Lubricar', kgTarget: 100 })), fila('events', ev({ desc: 'Balero roto' })), fila('workOrders', orden({ id: 'OT-IMP-1', fault: 'Balero roto', downtime: 1 }))],
+    [fila('events', ev({ desc: 'Balero roto' }), 1), fila('workOrders', orden({ id: 'OT-IMP-1', fault: 'Balero roto', downtime: 1 })), fila('events', ev(), 2), fila('workOrders', orden({ id: 'OT-123', downtime: 1 }))],
+  ];
+  casos.forEach((filas, i) => { const r = limpia(filas); assert.deepEqual([min(cargar(filas)), min(cargar(r.filas)), de(r, 'workOrders').length], [120, 60, i + 1]); assert.deepEqual(r.horas.map(h => [h.antes, h.despues]), [[120, 60]]); });
+});
+test('pasar a la tabla nueva con un cambio sin subir en la orden del paro que se juntó: apunta al que queda', () => {
+  const viejas = [fila('events', ev({ paro: 'a', kgTarget: 4 }), 1), fila('events', ev({ paro: 'b' }), 2), fila('workOrders', orden({ paro: 'b', downtime: 1 }), 2)], r = limpia(viejas);
+  const nuevas = r.filas.map(f => ({ ...fila(f.collection, f.record, 3, f.id), de_antes: f.de_antes })), db = { events: [], workOrders: [], history: [] };
+  viejas.forEach((f, i) => db[f.datos.collection].push(M.conMarcas(i === 2 ? { ...f.datos.record, status: 'Cerrada' } : f.datos.record, f.id, i === 2 ? T(50) : f.actualizado_en)));
+  const x = M.pasarATablaNueva({ db, nuevas, viejas, ahora: T(60) }).db;
+  assert.deepEqual([x.workOrders[0].paro, x.workOrders[0].status, M.armarParos(x).paros.map(p => p.minutos)], ['a', 'Cerrada', [60]]);
+});
+test('texto corregido en el Historial con la 1.5.0: el renglón sigue siendo del paro, si no hay otro con quien confundirlo', () => {
+  const a = M.armarParos(base([ev()], [], [renglon({ 1: 'CORRECTIVO', 3: 'Balero del motor cambiado' })])); assert.deepEqual([a.paros[0].renglones.length, a.renglones.length], [1, 0]);
+  const b = M.armarParos(base([ev(), ev({ desc: 'Banda', start: '12:00' })], [], [renglon({ 3: 'Otra cosa' })])); assert.equal(b.renglones.length, 1, 'con dos paros no se adivina');
+  const c = M.armarParos(base([ev()], [], [renglon({ 1: 'Preventivo', 3: 'Ejecutado: balero' })])); assert.equal(c.renglones.length, 1, 'un preventivo no es el renglón de una falla');
+});
+test('orden y paro de antes con horas distintas: al corregir se conserva lo que decía la orden; y se prefiere la orden con sus mismas horas', () => {
+  const db = base([ev({ minutes: 30 })], [orden({ downtime: 4 })]); M.corregirParo(db, uno(db), { severity: 'Alta' }, 'x'); assert.deepEqual([db.events[0].capturado.minutes, db.events[0].capturado.minutosOrden, db.workOrders[0].downtime], [30, 240, 0.5]);
+  const d = base([ev({ minutes: 60 }), ev({ minutes: 120, start: '12:00' })], [orden({ downtime: 2 })]); assert.deepEqual(M.armarParos(d).paros.map(p => p.ordenes.length), [0, 1]);
 });
 console.log(`\n${passed} pruebas de captura y corrección correctas`);

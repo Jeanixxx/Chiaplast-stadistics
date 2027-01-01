@@ -3,7 +3,7 @@ import { services } from '../core/services.js';
 
 import { state } from '../core/state.js';
 
-import { esc, escAttr, save, toast } from '../core/ui.js';
+import { esc, escAttr, juntarOtraVentana, save, toast } from '../core/ui.js';
 
 import { parseDuration, textoDuracion } from '../domain/duracion.js';
 
@@ -17,6 +17,8 @@ import { olvidarParos, parosActuales, periodRange } from '../domain/production.j
 
 import { numero } from '../domain/saneo.js';
 
+import { verHoras } from '../domain/ver-numeros.js';
+
 import { fechaCorta } from '../views/preventivo-detalle.js';
 
 import { TEAM } from './team.js';
@@ -24,7 +26,8 @@ import { TEAM } from './team.js';
 const el = id => document.getElementById(id);
 const TIPOS = ['CORRECTIVO', 'PREVENTIVO', 'Falla', 'Apagón', 'E-stop', 'Alarma VFD', 'Sensor', 'Neumática', 'Sobretemperatura'];
 const SEVERIDADES = ['Baja', 'Media', 'Alta', 'Crítica'];
-const horas = min => (min / 60).toFixed(1) + ' h';
+/** Lo que otra ventana de la app ya guardó, antes de enseñar o cambiar algo: si no, se corregiría sobre lo viejo. */
+export const ponerAlDia = () => { juntarOtraVentana(); olvidarParos(); };
 export const uno = (n, una, varias) => n + ' ' + (n === 1 ? una : varias);
 const dia = fecha => iso(parseLocalDate(fecha));
 /** '2026-08-02' o '02/08/2026' -> '02/08/2026'. */
@@ -73,14 +76,14 @@ export function abrirVentana(titulo, html) {
 // ---------- Ventana «Paro» ----------
 
 const CAMPOS = { date: 'pa_fecha', machine: 'pa_maquina', type: 'pa_tipo', severity: 'pa_severidad', minutes: 'pa_tiempo', start: 'pa_inicio', end: 'pa_fin', tecnico: 'pa_tecnico', desc: 'pa_desc' };
-const NOMBRES = { date: 'Fecha', machine: 'Máquina', type: 'Tipo', severity: 'Severidad', minutes: 'Tiempo de paro', start: 'Inicio', end: 'Fin', tecnico: 'Técnico', desc: 'Descripción' };
+const NOMBRES = { date: 'Fecha', machine: 'Máquina', type: 'Tipo', severity: 'Severidad', minutes: 'Tiempo de paro', start: 'Inicio', end: 'Fin', tecnico: 'Técnico', desc: 'Descripción', minutosOrden: 'Tiempo que decía la orden' };
 const valoresDe = p => ({ date: dia(p.evento.date), machine: p.evento.machine || 'SIN ASIGNAR', type: p.evento.type || '', severity: p.evento.severity || '', minutes: textoDuracion(p.minutos), start: p.evento.start || '', end: p.evento.end || '', tecnico: tecnicoDe(p), desc: p.evento.desc || '' });
 const opciones = (lista, actual) => [...new Set([...lista, actual])].map(x => `<option value="${escAttr(x)}"${x === actual ? ' selected' : ''}>${esc(x || 'Sin dato')}</option>`).join('');
 
 function capturado(p) {
   const c = p.evento.capturado;
   if (!c) return '';
-  const ver = (k, v) => (k === 'minutes' ? textoDuracion(v) : k === 'date' ? verFecha(v) : v);
+  const ver = (k, v) => (k === 'minutes' || k === 'minutosOrden' ? textoDuracion(v) : k === 'date' ? verFecha(v) : v);
   return `<details class="item mt pv-registro"><summary>Lo que se capturó primero</summary><dl class="pv-datos">${Object.keys(NOMBRES).filter(k => c[k] !== undefined).map(k => `<div><dt>${NOMBRES[k]}</dt><dd>${esc(ver(k, c[k]))}</dd></div>`).join('')}</dl>${p.evento.corregido ? `<p class="muted" style="font-size:13px">Última corrección: ${esc(new Date(p.evento.corregido).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }))}</p>` : ''}</details>`;
 }
 
@@ -108,9 +111,10 @@ function htmlParo(p, v) {
 
 /** Ventana de un paro: se ve, se corrige o se borra completo, esté en Fallas y eventos, Órdenes o Historial. */
 export function abrirParo(clave) {
+  ponerAlDia();
   const p = buscarParo(clave);
   if (!p) { toast('Ese paro ya no está: se borró o se cambió en otro equipo', 'err'); return; }
-  const antes = valoresDe(p), otraVez = () => { const hoy = buscarParo(p.clave); if (!hoy) { services.closeModal(); services.render(); toast('Ese paro ya no está: se borró en otro equipo', 'err'); } return hoy; };
+  const antes = valoresDe(p), otraVez = () => { ponerAlDia(); const hoy = buscarParo(p.clave); if (!hoy) { services.closeModal(); services.render(); toast('Ese paro ya no está: se borró en otro equipo', 'err'); } return hoy; };
   abrirVentana('Paro', htmlParo(p, antes));
   el('paGuardar').addEventListener('click', () => {
     // Solo lo que se tocó: lo demás pudo cambiar en otro equipo con la ventana abierta.
@@ -156,13 +160,13 @@ function gruposRepetidos(todo) {
   return posiblesRepetidos(enFechas(suyos, iso(start), iso(end)).map(x => x.paro));
 }
 
-const cuantos = ({ n, min }) => uno(n, 'paro puede', 'paros pueden') + ' estar ' + (n === 1 ? 'repetido' : 'repetidos') + ' (' + horas(min) + ')';
+const cuantos = ({ n, min }) => uno(n, 'paro puede', 'paros pueden') + ' estar ' + (n === 1 ? 'repetido' : 'repetidos') + ' (' + verHoras(min) + ')';
 
 /** Aviso de Fallas y eventos. '' si no hay nada que revisar. */
 export function avisoRepetidos() {
   const aqui = deMas(gruposRepetidos(false)), total = deMas(gruposRepetidos(true));
   if (!total.n) return '';
-  return `<div class="notice" id="avisoRepetidos"><strong>${aqui.n ? cuantos(aqui) + '.' : 'En este periodo no hay paros que parezcan repetidos.'}</strong> ${total.n !== aqui.n ? 'En todo lo guardado: ' + total.n + ' (' + horas(total.min) + '). ' : ''}Mientras no lo decidas, cuentan todos.
+  return `<div class="notice" id="avisoRepetidos"><strong>${aqui.n ? cuantos(aqui) + '.' : 'En este periodo no hay paros que parezcan repetidos.'}</strong> ${total.n !== aqui.n ? 'En todo lo guardado: ' + total.n + ' (' + verHoras(total.min) + '). ' : ''}Mientras no lo decidas, cuentan todos.
     <div class="actions mt"><button class="btn" type="button" onclick="revisarRepetidos(${aqui.n ? 'false' : 'true'})">Revisar</button></div></div>`;
 }
 
@@ -173,7 +177,7 @@ export function revisarRepetidos(todo = false) {
   const grupos = gruposRepetidos(todo), total = gruposRepetidos(true), juntables = seguros(grupos), sobran = deMas(juntables);
   const buscar = claves => { const por = new Map(parosActuales().paros.map(p => [p.clave, p])), lista = claves.map(c => por.get(c)); return lista.every(Boolean) ? lista : null; };
   const repintar = () => { revisarRepetidos(todo); };
-  abrirVentana('Paros que pueden estar repetidos', `<p class="muted" style="font-size:14px;margin:6px 0">${grupos.length ? esc(cuantos(deMas(grupos))) + (todo ? ', en todo lo guardado.' : ', en lo que estás viendo.') : 'No queda nada por revisar' + (todo ? '.' : ' en lo que estás viendo.')} Juntar no borra: el repetido deja de sumar y se puede separar desde la ventana del paro. Se queda el que trae kg u orden de trabajo; si ninguno, el que se capturó primero.</p>
+  abrirVentana('Paros que pueden estar repetidos', `<p class="muted" style="font-size:14px;margin:6px 0">${grupos.length ? esc(cuantos(deMas(grupos))) + (todo ? ', en todo lo guardado.' : ', en lo que estás viendo.') : 'No queda nada por revisar' + (todo ? '.' : ' en lo que estás viendo.')} Juntar no borra: el repetido deja de sumar y se puede separar desde la ventana del paro. Se queda el que trae kg u orden de trabajo; si son iguales también en eso, uno de ellos.</p>
     <div class="actions">${sobran.n ? `<button class="btn primary" type="button" id="repTodos">Juntar ${sobran.n === 1 ? 'el que es igual' : 'los ' + sobran.n + ' que son iguales'} en todo, con hora</button>` : ''}${todo || total.length === grupos.length ? '' : `<button class="btn" type="button" id="repVerTodo">Ver los de todo lo guardado (${deMas(total).n})</button>`}</div>
     ${grupos.slice(0, POR_VEZ).map((g, i) => `<div class="item mt" data-grupo="${i}"><strong>${esc(g.paros[0].evento.machine || 'SIN ASIGNAR')} · ${esc(verFecha(g.paros[0].evento.date))}</strong> <span class="badge ${g.tipo === 'igual' ? 'b-warn' : 'b-info'}">${g.tipo === 'igual' ? 'Iguales' : 'Parecidos'}</span>
       ${g.paros.map(p => (g.paros.length > 2 ? `<label style="display:flex;gap:8px;align-items:center;min-height:42px;font-size:13px;overflow-wrap:anywhere"><input type="checkbox" checked value="${escAttr(p.clave)}" style="width:20px;height:20px;flex:none">${esc(lineaDeParo(p))}</label>` : `<div style="font-size:13px;margin-top:6px;overflow-wrap:anywhere">${esc(lineaDeParo(p))}</div>`)).join('')}
@@ -181,7 +185,7 @@ export function revisarRepetidos(todo = false) {
     ${grupos.length > POR_VEZ ? `<p class="muted" style="font-size:13px">Se enseñan ${POR_VEZ} a la vez, de ${grupos.length}.</p>` : ''}`);
   el('repVerTodo')?.addEventListener('click', () => revisarRepetidos(true));
   el('repTodos')?.addEventListener('click', () => {
-    if (!confirm('Se ' + (sobran.n === 1 ? 'va a juntar 1 paro' : 'van a juntar ' + sobran.n + ' paros') + ' con su repetido: misma fecha, máquina, hora, duración y texto. El total de paro baja ' + horas(sobran.min) + '.\n\nNo se borra nada: se pueden separar desde la ventana de cada paro. ¿Juntar?')) return;
+    if (!confirm('Se ' + (sobran.n === 1 ? 'va a juntar 1 paro' : 'van a juntar ' + sobran.n + ' paros') + ' con su repetido: misma fecha, máquina, hora, duración y texto. El total de paro baja ' + verHoras(sobran.min) + '.\n\nNo se borra nada: se pueden separar desde la ventana de cada paro. ¿Juntar?')) return;
     const hoy = seguros(gruposRepetidos(todo));
     if (deMas(hoy).n !== sobran.n) { repintar(); toast('Mientras veías la ventana llegaron cambios. Revisa otra vez.', 'err'); return; }
     hoy.forEach(g => juntarParos(state.db, g.paros));

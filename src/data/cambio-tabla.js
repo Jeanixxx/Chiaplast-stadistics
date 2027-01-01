@@ -7,6 +7,7 @@
  *  - cambiado aquí y distinto en la nube: queda el que se cambió más tarde y se enseñan los dos, para que la persona decida.
  */
 import { enEspera, esTablero, juntarTableros } from '../domain/catalogo.js';
+import { paroDeRenglon } from '../domain/paros.js';
 import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
 import { clavePersona, idPersona } from '../domain/uuid.js';
 import { numero } from '../domain/saneo.js';
@@ -79,6 +80,14 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
     });
     poner(db, k, out);
   });
+  // La orden, el renglón o el repetido que apuntaba a un paro que se juntó apunta al que queda.
+  const claves = new Map(), clave = (r, id) => r?.paro || id;
+  nuevas.forEach(fila => { const n = directas.get(fila.id); if (n?.collection === 'events' && !n.deleted) (fila.de_antes || []).forEach(id => { if (id !== fila.id) claves.set(clave(antes.get(id)?.record, id), clave(n.record, n.id)); }); });
+  if (claves.size) {
+    (db.workOrders || []).forEach(o => { if (claves.has(o?.paro)) o.paro = claves.get(o.paro); });
+    (db.events || []).forEach(e => { if (claves.has(e?.repetidoDe)) e.repetidoDe = claves.get(e.repetidoDe); });
+    (db.history || []).forEach(r => { const c = paroDeRenglon(r); if (claves.has(c)) r[6] = 'paro:' + claves.get(c); });
+  }
   asegurarIds(db);
 
   // Un borrado sin subir vale si era justo ese registro. Si se juntó con otros, no se borra lo de los demás: se pregunta.

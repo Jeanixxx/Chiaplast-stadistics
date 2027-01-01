@@ -28,7 +28,7 @@ import { eventsInPeriod, numerosDe, parosActuales, periodRange, productionFromEv
 
 import { machineFilter } from '../features/weekly-import.js';
 
-import { abrirParo, abrirVentana, avisoRepetidos, guardarParos, uno, verFecha } from '../features/paros.js';
+import { abrirParo, abrirVentana, avisoRepetidos, guardarParos, ponerAlDia, uno, verFecha } from '../features/paros.js';
 
 import { notaSinParos, parado, textoAparte, textoFallas, verHoras, verParado } from '../domain/ver-numeros.js';
 
@@ -114,7 +114,8 @@ export function renderWO(){
 
 /** Cierra una orden o, si ya está cerrada, abre su paro. id: el identificador de esa fila, porque hay folios de antes que se repiten. */
 export function closeWO(id){
-  const buscar=()=>state.db.workOrders.find(o=>idDe(o)===id), x=buscar();
+  ponerAlDia();
+  const buscar=()=>{ ponerAlDia(); return state.db.workOrders.find(o=>idDe(o)===id); }, x=buscar();
   if(!x){ toast('Esa orden ya no está: se borró en otro equipo','err'); return; }
   const cerrada=x.status==='Cerrada', p=paroDeOrden(parosActuales().paros,x), tiempo=p?textoDuracion(p.minutos):'';
   if(cerrada && p){ abrirParo(p.clave); return; }

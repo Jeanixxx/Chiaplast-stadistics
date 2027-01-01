@@ -157,14 +157,14 @@ export function ensayar(filas, decisiones = {}) {
    */
   function limpiarParos() {
     const ordenes = de('workOrders'), historial = de('history'), eventos = de('events'), quitados = {}, fuera = new Map(); // fuera: id que se junta -> fila que queda
-    const importada = { workOrders: r => /^OT-(IMP|MEN)-/.test(String(r.record.id)), history: r => /^(Importado|Mensual) • /.test(String(r.record[5] || '')) };
+    const importada = r => /^OT-(IMP|MEN)-/.test(String(r.record.id));
     const acompana = {
       workOrders: (r, e) => r.record.date === e.date && r.record.machine === e.machine && texto(r.record.fault) === texto(e.desc) && Math.abs(numero(r.record.downtime) * 60 - numero(e.minutes)) < 0.01,
       history: (r, e) => r.record[0] === e.date && r.record[2] === e.machine && texto(r.record[3]) === texto(e.desc),
     };
-    const claveDe = r => r.record.paro || r.id, ligada = { workOrders: r => r.record.paro || '', history: r => paroDeRenglon(r.record) }, usadas = new Set(), claves = new Map(); // claves: la del que se junta -> la del que queda
+    const claveDe = r => r.record.paro || r.id, ligada = { workOrders: r => r.record.paro || '', history: r => paroDeRenglon(r.record) }, usadas = new Set(), claves = new Map(), ligas = new Map(); // claves: la del que se junta -> la del que queda. ligas: orden o renglón -> el paro al que pasa
     const pareja = (k, lista, e) => {
-      const r = lista.find(x => !usadas.has(x.id) && ligada[k](x) === claveDe(e)) || lista.find(x => !usadas.has(x.id) && !ligada[k](x) && importada[k](x) && acompana[k](x, e.record));
+      const r = lista.find(x => !usadas.has(x.id) && ligada[k](x) === claveDe(e)) || lista.find(x => !usadas.has(x.id) && !ligada[k](x) && acompana[k](x, e.record));
       if (r) usadas.add(r.id);
       return r;
     };
@@ -172,11 +172,17 @@ export function ensayar(filas, decisiones = {}) {
       // Queda el que trae kg; si no, el más antiguo. Los kg se conservan vengan de donde vengan.
       const orden = [...g].sort((a, b) => Number(numero(b.record.kgTarget) > 0) - Number(numero(a.record.kgTarget) > 0) || ms(a.updatedAt) - ms(b.updatedAt) || (a.id < b.id ? -1 : 1)), queda = orden[0];
       const suyas = { workOrders: pareja('workOrders', ordenes, queda), history: pareja('history', historial, queda) };
+      Object.values(suyas).forEach(r => { if (r) ligas.set(r.id, claveDe(queda)); });
       orden.slice(1).forEach(x => {
         fuera.set(x.id, queda); claves.set(claveDe(x), claveDe(queda));
         const mes = Object.keys(parosPorMes([x.record], () => true))[0];
         quitados[mes] = (quitados[mes] || 0) + numero(x.record.minutes);
-        [['workOrders', ordenes], ['history', historial]].forEach(([k, lista]) => { const r = suyas[k] && pareja(k, lista, x); if (r) fuera.set(r.id, suyas[k]); });
+        [['workOrders', ordenes], ['history', historial]].forEach(([k, lista]) => { 
+          const r = pareja(k, lista, x);
+          if (!r) return;
+          // Una orden hecha a mano se queda con su folio, ligada al paro que queda; la que escribió una importación se junta.
+          if (suyas[k] && (k === 'history' || importada(r))) fuera.set(r.id, suyas[k]); else { ligas.set(r.id, claveDe(queda)); suyas[k] ||= r; }
+        });
       });
     };
     const linea = r => { const e = r.record; return [e.date, e.machine, e.start ? e.start + (e.end ? ' a ' + e.end : '') : 'sin hora', numero(e.minutes) + ' min', e.desc].filter(Boolean).join(' · '); };
@@ -193,7 +199,8 @@ export function ensayar(filas, decisiones = {}) {
     // Lo que apuntaba a un paro que se juntó apunta al que queda.
     const apuntar = r => {
       const a = r.record, otra = c => claves.get(c) || c;
-      if (r.collection === 'history') { const c = paroDeRenglon(a); return claves.has(c) ? { record: a.map((x, i) => (i === 6 ? 'paro:' + otra(c) : x)) } : {}; }
+      if (r.collection === 'history') { const c = ligas.get(r.id) || claves.get(paroDeRenglon(a)); return c && c !== paroDeRenglon(a) ? { record: [...Array.from({ length: 6 }, (_, i) => a[i] ?? ''), 'paro:' + c] } : {}; }
+      if (ligas.has(r.id)) return { record: { ...a, paro: ligas.get(r.id), ...(claves.has(a.repetidoDe) ? { repetidoDe: otra(a.repetidoDe) } : {}) } };
       const cambian = ['repetidoDe', ...(r.collection === 'workOrders' ? ['paro'] : [])].filter(k => claves.has(a[k]));
       return cambian.length ? { record: { ...a, ...Object.fromEntries(cambian.map(k => [k, otra(a[k])])) } } : {};
     };
@@ -220,10 +227,10 @@ export function comprobar(r, leidas) {
   const buenas = leidas.map(leerFilaNube).filter(x => x && !x.deleted);
   r.conteo.forEach(c => { const n = buenas.filter(x => x.collection === c.coleccion).length; if (n !== c.despues) malos.push(nombreDe(c.coleccion) + ': ' + n + ' de ' + c.despues); });
   const horas = parosPorMes(queCuentan(buenas), () => true);
-  r.horas.forEach(m => { const n = horas[m.mes]?.total || 0; if (n !== m.despues) malos.push('Horas de ' + m.mes + ': ' + (n / 60).toFixed(2) + ' de ' + (m.despues / 60).toFixed(2)); });
+  r.horas.forEach(m => { const n = horas[m.mes]?.total || 0; if (Math.abs(n - m.despues) > 0.01) malos.push('Horas de ' + m.mes + ': ' + (n / 60).toFixed(2) + ' de ' + (m.despues / 60).toFixed(2)); });
   const faltan = [...r.filas, ...r.crudas].filter(f => !llegaron.has(f.id)).length, distintas = r.filas.filter(f => { const x = llegaron.get(f.id); return x && canon(leerFilaNube(x)?.record) !== canon(f.record); }).length;
   if (faltan) malos.push(faltan + ' registro(s) no llegaron');
   if (distintas) malos.push(distintas + ' registro(s) llegaron distintos');
-  if (r.horas.some(m => m.antes - m.despues !== m.juntadas)) malos.push('Las horas que faltan no son las de los paros juntados');
+  if (r.horas.some(m => Math.abs(m.antes - m.despues - m.juntadas) > 0.01)) malos.push('Las horas que faltan no son las de los paros juntados');
   return malos;
 }

@@ -39,6 +39,8 @@ export function cerrarOrden(db, orden, { fecha, minutos, datos = {}, cuando }) {
       Object.assign(fijar(db, paro).evento, datos);
     }
   }
+  // Con su paro ligado, lo que otro equipo corrija en el paro no deja la orden suelta con sus horas.
+  if (paro) { if (!paro.deOrden) fijar(db, paro); if (!paro.deOrden) paro.evento.cerrada = orden.cerrada || fecha; }
   orden.status = 'Cerrada';
   orden.cerrada ||= fecha;
   const suyos = paro ? paro.renglones : [renglonSuelto(armado.renglones, orden)].filter(Boolean);

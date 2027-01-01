@@ -94,6 +94,7 @@ let syncingRemote = false;
 
 let lastSnapshot = null;
 
+let horasBorrado = new Map(); // id -> hora de su marca de borrado, la última que se vio o se puso
 let enviando = new Set(); // borrados que van en camino a la nube
 
 let borradosNube = new Set(); // identificadores borrados que se vieron en la última lectura completa (los usa «Juntar»)
@@ -274,10 +275,10 @@ function setPendingDeletions(items) {
 const claveDe = item => item.collection + ':' + item.id;
 
 /** Un registro que vuelve después de borrado no debe borrarse otra vez con la marca que dejó en la nube. */
-function anotarRevividos(ids, ahora) {
+function anotarRevividos(ids) {
     if (!ids.length) return;
     const r = readMeta(REVIVIDOS_KEY);
-    ids.forEach(id => { r[id] = ahora; });
+    ids.forEach(([id, hora]) => { r[id] = hora; });
     try { localStorage.setItem(REVIVIDOS_KEY, JSON.stringify(r)); } catch {}
   }
 
@@ -299,6 +300,8 @@ function markLocalChanges() {
     const current = collectionEntries();
     const now = new Date().toISOString();
     const pending = getPendingDeletions(), pendingKeys = new Set(pending.map(claveDe)), vuelven = [];
+    // Un cambio de este equipo va después de lo que cambió, aunque su reloj vaya atrasado; lo que regresa, después de su marca de borrado.
+    const marcas = new Map(pending.map(item => [item.id, item.deletedAt])), hora = item => despuesDe(now, horaDe(item.row), ...(lastSnapshot?.has(claveDe(item)) ? [] : [marcas.get(item.id), horasBorrado.get(item.id)]));
     current.forEach(item => {
       const previous = lastSnapshot?.get(claveDe(item));
       if (!lastSnapshot || item.falta || previous === huella(item)) return;
@@ -308,10 +311,10 @@ function markLocalChanges() {
       }
       if (previous && esTablero(item.row)) anotarQuitadas(JSON.parse(previous), item.row);
       if (item.singleton) singletonTimestamp(item.collection, now);
-      else if (Array.isArray(item.row)) item.row.splice(0, item.row.length, ...conMarcas(item.row, item.id, now));
-      else item.row._cloudUpdatedAt = now;
+      else if (Array.isArray(item.row)) item.row.splice(0, item.row.length, ...conMarcas(item.row, item.id, hora(item)));
+      else item.row._cloudUpdatedAt = hora(item);
       // Las personas tienen identificador fijo: una que se dio de baja en otro equipo pudo dejar marca sin que este lo sepa.
-      if (previous === undefined && (item.collection === 'meal.employees' || pendingKeys.has(claveDe(item)) || borradosNube.has(item.id) || enviando.has(item.id))) vuelven.push(item.id);
+      if (previous === undefined && (item.collection === 'meal.employees' || pendingKeys.has(claveDe(item)) || borradosNube.has(item.id) || enviando.has(item.id))) vuelven.push([item.id, horaDe(item.row)]);
     });
     if (lastSnapshot) {
       const currentKeys = new Set(current.map(claveDe));
@@ -324,7 +327,7 @@ function markLocalChanges() {
         quedan.push({ collection: key.slice(0, split), id, deletedAt: despuesDe(now, horas.get(key)), ...(esPreventivo ? { borra: horasEnNube.get(id) ?? horas.get(key) ?? '' } : {}) });
       });
       setPendingDeletions(quedan);
-      anotarRevividos(vuelven, now);
+      anotarRevividos(vuelven);
     }
     lastSnapshot = snapshotNow();
   }
@@ -688,6 +691,7 @@ async function syncAll() {
       horasEnNube = new Map(localEntries.filter(item => esRegistro(item.record) && horaAhora.has(item.id) && horaAhora.get(item.id) !== item.updatedAt).map(item => [item.id, item.updatedAt]));
       borradosNube = new Set(rows.filter(row => row?.datos?.deleted).map(row => row.id));
       pendingByKey.forEach(item => borradosNube.add(item.id));
+      horasBorrado = new Map([...rows.filter(row => row?.datos?.deleted).map(row => [row.id, leerFilaNube(row)?.updatedAt || '']), ...[...pendingByKey.values()].map(item => [item.id, item.deletedAt])]);
       // Solo se quitan los borrados que se atendieron: lo que se borró mientras subía sigue en la lista para la siguiente vuelta.
       const atendidos = new Set(pending.map(item => claveDe(item) + item.deletedAt));
       if (pending.length) setPendingDeletions(getPendingDeletions().filter(item => !atendidos.has(claveDe(item) + item.deletedAt)));

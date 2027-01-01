@@ -117,6 +117,7 @@ try {
   ok(await a.ev("document.getElementById('modal').classList.contains('open')&&/Banda rota/.test(document.getElementById('modalBody').innerHTML)"), 'el paro se abre para corregirlo');
   await a.ev("document.getElementById('pa_tiempo').value='30';document.getElementById('paGuardar').click();1"); await espera(600);
   ok(await minutos() === 90 && await a.ev(DB + ".workOrders.find(o=>/Banda/.test(o.fault)).downtime") === 0.5, 'corregido en el paro y en su orden');
+  await espera(8000); // Android tarda unos segundos en pasar lo guardado al disco
   intenta('shell', `run-as ${P} kill -9 $(pidof ${P})`); a.cerrar(); await espera(800); a = await abrir(); ok(await minutos() === 90, 'cerrada a la fuerza: la corrección sigue');
   console.log('\n' + n + ' comprobaciones en Android OK'); process.exit(0);
 } catch (e) {
