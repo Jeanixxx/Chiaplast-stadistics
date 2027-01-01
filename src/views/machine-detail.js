@@ -6,9 +6,11 @@ import { state } from '../core/state.js';
 
 import { badge, esc } from '../core/ui.js';
 
-import { MACHINES, iso } from '../domain/machines.js';
+import { iso } from '../domain/machines.js';
 
 import { downtimeMinutes, eventDate, eventsInPeriod, periodMinutes, periodRange, productionFromEvents, textoFueraDeLista, textoKg } from '../domain/production.js';
+
+import { renderAlertas } from '../domain/predictions.js';
 
 import { destroyCharts, renderEventRankings } from '../ui/charts.js';
 
@@ -104,7 +106,6 @@ export function renderCharts(){
   services.syncPeriodControls();
   const period=services.getDashPeriod();
   const areaEvents=eventsInPeriod(null,period,true,state.dashRefDate);
-  const scopeIds=new Set(MACHINES());
 
   const nota=document.getElementById('downtimeNote'), fuera=textoFueraDeLista(period,state.dashRefDate);
   if(nota) nota.textContent='En el plazo seleccionado'+(fuera?' · '+fuera:'');
@@ -137,8 +138,7 @@ export function renderCharts(){
   const incidentEl=document.getElementById('topIncidents');
   if(incidentEl)incidentEl.innerHTML=top.length?top.map(([k,n])=>`<div class="item"><div class="flex"><span style="font-size:13px">${esc(k)}</span><span class="badge b-warn">${n}×</span></div></div>`).join(''):'<div class="empty">Sin incidencias en este periodo</div>';
 
-  const alertEl=document.getElementById('activeAlerts');
-  if(alertEl)alertEl.innerHTML=state.db.predictive.filter(x=>scopeIds.has(x[1])&&(!state.selectedMachine||x[1]===state.selectedMachine)&&x[6]!=='Normal').map(x=>`<div class="alert"><strong>${esc(x[1])} • ${esc(x[2])}</strong><br>${esc(x[3])} ${esc(x[4])} • ${esc(x[6])}</div>`).join('')||'<div class="success">No hay alertas predictivas fuera de normal.</div>';
+  renderAlertas();
   renderEventRankings();
   renderPreventiveChecklist();
 }
