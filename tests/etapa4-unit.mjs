@@ -239,7 +239,7 @@ test('pasar a la tabla nueva y dos ventanas: queda la última revisión, sin pre
 test('recibir preventivos no cambia paros, minutos, MTTR ni disponibilidad', () => {
   const paro = (date, minutes) => ({ date, machine: 'BM-1', type: 'CORRECTIVO', desc: 'balero', minutes });
   Object.assign(M.state, { currentArea: '__ALL__', selectedMachine: '' }); M.state.db.events = [paro('2027-01-05', 60), paro('2027-01-06', 30)];
-  const ver = () => { const e = M.eventsInPeriod(null, 'month', true, '2027-01-05'), min = M.downtimeMinutes(e); return [e.length, min, min / e.length, 100 - min / M.periodMinutes('month', '2027-01-05') * 100]; }, antes = ver();
+  const ver = () => { const e = M.eventsInPeriod(null, 'month', true, '2027-01-05'), min = M.downtimeMinutes(e), { mttr, mtbf, disponibilidad } = M.numerosDe(null, 'month', '2027-01-05'); return [e.length, min, min / e.length, mttr, mtbf, disponibilidad]; }, antes = ver();
   M.state.db.pmChecks = recibir([], reg(), reg({ id: 'n', estado: 'no_liberada', fecha: '2027-01-06' })).checks;
   assert.deepEqual(ver(), antes); assert.deepEqual(antes.slice(0, 3), [2, 90, 45]);
 });
