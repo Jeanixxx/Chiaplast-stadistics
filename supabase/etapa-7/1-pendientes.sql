@@ -41,7 +41,7 @@ begin
   end if;
   execute format($q$
     select coalesce(jsonb_agg(jsonb_build_object('nube', id, 'tipo', case d ->> 'collection' when 'kanban' then 'tarea' else 'recordatorio' end, 'actualizado', d ->> 'clientUpdatedAt', 'envio', d -> 'record' -> 'envio', 'registro',
-        (select coalesce(jsonb_object_agg(k, v), '{}') from jsonb_each(d -> 'record') as r(k, v) where k in ('id', 'title', 'machine', 'machineLabel', 'due', 'owner', 'details', 'status', 'date', 'time', 'done', 'createdAt', 'tarea')))), '[]')
+        (select coalesce(jsonb_object_agg(k, v), '{}') from jsonb_each(d -> 'record') as r(k, v) where k in ('id', 'title', 'machine', 'machineLabel', 'due', 'owner', 'details', 'status', 'date', 'time', 'done', 'createdAt', 'tarea', 'estadoEn', 'editadoEn', 'updatedAt')))), '[]')
     from (select id, datos::jsonb as d from public.%I where datos::jsonb ->> 'collection' in ('kanban', 'reminders') and jsonb_typeof(datos::jsonb -> 'record') = 'object' and coalesce(datos::jsonb ->> 'deleted', 'false') <> 'true'
       and not ((coalesce(datos::jsonb -> 'record' ->> 'status', '') = 'done' or coalesce(datos::jsonb -> 'record' ->> 'done', '') = 'true') and actualizado_en < now() - interval '30 days')
       order by actualizado_en desc limit 1000) x $q$, tabla) into vivos;

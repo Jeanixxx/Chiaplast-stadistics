@@ -47,7 +47,7 @@ export class Nube {
   static hechos = 0;
   /** Lo que recibe la tablet, con los mismos campos que chiaplast_tablet_pendientes (supabase/etapa-7); queda anotado cuándo lo pidió. */
   pedirPendientes(nombre, areas, ahora = new Date().toISOString()) {
-    const t = this.tablets.find(x => x.nombre === nombre), tipo = { kanban: 'tarea', reminders: 'recordatorio' }, seVe = ['id', 'title', 'machine', 'machineLabel', 'due', 'owner', 'details', 'status', 'date', 'time', 'done', 'createdAt', 'tarea'], filas = [...(this.nuevas || this.filas).values()].filter(f => tipo[f.datos.collection]);
+    const t = this.tablets.find(x => x.nombre === nombre), tipo = { kanban: 'tarea', reminders: 'recordatorio' }, seVe = ['id', 'title', 'machine', 'machineLabel', 'due', 'owner', 'details', 'status', 'date', 'time', 'done', 'createdAt', 'tarea', 'estadoEn', 'editadoEn', 'updatedAt'], filas = [...(this.nuevas || this.filas).values()].filter(f => tipo[f.datos.collection]);
     Object.assign(t, { pendientes_en: ahora, visto_en: ahora, areas });
     return { hora: ahora, pendientes: filas.filter(f => !f.datos.deleted).map(f => ({ nube: f.id, tipo: tipo[f.datos.collection], actualizado: f.datos.clientUpdatedAt, envio: f.datos.record.envio ?? null, registro: Object.fromEntries(Object.entries(f.datos.record).filter(([k]) => seVe.includes(k))) })),
       borrados: filas.filter(f => f.datos.deleted).map(f => f.id), envios: this.buzon.filter(f => f.clase === 'pendiente').map(({ orden, recibido_en, registro }) => ({ orden, recibido_en, registro })) };
