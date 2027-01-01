@@ -45,11 +45,6 @@ export function periodRange(period, refDate){
   return {start, end};
 }
 
-export function periodMinutes(period, refDate){
-  const {start,end}=periodRange(period, refDate);
-  return Math.max(1, Math.round((end-start)/60000)+1);
-}
-
 export function eventDate(ev){
   return parseLocalDate(ev.date);
 }

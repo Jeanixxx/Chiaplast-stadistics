@@ -6,7 +6,6 @@
 export const services = {
   /** true si quedó guardado; false si no (ya se avisó a la persona). */
   save: () => true,
-  avisarNoGuardo: () => {},
   navigateToView: () => {},
   closeModal: () => {},
   openModal: () => {},

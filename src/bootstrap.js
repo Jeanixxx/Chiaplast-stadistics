@@ -12,7 +12,7 @@ import { fillNegligenciaMachineSelect } from './features/purchases.js';
 Object.assign(services, {
   render, getDashPeriod, syncMaintenanceStorageFromDb, destroyCharts, destroyFinCharts, invalidateHistoryCache, filasDelHistorial,
   fillAreaSelectUI, fillReportMachineSelect, fillFinMachineSelect, fillFichaMachineSelect, fillNegligenciaMachineSelect,
-  syncPeriodControls, updateDashPeriodLabel, revisarDia, closeModal, openModal, navigateToView, save, avisarNoGuardo, pedirCierre,
+  syncPeriodControls, updateDashPeriodLabel, revisarDia, closeModal, openModal, navigateToView, save, pedirCierre,
 });
 // Arranque: sincroniza el almacenamiento de mantenimiento antes de renderizar (antes era una sentencia suelta en monthly-import).
 // Si una restauración quedó a medias y no se pudo deshacer, no se guarda nada encima: se reintenta al volver a abrir.
@@ -37,7 +37,7 @@ import { iniciarListaUnica } from './features/lista-unica.js';
 
 import { pedirCierre } from './features/cerrar-sesion.js';
 
-import { avisarNoGuardo, closeMobileMenu, loadFinConfig, loadUiState, save, toast, undoLastChange } from './core/ui.js';
+import { closeMobileMenu, loadFinConfig, loadUiState, save, toast, undoLastChange } from './core/ui.js';
 
 import { iso } from './domain/machines.js';
 
