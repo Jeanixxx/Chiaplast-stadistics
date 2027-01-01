@@ -164,19 +164,21 @@ const diasEntre = (desde, hasta) => (hasta < desde ? 0 : Math.round((parseLocalD
 
 /**
  * Los números de unas máquinas en unas fechas. Única fuente de paro total, MTTR, MTBF y disponibilidad.
- * maquinas: [{ id, area, soloSuma }]; soloSuma: sus horas entran al total, pero no se sabe qué máquina es (ni MTBF ni disponibilidad). hoy: el periodo en curso se cuenta hasta hoy.
+ * maquinas: [{ id, area, soloSuma, fuera }]; soloSuma: sus horas entran al total, pero no se sabe qué máquina es (ni MTBF ni disponibilidad).
+ * fuera: no cuenta en el número de máquinas; suma horas y tiene MTBF, pero no entra en la disponibilidad. hoy: el periodo en curso se cuenta hasta hoy.
+ * hayRegistros: alguna máquina de la planta tiene paros en esas fechas. Sin ninguno no se sabe si no pararon o no se capturó: no hay disponibilidad.
  */
-export function indicadores({ paros, maquinas, desde, hasta, hoy, cuenta }) {
+export function indicadores({ paros, maquinas, desde, hasta, hoy, cuenta, hayRegistros = true }) {
   const suyas = new Map(maquinas.map(m => [m.id, m])), dentro = enFechas(paros.filter(p => suyas.has(p.evento.machine)), desde, hasta);
   const clases = Object.fromEntries(Object.keys(CLASES).map(c => [c, { n: 0, min: 0 }]));
-  const fallas = [], porMaquina = new Map(), porDia = new Map(), limite = hoy && hoy < hasta ? hoy : hasta;
-  let total = 0;
+  const fallas = [], vienen = [], porMaquina = new Map(), porDia = new Map(), limite = hoy && hoy < hasta ? hoy : hasta;
+  let total = 0, minDeFalla = 0;
   dentro.forEach(({ paro, min, trozos, empieza }) => {
     total += min;
     clases[paro.clase].n++; clases[paro.clase].min += min;
-    const m = paro.evento.machine;
-    if (empieza && esFalla(paro.clase, cuenta)) { fallas.push(paro); if (!suyas.get(m).soloSuma) porMaquina.set(m, [...(porMaquina.get(m) || []), paro.evento.date]); }
-    if (!suyas.get(m).soloSuma) trozos.forEach(t => { if (t.dia <= limite) { const k = m + '\n' + t.dia; porDia.set(k, (porDia.get(k) || 0) + t.min); } });
+    const m = paro.evento.machine, { soloSuma } = suyas.get(m);
+    if (esFalla(paro.clase, cuenta)) { minDeFalla += min; (empieza ? fallas : vienen).push(paro); if (empieza && !soloSuma) porMaquina.set(m, [...(porMaquina.get(m) || []), paro.evento.date]); }
+    if (!soloSuma) trozos.forEach(t => { const k = m + '\n' + t.dia; porDia.set(k, (porDia.get(k) || 0) + t.min); });
   });
 
   // Cuántas fallas: dos del mismo día en la misma máquina son dos o una, según lo que se defina.
@@ -189,14 +191,21 @@ export function indicadores({ paros, maquinas, desde, hasta, hoy, cuenta }) {
   // Disponibilidad: cada máquina-día no puede perder más horas de las que trabaja su área.
   const dias = diasEntre(desde, limite);
   let programadas = 0, perdidas = 0, sobrante = 0;
-  maquinas.forEach(m => { if (!m.soloSuma) programadas += dias * horasDeArea(cuenta, m.area) * 60; });
-  porDia.forEach((min, k) => { const tope = horasDeArea(cuenta, suyas.get(k.slice(0, k.indexOf('\n'))).area) * 60; perdidas += Math.min(min, tope); sobrante += Math.max(0, min - tope); });
+  const encimados = []; // más de 24 h de paro en un día de una máquina
+  maquinas.forEach(m => { if (!m.soloSuma && !m.fuera) programadas += dias * horasDeArea(cuenta, m.area) * 60; });
+  porDia.forEach((min, k) => {
+    const [maquina, dia] = k.split('\n'), m = suyas.get(maquina), tope = horasDeArea(cuenta, m.area) * 60;
+    if (min > DIA + 1e-6) encimados.push({ maquina, dia, min });
+    if (m.fuera || dia > limite) return;
+    perdidas += Math.min(min, tope); sobrante += Math.max(0, min - tope);
+  });
   return {
     paros: dentro.length, total, clases, dentro,
-    fallas: cuantas, sinDuracion: fallas.length - conDuracion.length,
+    fallas: cuantas, vienen: contarFallas(vienen, cuenta), minDeFalla, sinDuracion: fallas.length - conDuracion.length,
     mttr: nReparaciones ? minFallas / 60 / nReparaciones : null, minFallas, nReparaciones,
-    mtbf: tramos ? suma / tramos : null, sumaDias: suma, tramos,
-    disponibilidad: programadas > 0 ? Math.max(0, 100 * (programadas - perdidas) / programadas) : null,
+    mtbf: suma ? suma / tramos : null, sumaDias: suma, tramos,
+    sinRegistros: !hayRegistros, encimados,
+    disponibilidad: hayRegistros && programadas > 0 ? Math.max(0, 100 * (programadas - perdidas) / programadas) : null,
     programadas: programadas / 60, perdidas: perdidas / 60, sobrante: sobrante / 60, dias, hasta: limite, enCurso: limite < hasta,
   };
 }

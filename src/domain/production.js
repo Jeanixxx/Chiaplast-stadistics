@@ -10,6 +10,8 @@ import { numerosAnteriores, porQueCambio } from './numeros-anteriores.js';
 
 import { SIN_PRECISAR, kgDe } from './catalogo.js';
 
+import { verHoras } from './ver-numeros.js';
+
 state.finData = {
   machine:'',
   costoRefaccion:null,
@@ -63,6 +65,7 @@ export function parosActuales(){
   const db=state.db, n=k=>db[k]?.length||0;
   if(armado && armado.db===db && armado.json===state._prevDbJson && armado.n===n('events')+'/'+n('workOrders')+'/'+n('history')) return armado;
   armado={db, json:state._prevDbJson, n:n('events')+'/'+n('workOrders')+'/'+n('history'), ...armarParos(db)};
+  armado.conRegistros=new Map();
   armado.porMaquina=new Map();
   armado.paros.forEach(p=>{
     p.vista={...p.evento, minutes:p.minutos, clase:p.clase};
@@ -100,18 +103,36 @@ export function downtimeMinutes(evs){ return evs.reduce((a,x)=>a+(Number(x.minut
 /** Minutos de un evento en cada día: [{ dia, min }]. */
 export const diasDe=ev=>ev.trozos||[{dia:iso(eventDate(ev)),min:Number(ev.minutes)||0}];
 
+/** true si alguna máquina de la planta, esté o no en la lista, tiene un paro en esas fechas. */
+function hayRegistros(desde, hasta){
+  const {paros,conRegistros}=parosActuales(), k=desde+hasta;
+  if(!conRegistros.has(k)) conRegistros.set(k, enFechas(paros, desde, hasta).length>0);
+  return conRegistros.get(k);
+}
+
 /** Paro total, MTTR, MTBF y disponibilidad (ver indicadores). ids: máquinas; sin ids, la elegida o las del área. fechas: [desde, hasta] en vez del periodo. */
 export function numerosDe(ids, period, refDate, fechas){
-  const maquinas=[...new Set(ids||(state.selectedMachine?[state.selectedMachine]:enAlcance()))].map(id=>({id, area:filaDe(id)?.area||'', soloSuma:id===SIN_PRECISAR}));
+  const pedidas=[...new Set(ids||(state.selectedMachine?[state.selectedMachine]:enAlcance()))];
+  // Una máquina «fuera» vista sola sí tiene su disponibilidad; en un área o en la planta no entra.
+  const maquinas=pedidas.map(id=>{ const fila=filaDe(id); return {id, area:fila?.area||'', soloSuma:id===SIN_PRECISAR, fuera:pedidas.length>1 && !!fila?.fuera}; });
   const [desde,hasta]=fechas||fechasDe(period, refDate), cuenta=leerCuenta(state.db), {porMaquina}=parosActuales();
-  return {...indicadores({paros:maquinas.flatMap(m=>porMaquina.get(m.id)||[]), maquinas, desde, hasta, hoy:iso(new Date()), cuenta}), cuenta, maquinas, desde, hastaPeriodo:hasta};
+  return {...indicadores({paros:maquinas.flatMap(m=>porMaquina.get(m.id)||[]), maquinas, desde, hasta, hoy:iso(new Date()), cuenta, hayRegistros:hayRegistros(desde,hasta)}), cuenta, maquinas, desde, hastaPeriodo:hasta};
 }
+
+/** Los mismos de los 90 días que terminan con el periodo: en un día o una semana casi nunca hay dos fallas que comparar. */
+export function en90Dias(n){
+  const desde=parseLocalDate(n.hasta);
+  desde.setDate(desde.getDate()-89);
+  return numerosDe(n.maquinas.map(m=>m.id), '', '', [iso(desde), n.hasta]);
+}
+/** El periodo es de una semana o menos. */
+export const esCorto=n=>parseLocalDate(n.hastaPeriodo)-parseLocalDate(n.desde)<7*86400000;
 
 /** Los mismos números como los daba la 1.5.0. n: lo que devolvió numerosDe. Solo para enseñarlos junto a los nuevos. */
 export const numerosDeAntes=n=>numerosAnteriores(state.db.events, new Set(n.maquinas.map(m=>m.id)), n.desde, n.hastaPeriodo);
 
 /** Qué regla movió ese número (ver porQueCambio). */
-export const razonesDe=(que, n)=>porQueCambio({que, eventos:state.db.events, paros:parosActuales().paros, maquinas:n.maquinas, desde:n.desde, hasta:n.hastaPeriodo, hoy:iso(new Date()), cuenta:n.cuenta});
+export const razonesDe=(que, n)=>porQueCambio({que, eventos:state.db.events, paros:parosActuales().paros, maquinas:n.maquinas, desde:n.desde, hasta:n.hastaPeriodo, hoy:iso(new Date()), cuenta:n.cuenta, hayRegistros:!n.sinRegistros});
 
 /** Paros del periodo que no entran en ningún total: su máquina no está en la Base de máquinas, o no traen máquina. */
 export function fueraDeLista(period, refDate){
@@ -123,7 +144,7 @@ export function fueraDeLista(period, refDate){
 /** «Fuera de lista: X h» para poner junto al total; en un área dice que es de toda la planta. '' si no hay o si se ve una máquina. */
 export function textoFueraDeLista(period, refDate){
   if(state.selectedMachine) return '';
-  const {minutes}=fueraDeLista(period, refDate), horas=(minutes/60).toFixed(1)+' h';
+  const {minutes}=fueraDeLista(period, refDate), horas=verHoras(minutes);
   if(!(minutes>0)) return '';
   return isAllAreas()?'Fuera de lista: '+horas:'Hay '+horas+' fuera de lista en la planta';
 }

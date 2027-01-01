@@ -35,7 +35,7 @@ function intervaloDeAntes(fechas) {
  * que movieron el número. que: 'total' (minutos), 'mttr' (horas), 'mtbf' (días) o 'disponibilidad'; los tres últimos, de una sola máquina.
  * Devuelve { antes, ahora, pasos: [{ razon, antes, despues }] }; ahora sale igual que en indicadores().
  */
-export function porQueCambio({ que, eventos, paros, maquinas, desde, hasta, hoy, cuenta }) {
+export function porQueCambio({ que, eventos, paros, maquinas, desde, hasta, hoy, cuenta, hayRegistros = true }) {
   const suyas = new Set(maquinas.map(m => m.id)), limite = hoy && hoy < hasta ? hoy : hasta;
   const fila = (e, min, trozos) => ({ machine: e.machine, dia: iso(parseLocalDate(e.date)), min, clase: claseDe(e.type), trozos });
   const deParos = lista => lista.filter(p => suyas.has(p.evento.machine)).map(p => fila(p.evento, p.minutos, trozosDe(p)));
@@ -62,7 +62,7 @@ export function porQueCambio({ que, eventos, paros, maquinas, desde, hasta, hoy,
     paso('ordenes', intervaloDeAntes(dias(todos)));
     paso('repetidos', intervaloDeAntes(dias(quedan)));
     paso('clases', intervaloDeAntes(dias(fallas)));
-    paso('mismoDia', intervaloMedio(dias(fallas), cuenta.mismoDia)?.dias ?? null);
+    paso('mismoDia', intervaloMedio(dias(fallas), cuenta.mismoDia)?.dias || null); // 0 días no es un intervalo
   } else {
     const diasDe = fin => (fin < desde ? 0 : Math.round((parseLocalDate(fin) - parseLocalDate(desde)) / 86400000) + 1), horas = horasDeArea(cuenta, maquinas[0].area) * 60;
     const libre = (perdido, dias, delDia = 1440) => (dias ? Math.max(0, 100 - perdido / (dias * delDia) * 100) : null), porDia = new Map();
@@ -73,6 +73,7 @@ export function porQueCambio({ que, eventos, paros, maquinas, desde, hasta, hoy,
     paso('hoy', libre(porDias(limite), diasDe(limite)));
     paso('horas', libre(porDias(limite), diasDe(limite), horas));
     paso('tope', libre(sumar([...porDia.values()], m => Math.min(m, horas)), diasDe(limite), horas));
+    if (!hayRegistros) paso('sinRegistros', null);
   }
   return { antes, ahora: va, pasos };
 }

@@ -4,6 +4,7 @@
  */
 import { iso, parseLocalDate } from './dates.js';
 import { esFalla, intervaloMedio } from './paros.js';
+import { fijo } from './ver-numeros.js';
 
 const DIA = 86400000;
 /** Fallas de una misma máquina que hacen falta para estimar. */
@@ -77,7 +78,7 @@ export function avisosDe({ maquinas, componentes }, mediciones) {
 const enDias = n => n + (n === 1 ? ' día' : ' días');
 /** Cuándo, en palabras. Una fecha que ya pasó no se dice como próxima. */
 export const cuandoFalla = r => (r.vieja ? 'lleva ' + enDias(r.diasDesde) + ' sin fallar' : r.faltan < 0 ? 'debía fallar hace ' + enDias(-r.faltan) : r.faltan ? 'podría fallar en ' + enDias(r.faltan) + ', hacia el ' + r.proxima : 'podría fallar hoy');
-/** Qué parte de su intervalo normal ha pasado. Es una medida, no una probabilidad. */
-export const vaEn = r => (r.vieja ? 'más de ' + TOPE_INTERVALOS + ' veces su intervalo: el patrón de antes ya no sirve para avisar' : 'va en el ' + Math.floor(r.ratio * 100 + 1e-6) + ' % de su intervalo');
+/** Cada cuánto falla y cuánto lleva. Es una medida, no una probabilidad. */
+export const vaEn = r => (r.vieja ? 'más de ' + TOPE_INTERVALOS + ' veces su intervalo: el patrón de antes ya no sirve para avisar' : 'suele fallar cada ' + fijo(r.promedio) + ' días y ya lleva ' + r.diasDesde);
 /** De dónde sale, con sus fechas: la Ficha enseña el MTBF de un periodo y puede ser otro. */
-export const deDonde = r => 'intervalo medio ' + r.promedio.toFixed(1) + ' días (' + r.n + ' fallas, del ' + r.primera + ' al ' + r.ultima + ')';
+export const deDonde = r => 'intervalo medio ' + fijo(r.promedio) + ' días (' + r.n + ' fallas, del ' + r.primera + ' al ' + r.ultima + ')';

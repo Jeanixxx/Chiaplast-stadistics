@@ -179,6 +179,7 @@ src/
   domain/finanzas.js     Cálculo de la justificación de compras (puro)
   domain/saneo.js        Limpieza de números en registros que llegan de fuera (puro)
   domain/proxima-falla.js  Cálculo puro de próxima falla (con pruebas unitarias)
+  domain/ver-numeros.js  Cómo se escriben horas, MTTR, MTBF, disponibilidad y número de fallas en pantallas y PDF (puro)
   domain/                Reglas de negocio sin DOM: máquinas, clasificación de fallas, producción, predicciones
   features/              Flujos: importación semanal/mensual, equipo, comidas, informes PDF, compras, financiero, limpieza de repetidos, cierre de sesión
   ui/                    Navegación, modales, gráficas
