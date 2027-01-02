@@ -2,7 +2,7 @@
 
 import { state } from '../core/state.js';
 
-import { estaCerrado } from '../core/cerrados.js';
+import { estaCerrado, pantallaCerrada } from '../core/cerrados.js';
 
 import { esc, save, toast } from '../core/ui.js';
 
@@ -121,6 +121,7 @@ export function agregarEmpleadoComida(){
 }
 
 export function renderMealEmpleados(){
+ if(pantallaCerrada('comidas')){['mealStats','mealEmpTable'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML='';});return;}
  const activos=state.db.meal.employees.filter(e=>e.activo);
  const noche=activos.filter(e=>e.turnoNoche).length,cap=activos.filter(e=>e.enCapacitacion).length;
  const st=document.getElementById('mealStats');

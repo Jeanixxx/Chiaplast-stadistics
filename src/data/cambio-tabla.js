@@ -11,7 +11,7 @@ import { paroDeRenglon } from '../domain/paros.js';
 import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
 import { clavePersona, idPersona } from '../domain/uuid.js';
 import { numero } from '../domain/saneo.js';
-import { COLECCIONES, asegurarIds, compararEnEspera, conMarcas, conMarcasDe, firma, horaDe, idDe, leer, leerFilaNube, poner, sinMarcas } from './registros.js';
+import { COLECCIONES, asegurarIds, compararEnEspera, conMarcas, conMarcasDe, conRol, firma, horaDe, horaRol, idDe, idRol, leer, leerFilaNube, poner, sinMarcas, sinRol } from './registros.js';
 
 /** Registros sin subir que chocaron con la nube y faltan de revisar. */
 export const CLAVE_CHOQUES = 'SL_CHOQUES_TABLA_NUEVA_V1';
@@ -29,7 +29,7 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
   });
   viejas.forEach(fila => { const v = leerFilaNube(fila); if (v) antes.set(v.id, v); });
 
-  COLECCIONES.filter(k => k !== 'machines' && toca(k)).forEach(k => {
+  COLECCIONES.filter(k => k !== 'machines' && k !== 'meal.rol' && toca(k)).forEach(k => {
     const filas = leer(db, k);
     if (!Array.isArray(filas)) return;
     const out = [], lugar = new Map();
@@ -43,7 +43,7 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
     };
     filas.forEach(f => {
       if (!f || typeof f !== 'object') return;
-      const id = idDe(f), mio = sinMarcas(f), hora = ms(horaDe(f)), vieja = antes.get(id), propio = esRegistro(mio) && !!f._propio; // lo trajo este equipo: el borrado de otro no lo quita
+      const id = idDe(f), mio = k === 'meal.employees' ? sinRol(sinMarcas(f)) : sinMarcas(f), hora = ms(horaDe(f)), vieja = antes.get(id), propio = esRegistro(mio) && !!f._propio; // lo trajo este equipo: el borrado de otro no lo quita
       const sinSubir = !vieja || (vieja.deleted ? hora > ms(vieja.updatedAt) || propio : hora > ms(vieja.updatedAt) && firma(k, vieja.record) !== firma(k, mio));
       // Una persona sin subir puede estar ya en la nube con otro identificador.
       const n = directas.get(id) || origen.get(id)?.n || (k === 'meal.employees' ? directas.get(idPersona(mio.nombre)) : undefined);
@@ -78,8 +78,14 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
       if (choca) choques.push({ coleccion: k, id: n.id, aqui, nube: n.record, gana });
       dejar(!choca || gana === 'aqui' ? conMarcas(aqui, n.id, horaDe(f)) : suya);
     });
-    poner(db, k, out);
+    poner(db, k, k === 'meal.employees' ? out.map(p => conRol(p, suRol(filas, idDe(p)))) : out);
   });
+  // Lo de comidas de cada persona la sigue, el más reciente si eran dos; contra la nube se compara al sincronizar.
+  function suRol(filas, id) {
+    const eran = filas.filter(f => f && (mapa.get(idDe(f)) || idDe(f)) === id);
+    eran.forEach(f => { if (idDe(f) !== id) mapa.set(idRol(idDe(f)), idRol(id)); });
+    return eran.reduce((a, b) => (a && ms(horaRol(a)) >= ms(horaRol(b)) ? a : b), undefined);
+  }
   // La orden, el renglón o el repetido que apuntaba a un paro que se juntó apunta al que queda.
   const claves = new Map(), clave = (r, id) => r?.paro || id;
   nuevas.forEach(fila => { const n = directas.get(fila.id); if (n?.collection === 'events' && !n.deleted) (fila.de_antes || []).forEach(id => { if (id !== fila.id) claves.set(clave(antes.get(id)?.record, id), clave(n.record, n.id)); }); });
@@ -97,7 +103,7 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
     const o = directas.has(p.id) || !toca(p.collection) ? null : origen.get(p.id);
     if (!o) { quedan.push(p); return; }
     if (o.juntos <= 1) { quedan.push({ ...p, id: o.n.id }); return; }
-    if (!o.n.deleted) choques.push({ coleccion: p.collection, id: o.n.id, aqui: null, nube: o.n.record, gana: 'nube' });
+    if (!o.n.deleted && p.collection !== 'meal.rol') choques.push({ coleccion: p.collection, id: o.n.id, aqui: null, nube: o.n.record, gana: 'nube' });
   });
   // Lo que se borró aquí no está en la base: la sincronización lo volvería a bajar si no siguiera en la lista de borrados.
   return { db, mapa, pendientes: quedan, choques };

@@ -5,7 +5,9 @@
  */
 const CLAVE = 'SL_CERRADOS_V1'; // { de: la última cuenta, cuentas: { 'nube|cuenta': [tipos] } }
 
-const PANTALLAS = { financiero: ['config.finanzas'], comidas: ['meal.historial', 'meal.semanaActual'], negligencia: ['negligencia'] };
+const PANTALLAS = { financiero: ['config.finanzas'], comidas: ['meal.historial', 'meal.semanaActual', 'meal.rol'], negligencia: ['negligencia'] };
+/** Los tipos que alguna nube puede cerrar. Lo que otras cuentas pueden leer no debe decir ni cuántos hay. */
+export const CERRABLES = Object.values(PANTALLAS).flat();
 const NOMBRES = { costos: [...PANTALLAS.financiero, ...PANTALLAS.negligencia], comidas: PANTALLAS.comidas };
 
 function leerGuardado() {
@@ -23,6 +25,8 @@ const oyentes = [];
 export const estaCerrado = tipo => tipos.has(tipo);
 export const cerrados = () => [...tipos];
 export const pantallaCerrada = vista => !!PANTALLAS[vista]?.some(estaCerrado);
+/** ¿Esta nube ya contestó alguna vez qué no ve la cuenta con sesión? */
+export const yaContesto = () => Array.isArray(leerGuardado().cuentas[cuenta]);
 /** De quién es lo que se ve y qué le falta: si cambia a media sincronización, esa vuelta ya no sirve. */
 export const huellaCerrados = () => cuenta + '|' + cerrados().sort();
 /** hacer(antes): cambió lo que se puede ver. antes: los tipos que estaban cerrados. primero: antes que lo que pinta la pantalla. */

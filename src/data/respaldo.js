@@ -3,7 +3,8 @@
  * No importa nada de la interfaz (se prueba en tests/respaldo.mjs).
  */
 import { pasarEquipo, sanearDb, soloNumero } from '../domain/saneo.js';
-import { AJUSTES, leer, poner } from './registros.js';
+import { clavePersona } from '../domain/uuid.js';
+import { AJUSTES, conRol, leer, poner } from './registros.js';
 import { mealVacio } from './seed.js';
 
 export const CLAVE_DB = 'SL_CMMS_DB_v2';
@@ -209,6 +210,11 @@ export function conservar(respaldo, dbActual, cerrados = []) {
   respaldo.quedan = [...new Set([...(respaldo.sin || []), ...cerrados])];
   respaldo.quedan.forEach(k => {
     if (k === 'config.finanzas') { delete respaldo.locales?.[CLAVE_FINANZAS]; return; }
+    if (k === 'meal.rol') { // va dentro de cada persona: la del archivo lleva lo que la misma tiene aquí
+      const aqui = dbActual?.meal?.employees || [], porId = new Map(aqui.map(p => [idDe(p), p])), porNombre = new Map(aqui.map(p => [clavePersona(p.nombre), p]));
+      if (respaldo.db.meal?.employees) respaldo.db.meal.employees = respaldo.db.meal.employees.map(p => conRol(p, (idDe(p) && porId.get(idDe(p))) || porNombre.get(clavePersona(p.nombre))));
+      return;
+    }
     const ruta = AJUSTES[k] || k, hoy = leer(dbActual, ruta);
     if (hoy !== undefined) poner(respaldo.db, ruta, JSON.parse(JSON.stringify(hoy)));
     else if (leer(respaldo.db, ruta) !== undefined) poner(respaldo.db, ruta, Array.isArray(leer(respaldo.db, ruta)) ? [] : undefined);

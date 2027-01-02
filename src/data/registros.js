@@ -11,13 +11,37 @@ import { idFijo, idPersona } from '../domain/uuid.js';
 
 /** Colecciones que viajan a la nube fila por fila. */
 export const COLECCIONES = ['events', 'workOrders', 'pm', 'machines', 'catalogo', 'cards', 'chassis', 'parts', 'negligencia', 'history',
-  'kanban', 'reminders', 'technicalNotes', 'dailyChecks', 'pmChecks', 'meal.employees', 'meal.historial', 'meal.semanaActual'];
+  'kanban', 'reminders', 'technicalNotes', 'dailyChecks', 'pmChecks', 'meal.employees', 'meal.rol', 'meal.historial', 'meal.semanaActual'];
 
 /** Ajustes que viajan como un solo registro. config.finanzas vive fuera de la base (SL_FIN_CONFIG). config.cuenta: cómo se cuentan los paros (domain/paros.js). */
 export const AJUSTES = { 'config.keywords': 'keywords', 'config.crew': 'crew', 'config.meal': 'meal.config', 'config.cuenta': 'cuenta' };
 
-export const leer = (db, ruta) => (ruta.startsWith('meal.') ? db?.meal?.[ruta.slice(5)] : db?.[ruta]);
+// ---------- Lo de cada persona que solo sirve al Rol de comidas ----------
+// En la base cada persona trae todos sus campos. Solo al enviar, recibir, comparar y respaldar, estos van aparte, en «meal.rol»: con ellos se
+// sabe a quién le tocó y cuándo. El grupo no: se pide también en Equipo de mantenimiento. _rolEn: la hora de estos campos; la otra es de los demás.
+const DE_ROL = { ultimaFecha: '', vecesAsignado: 0, ausencias: '', turnoNoche: false, enCapacitacion: false }, CAMPOS_ROL = Object.keys(DE_ROL);
+/** Identificador de la fila de comidas de una persona, por el identificador de la persona. */
+export const idRol = id => idFijo('rol', id);
+const traeRol = p => CAMPOS_ROL.some(c => p?.[c] !== undefined);
+export const rolDe = p => Object.fromEntries(CAMPOS_ROL.map(c => [c, p?.[c] ?? DE_ROL[c]]));
+export const sinRol = p => Object.fromEntries(Object.entries(p).filter(([c]) => c !== '_rolEn' && !(c in DE_ROL)));
+/** Antes de la 1.8.0 la persona tenía una sola hora. */
+export const horaRol = p => p?._rolEn ?? (traeRol(p) ? p._cloudUpdatedAt || '' : '');
+/** La persona con lo de comidas de otra copia suya. Sin copia, como recién dada de alta. */
+export const conRol = (persona, copia) => ({ ...persona, ...rolDe(copia), _rolEn: horaRol(copia) });
+/** Una fila por persona. Ponerle hora a la fila se la pone a la persona. */
+const filaRol = p => ({ ...rolDe(p), _supabaseId: idRol(idDe(p)), get _cloudUpdatedAt() { return horaRol(p); }, set _cloudUpdatedAt(hora) { p._rolEn = hora; } });
+
+export const leer = (db, ruta) => {
+  if (ruta === 'meal.rol') return Array.isArray(db?.meal?.employees) ? db.meal.employees.filter(idDe).map(filaRol) : undefined;
+  return ruta.startsWith('meal.') ? db?.meal?.[ruta.slice(5)] : db?.[ruta];
+};
 export function poner(db, ruta, valor) {
+  if (ruta === 'meal.rol') { // sin filas, las personas quedan sin esos campos
+    const filas = new Map((valor || []).map(f => [idDe(f), f]));
+    db.meal.employees = db.meal.employees.map(p => { const f = filas.get(idRol(idDe(p))); return f ? { ...p, ...rolDe(f), _rolEn: horaDe(f) } : sinRol(p); });
+    return;
+  }
   if (!ruta.startsWith('meal.')) { db[ruta] = valor; return; }
   if (!db.meal) db.meal = {};
   db.meal[ruta.slice(5)] = valor;
@@ -40,7 +64,7 @@ export function horaDe(fila) {
 export function sinMarcas(fila) {
   if (Array.isArray(fila)) { const out = fila.slice(); while (out.length && esMarca(out[out.length - 1])) out.pop(); return out; }
   const out = { ...fila };
-  delete out._supabaseId; delete out._cloudId; delete out._cloudUpdatedAt; delete out._propio;
+  delete out._supabaseId; delete out._cloudId; delete out._cloudUpdatedAt; delete out._propio; delete out._rolEn;
   return out;
 }
 /** Copia de la fila con ese identificador y esa hora. */
@@ -50,8 +74,9 @@ export const conMarcasDe = (registro, id, hora, ...filas) => ({ ...conMarcas(reg
 
 export { canon } from '../domain/canon.js';
 
-/** Huella de un registro (ya sin marcas). En Justificación de compras no cuenta la máquina que se está viendo ni las horas que salen de ella. */
+/** Huella de un registro (ya sin marcas). Lo de comidas de una persona va aparte. En Justificación de compras no cuenta la máquina que se está viendo ni las horas que salen de ella. */
 export function firma(coleccion, registro) {
+  if (coleccion === 'meal.employees' && registro) return canon(sinRol(registro));
   if (coleccion !== 'config.finanzas' || !registro || typeof registro !== 'object') return canon(registro);
   const { machine, horasDe, ...datos } = registro; // eslint-disable-line no-unused-vars
   if (String(horasDe || '').startsWith('paros:') || ['', VACIO].includes(String(datos.horasHombre ?? ''))) delete datos.horasHombre; else datos.horasDe = horasDe;
@@ -88,6 +113,7 @@ export function asegurarIds(db) {
     const filas = leer(db, k);
     if (!Array.isArray(filas)) return;
     if (TIPO[k]) filas.forEach(f => { const bien = limpiar(f); if (bien !== f) Object.assign(f, bien); });
+    if (k === 'meal.employees') filas.forEach(f => { if (f && typeof f === 'object' && f._rolEn === undefined) Object.assign(f, rolDe(f), { _rolEn: horaRol(f) }); }); // antes de que su otra hora cambie
     let usados = null;
     filas.forEach(f => {
       if (!f || typeof f !== 'object' || idDe(f)) return;
@@ -107,13 +133,16 @@ export function asegurarIds(db) {
   });
 }
 
-/** Lee una fila de la nube: {id, collection, record, deleted, updatedAt}, o null si no es de la app. Corrige números y nombres de máquina. */
+/** Lee una fila de la nube: {id, collection, record, deleted, updatedAt}, o null si no es de la app. Corrige números y nombres de máquina. rol: lo de comidas que una versión anterior dejó dentro de la persona. */
 export function leerFilaNube(fila) {
   const datos = fila?.datos, hora = datos?.clientUpdatedAt || fila?.actualizado_en || '';
   const limpio = (coleccion, r) => actualizarFila(coleccion, sanearFila(coleccion, r));
   if (datos && datos._syncVersion === 1 && datos.collection) {
     if (datos.deleted) return { id: fila.id, collection: datos.collection, deleted: true, updatedAt: hora, ...(Number(datos.revision) > 0 ? { revision: Number(datos.revision) } : {}) };
-    if ('record' in datos) return { id: fila.id, collection: datos.collection, record: limpio(datos.collection, datos.record), deleted: false, updatedAt: hora };
+    if ('record' in datos) {
+      const r = { id: fila.id, collection: datos.collection, record: limpio(datos.collection, datos.record), deleted: false, updatedAt: hora };
+      return r.collection === 'meal.employees' && r.record ? { ...r, record: sinRol(r.record), ...(traeRol(r.record) ? { rol: rolDe(r.record) } : {}) } : r;
+    }
   }
   // Primera versión: el evento iba directo en datos.
   if (fila?.tipo === 'falla' && datos && typeof datos === 'object') {

@@ -9,6 +9,7 @@ const CAMPOS_NUMERO = {
   machines: ['runtime', 'cycles', 'availability', 'powerKwh', 'dailyTarget'],
   pmChecks: ['completed', 'fails', 'total'],
   'meal.employees': ['vecesAsignado'],
+  'meal.rol': ['vecesAsignado'],
   'config.crew': ['personasTotal', 'horasTurno', 'horasSemanaPersona', 'indirectoPct', 'reservaEmergenciaPct'],
   'config.meal': ['numSemana', 'nextId'],
 };

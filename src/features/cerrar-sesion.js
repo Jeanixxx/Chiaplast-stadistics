@@ -42,7 +42,7 @@ function porEnviar() {
 
 /** Aviso si en este equipo hay algo guardado que esta cuenta no ve; '' si no. */
 function quedaCerrado() {
-  const hay = cerrados().some(k => (k === 'config.finanzas' ? localStorage.getItem(CLAVE_FINANZAS) : leer(state.db, AJUSTES[k] || k)?.length)) || leerJson(localStorage.getItem(CLAVE_BORRADOS), []).some(b => estaCerrado(b?.collection));
+  const hay = cerrados().some(k => (k === 'config.finanzas' ? localStorage.getItem(CLAVE_FINANZAS) : k === 'meal.rol' ? leer(state.db, k)?.some(horaDe) : leer(state.db, AJUSTES[k] || k)?.length)) || leerJson(localStorage.getItem(CLAVE_BORRADOS), []).some(b => estaCerrado(b?.collection));
   return hay ? 'En este equipo también hay ' + nombreCerrados() + ', que esta cuenta no ve. No van en el respaldo y no se sabe si la nube ya los tiene. Si puede faltar algo, entra antes con una cuenta que sí los vea.' : '';
 }
 

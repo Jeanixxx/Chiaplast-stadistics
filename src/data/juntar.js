@@ -8,6 +8,7 @@
  *  - Mismo registro = mismo identificador; si no, mismo código de máquina, persona o mes del tablero.
  *  - Folio, plan o contenido igual solo cuentan si a uno de los dos le falta el identificador: dos paros idénticos con
  *    identificadores distintos son dos paros. Uno repetido se ve y se borra; uno perdido no.
+ *  - De una persona, lo del Rol de comidas se compara aparte, con su propia hora.
  *  - Preventivos: queda la revisión más alta y las anteriores de los dos.
  *  - El avance de lectura del buzón de las tablets es de cada equipo: el del archivo no se toma.
  *  - Lista de máquinas: desde la lista única se juntan los cambios de cada quien por máquina; ante la duda manda el equipo.
@@ -16,7 +17,7 @@
 import { CLAVE_BORRADOS, CLAVE_CATALOGO, CLAVE_DB, CLAVE_FINANZAS, CLAVE_FOTOS, CLAVE_HORAS_CONFIG, CLAVE_TABLA, ESPEJOS, ETIQUETAS, MARCAS, RE_LISTA_PREVENTIVOS, RE_TABLERO_MES,
   claves, conservar, esObjeto, huella, idDe, leerJson, leerLocales, mesesEnBase } from './respaldo.js';
 import { mealVacio, seed } from './seed.js';
-import { canon, conMarcasDe, sinMarcas } from './registros.js';
+import { canon, conMarcasDe, conRol, horaRol, rolDe, sinMarcas, sinRol } from './registros.js';
 import { leerFinanzas } from '../domain/finanzas.js';
 import { numero } from '../domain/saneo.js';
 import { esTablero, juntarTableros } from '../domain/catalogo.js';
@@ -60,7 +61,7 @@ function mismoContenido(coleccion, a, b) {
   const limpia = f => {
     if (Array.isArray(f)) return JSON.stringify(f.filter(x => !(typeof x === 'string' && MARCAS.test(x))));
     const quitar = ['_supabaseId', '_cloudId', '_cloudUpdatedAt', '_propio', ...(coleccion === 'meal.employees' ? ['id'] : []), ...(coleccion === 'machines' ? ['runtime', 'cycles', 'availability', 'powerKwh', 'lastPowerOutage', 'dailyTarget'] : [])];
-    return JSON.stringify(Object.entries(f).filter(([k]) => !quitar.includes(k)).sort(([x], [y]) => (x < y ? -1 : 1)));
+    return JSON.stringify(Object.entries(coleccion === 'meal.employees' ? sinRol(f) : f).filter(([k]) => !quitar.includes(k)).sort(([x], [y]) => (x < y ? -1 : 1)));
   };
   return limpia(a) === limpia(b);
 }
@@ -132,6 +133,11 @@ function juntarBases(aqui, archivo, { borrados, codigos, conNube, ahora }) {
         cambiadas++;
       } else if (!idDe(mia) && idDe(f)) {
         filas[i] = conId(mia, idDe(f)); // mismo registro sin identificador: toma el del archivo
+      }
+      if (k === 'meal.employees') {
+        const suyo = (Date.parse(horaRol(f)) || 0) > (Date.parse(horaRol(mia)) || 0);
+        if (suyo && filas[i] === mia && canon(rolDe(f)) !== canon(rolDe(mia))) cambiadas++;
+        filas[i] = conRol(filas[i], suyo ? f : mia);
       }
     });
     n.nuevos = nuevas.length; n.cambian = cambiadas; n.quedan = filas.length - cambiadas;

@@ -11,7 +11,7 @@ import { estaBloqueado } from '../core/bloqueo.js';
 
 import { recuperacion } from '../core/recuperacion.js';
 
-import { alCambiarCerrados, cerrados, estaCerrado, huellaCerrados, usarCerrados } from '../core/cerrados.js';
+import { CERRABLES, alCambiarCerrados, cerrados, estaCerrado, huellaCerrados, usarCerrados, yaContesto } from '../core/cerrados.js';
 
 import { anotarRecibido, cambiarIds } from '../core/deshacer.js';
 
@@ -19,7 +19,7 @@ import { CLAVE_CHOQUES, juntarChoques, pasarATablaNueva } from '../data/cambio-t
 
 import { abrirBase } from '../data/diario.js';
 
-import { AJUSTES, COLECCIONES, asegurarIds, compararEnEspera, conMarcas, firma, ganaRemoto, horaDe, idAjuste, idDe, leer, leerFilaNube, poner, sinMarcas } from '../data/registros.js';
+import { AJUSTES, COLECCIONES, asegurarIds, compararEnEspera, conMarcas, conRol, firma, ganaRemoto, horaDe, idAjuste, idDe, idRol, leer, leerFilaNube, poner, sinMarcas, sinRol } from '../data/registros.js';
 
 import { CLAVE_TABLA, crearRespaldo } from '../data/respaldo.js';
 
@@ -91,7 +91,10 @@ const TABLEROS_KEY = 'SL_SUPABASE_TABLEROS_V1';
  */
 let horasEnNube = new Map();
 
-/** Tipos que no se pudieron reconocer al pasar a la tabla nueva porque la cuenta no los veía: se reconocen cuando entre una que sí. */
+/**
+ * Tipos que no se pudieron reconocer al pasar a la tabla nueva porque la cuenta no los veía: se reconocen cuando entre una que sí. Un equipo que
+ * pasó antes de la 1.8.0 no lo anotó: se revisan una vez todos los que se pueden cerrar.
+ */
 const SIN_RECONOCER_KEY = 'SL_SUPABASE_SIN_RECONOCER_V1';
 
 /** Huella de una máquina que la persona todavía no confirma: no viaja ni cuenta como cambio. */
@@ -214,11 +217,12 @@ const cuentaDe = session => nubeEnUso() + '|' + (session?.user?.id || '');
 /** Qué no puede ver esta cuenta. Resuelve a la lista que contestó la nube ([] = ve todo), o a null si no se supo: entonces vale lo último que dijo. */
 async function preguntarCerrados(session) {
     const { data, error, status: codigo } = await pedir(supabase.rpc('chiaplast_cerrado_para_mi'));
-    const lista = !error ? (Array.isArray(data) ? data : null) : noExiste(error) || codigo === 404 ? [] : null; // una nube sin esa función no cierra nada
     const { data: hoy } = await supabase.auth.getSession();
     if (hoy?.session?.user?.id !== session?.user?.id) return null; // entró otra cuenta mientras contestaba
-    usarCerrados(cuentaDe(session), lista);
-    return lista;
+    usarCerrados(cuentaDe(session), Array.isArray(data) ? data : null);
+    if (!error) return Array.isArray(data) ? data : null;
+    // Una nube sin esa función no cierra nada. Si ya había contestado, es un tropiezo de la nube: vale lo que dijo.
+    return (noExiste(error) || codigo === 404) && !yaContesto() ? [] : null;
   }
 
 /** Resuelve a true si la sesión se cerró. */
@@ -296,7 +300,7 @@ function collectionEntries() {
         const id = idDe(row);
         if (!id) return;
         const falta = espera.size > 0 && espera.has(col.key === 'catalogo' ? row.id : col.key === 'machines' ? row.lista : null);
-        out.push({ collection: col.key, id, row, record: cleanRecord(falta ? filaParaTodos(row) : row), updatedAt: horaDe(row), falta });
+        out.push({ collection: col.key, id, row, record: cleanRecord(falta ? filaParaTodos(row) : col.key === 'meal.employees' ? sinRol(row) : row), updatedAt: horaDe(row), falta });
       });
     });
     SINGLETONS.forEach(item => {
@@ -437,8 +441,9 @@ function putLocalRecord(collection, id, record, timestamp) {
     // Corregido va un instante después: así también les gana a los equipos que lo tienen como estaba.
     const replacement = conMarcas(limpio || {}, id, limpio === record ? timestamp : despuesDe(new Date(0).toISOString(), timestamp));
     if (rows[index]?._propio) replacement._propio = 1;
-    if (index >= 0) rows[index] = replacement;
-    else rows.push(replacement);
+    const queda = collection === 'meal.employees' ? conRol(replacement, rows[index]) : replacement; // lo suyo de comidas llega aparte
+    if (index >= 0) rows[index] = queda;
+    else rows.push(queda);
     col.set(rows);
   }
 
@@ -453,11 +458,12 @@ function areaFor(machine) {
   }
 
 /**
- * remota: lo que la nube tenía de ese registro, como se leyó. subidoEn dice desde cuándo están en la nube los datos con los que suena un
+ * remota: lo que la nube tenía de ese registro, como se leyó. rol: lo de comidas que la nube tiene dentro de esa persona y todavía no aparte: se
+ * deja como está. subidoEn dice desde cuándo están en la nube los datos con los que suena un
  * pendiente: se compara con la hora en que cada tablet pidió la lista. Lo que viene de una tablet las demás lo ven desde que entró al buzón.
  */
-function toCloudRow(item, remota) {
-    const record = item.record;
+function toCloudRow(item, remota, rol) {
+    const record = rol ? { ...item.record, ...rol } : item.record;
     let machine = Array.isArray(record) ? '' : (record.machine || record.maquina || record.machineId || record.id || '');
     let date = Array.isArray(record) ? '' : String(record.date || record.fecha || record.date_created || '');
     if (Array.isArray(record)) {
@@ -486,23 +492,33 @@ function noSonMios(recibidos) {
     if (!lastSnapshot || !recibidos.length) return;
     const foto = snapshotNow(), claves = recibidos.map(({ collection, id }) => collection + ':' + (findSingleton(collection) ? idAjuste(collection) : id));
     [...foto.keys(), ...lastSnapshot.keys()].forEach(key => { if (key.startsWith('machines:')) claves.push(key); });
+    // Una persona que llega o se va trae o se lleva su fila de comidas.
+    recibidos.forEach(({ collection, id }) => { const key = 'meal.rol:' + idRol(id); if (collection === 'meal.employees' && foto.has(key) !== lastSnapshot.has(key)) claves.push(key); });
     claves.forEach(key => { if (foto.has(key)) lastSnapshot.set(key, foto.get(key)); else lastSnapshot.delete(key); });
   }
 
 /** Lo que se juntó de otra ventana: [{ ruta, id }]. */
 const deOtraVentana = recibidos => noSonMios(recibidos.map(({ ruta, id }) => ({ collection: id ? ruta : Object.keys(AJUSTES).find(k => AJUSTES[k] === ruta) || ruta, id })));
 
+/** ¿La nube ya tiene aparte lo de comidas de esa persona? Un borrado de antes no cuenta: a la persona la volvieron a dar de alta. */
+const yaAparte = (persona, rol) => !!rol && !(rol.deleted && (Date.parse(rol.updatedAt) || 0) < (Date.parse(persona.updatedAt) || 0));
+
 /**
  * Pone en este equipo lo más nuevo de la nube. Las máquinas no se reciben: salen de la lista (colección «catalogo»), y así
- * los repetidos que dejaron las versiones anteriores no aparecen ni se reenvían.
+ * los repetidos que dejaron las versiones anteriores no aparecen ni se reenvían. conRoles: hay que tomar lo de comidas que sigue dentro de una persona.
  */
-function mergeRemote(rows) {
+function mergeRemote(rows, conRoles) {
     let changed = false;
     const remoteById = new Map(), recibidos = [], revividos = readMeta(REVIVIDOS_KEY), subidos = readMeta(TABLEROS_KEY);
     const pendientes = new Map(getPendingDeletions().map(item => [item.id, item]));
     (rows || []).forEach(row => {
       const item = leerFilaNube(row);
       if (item && item.collection !== 'machines' && !estaCerrado(item.collection)) remoteById.set(item.id, item);
+    });
+    // Lo de comidas que una versión anterior dejó dentro de una persona cuenta como su fila aparte, si la nube no la tiene.
+    if (conRoles) [...remoteById.values()].forEach(p => {
+      const id = idRol(p.id);
+      if (p.rol && !yaAparte(p, remoteById.get(id))) remoteById.set(id, { id, collection: 'meal.rol', record: p.rol, deleted: false, updatedAt: p.updatedAt });
     });
     const locales = new Map(COLLECTIONS.map(col => [col.key, new Map((Array.isArray(col.get()) ? col.get() : []).map(row => [idDe(row), row]))]));
     const poner1 = remote => {
@@ -511,10 +527,12 @@ function mergeRemote(rows) {
       changed = true;
     };
     const ms = t => Date.parse(t || '') || 0;
-    remoteById.forEach(remote => {
+    const deRol = r => r.collection === 'meal.rol';
+    [...remoteById.values()].sort((a, b) => deRol(a) - deRol(b)).forEach(remote => { // primero las personas
       const singleton = findSingleton(remote.collection);
       if (!locales.has(remote.collection) && !singleton) return;
-      const local = singleton ? singleton.get() : locales.get(remote.collection).get(remote.id);
+      const local = singleton ? singleton.get() : deRol(remote) ? leer(state.db, 'meal.rol')?.find(f => idDe(f) === remote.id) : locales.get(remote.collection).get(remote.id);
+      if (deRol(remote) && (remote.deleted || !local)) return; // se va con su persona, no sola
       const remoteTime = ms(remote.updatedAt), localTime = ms(singleton ? singletonTimestamp(remote.collection) : horaDe(local));
       if (remote.deleted) {
         if (local == null) return;
@@ -562,7 +580,7 @@ function mergeRemote(rows) {
     });
     if (recibidos.some(r => r.collection === 'catalogo')) syncMachines();
     noSonMios(recibidos);
-    anotarRecibido(state.db, recibidos.map(({ collection, id }) => (findSingleton(collection) ? { ruta: AJUSTES[collection] || collection, id: '' } : { ruta: collection, id })));
+    anotarRecibido(state.db, recibidos.flatMap(({ collection, id }) => (findSingleton(collection) ? [{ ruta: AJUSTES[collection] || collection, id: '' }] : [{ ruta: collection, id }, ...(collection === 'meal.employees' ? [{ ruta: 'meal.rol', id: idRol(id) }] : [])])));
     return { changed, remoteById };
   }
 
@@ -646,11 +664,11 @@ async function subir(tabla, filas, soloNuevas = false) {
 
 /**
  * Tabla que toca usar. La nueva, solo si existe y tiene la marca de lista; la primera vez acomoda lo de este equipo.
- * Mientras no exista no se nota nada: la nube responde que no la conoce y se sigue con la de hoy.
+ * Mientras no exista no se nota nada: la nube responde que no la conoce y se sigue con la de hoy. sabe: se sabe qué no ve esta cuenta.
  */
-async function elegirTabla() {
+async function elegirTabla(sabe) {
     if (tablaEnUso() === TABLA_NUEVA) { // la pasó otra ventana: lo que esta tiene en memoria trae los identificadores de antes
-      if (!memoriaNueva) await cambiarDeTabla();
+      if (!memoriaNueva) await cambiarDeTabla(null, sabe);
       const faltan = sinReconocer().filter(k => !estaCerrado(k));
       if (faltan.length) await cambiarDeTabla(faltan);
       return TABLA_NUEVA;
@@ -659,17 +677,18 @@ async function elegirTabla() {
     // Sin red no se sabe si ya está lista: no se usa la de hoy por si acaso.
     if (error && deRed(error)) throw incompleto(0, 0);
     if (error || !data?.some(fila => fila.id === MARCA && fila.datos?.lista)) return TABLA_VIEJA;
-    await cambiarDeTabla();
+    await cambiarDeTabla(null, sabe);
     return TABLA_NUEVA;
   }
 
-const sinReconocer = () => { try { return JSON.parse(localStorage.getItem(SIN_RECONOCER_KEY) || '[]'); } catch { return []; } };
+const sinReconocer = () => { try { return JSON.parse(localStorage.getItem(SIN_RECONOCER_KEY)) || CERRABLES; } catch { return CERRABLES; } };
 
 /**
  * Una sola vez por equipo: reconoce sus registros en la tabla nueva y aparta lo que tenía sin subir y choca.
  * solo: los tipos que faltaron porque la cuenta de entonces no los veía.
  */
-async function cambiarDeTabla(solo = null) {
+async function cambiarDeTabla(solo = null, sabe = true) {
+    if (!sabe) throw incompleto(0, 0, 'No se pudo comprobar qué ve esta cuenta. Se vuelve a intentar.'); // lo que no se ve parecería que no está
     status('Pasando este equipo a la tabla nueva…', 'download');
     const vista = huellaCerrados(), toca = k => !estaCerrado(k) && (!solo || solo.includes(k));
     const nuevas = await leerNube(TABLA_NUEVA), viejas = await leerNube(TABLA_VIEJA);
@@ -718,22 +737,26 @@ async function syncAll() {
     const deTablet = await rechazarTablet(sessionData.session);
     if (deTablet) return;
     if (deTablet === null) return status('Error de sincronización: ' + incompleto(0, 0).message, 'error'); // sin saber de quién es la cuenta no se sube nada
-    await preguntarCerrados(sessionData.session);
+    const sabe = await preguntarCerrados(sessionData.session) !== null || yaContesto();
     if (busy || estaBloqueado()) return;
     busy = true;
     otraVuelta = false;
     try {
       status('Recibiendo datos de la nube…', 'download');
       asegurarIds(state.db);
-      const vista = huellaCerrados(), tabla = await elegirTabla(), cambiosAlEmpezar = cambios, revividos = readMeta(REVIVIDOS_KEY);
+      const vista = huellaCerrados(), tabla = await elegirTabla(sabe), cambiosAlEmpezar = cambios, revividos = readMeta(REVIVIDOS_KEY);
       const rows = await leerNube(tabla), avance = avanceDe(state.db, nubeEnUso());
       const enBuzon = await leerPreventivos(supabase, avance.hasta), dePendientes = await leerPendientes(supabase, avance.pendientes);
+      // Lo de comidas que sigue dentro de una persona se toma solo si de verdad no está aparte: a quien se lo cerraron tampoco le sale.
+      const porId = new Map(rows.map(row => [row.id, row])), aparte = p => yaAparte(p, leerFilaNube(porId.get(idRol(p.id))));
+      const dentro = rows.filter(row => row.datos?.collection === 'meal.employees').map(leerFilaNube).some(p => p?.rol && !aparte(p)), seVe = lista => !!lista && !lista.includes('meal.rol');
+      const conRoles = dentro && !estaCerrado('meal.rol') && seVe(await preguntarCerrados(sessionData.session));
       if (estaBloqueado()) return; // se está restaurando un respaldo: la página va a recargar
       if (tabla !== tablaEnUso()) { otraVuelta = true; return; } // otra ventana pasó el equipo a la tabla nueva mientras esta leía
       if (vista !== huellaCerrados()) { otraVuelta = true; return; } // entró otra cuenta: lo leído no es lo que esta ve
       juntarOtraVentana();
 
-      const habia = comoEstan(), traian = enviosDe(), merged = mergeRemote(rows), llegaron = recibirBuzon(enBuzon, merged.remoteById, habia), cambiaron = recibirPendientes(dePendientes, avance.pendientes, merged.remoteById, traian);
+      const habia = comoEstan(), traian = enviosDe(), merged = mergeRemote(rows, conRoles), llegaron = recibirBuzon(enBuzon, merged.remoteById, habia), cambiaron = recibirPendientes(dePendientes, avance.pendientes, merged.remoteById, traian);
       status('Enviando cambios pendientes a la nube…', 'upload');
       const todos = collectionEntries(), localEntries = todos.filter(item => !item.falta);
       // Un registro que sigue en este equipo (volvió con Deshacer, u otro equipo lo cambió después) ya no se borra de la nube.
@@ -741,7 +764,6 @@ async function syncAll() {
       // Un borrado de algo que esta cuenta no ve espera en la lista: la nube lo ignoraría sin avisar.
       const pending = getPendingDeletions().filter(item => !estaCerrado(item.collection));
       const ocultos = new Set(cerrados().flatMap(k => [idAjuste(k), ...(findCollection(k)?.get() || []).map(idDe)]));
-      const porId = new Map(rows.map(row => [row.id, row]));
       // El borrado de un preventivo que la nube no tiene no se sube: le quitaría el suyo a un equipo que aún no lo ha subido.
       const sobra = item => vivos.has(item.id) || (tabla === TABLA_VIEJA && item.collection === 'machines') || (item.borra !== undefined && leerFilaNube(porId.get(item.id))?.deleted !== false);
       const pendingByKey = new Map(pending.filter(item => !sobra(item)).map(item => [claveDe(item), item]));
@@ -766,9 +788,19 @@ async function syncAll() {
           return;
         }
         const sameRecord = remote.collection === item.collection && firma(item.collection, remote.record) === firma(item.collection, item.record);
-        if (!sameRecord && localTime >= remoteTime) writes.push(toCloudRow(item, remoteRow));
+        if (remote.rol && aparte(remote)) { // ya está a salvo en su fila: se quita de la persona
+          if (sameRecord) item.updatedAt = item.row._cloudUpdatedAt = despuesDe(item.updatedAt || new Date(0).toISOString(), remote.updatedAt); // un instante después, para que le gane a la que la trae
+          if (sameRecord || localTime >= remoteTime) writes.push(toCloudRow(item, remoteRow));
+          return;
+        }
+        if (!sameRecord && localTime >= remoteTime) writes.push(toCloudRow(item, remoteRow, remote.rol));
       });
 
+      // La persona que quitó una cuenta que no ve comidas dejó lo suyo en la nube: se quita, para que no regrese si la dan de alta otra vez.
+      merged.remoteById.forEach(p => {
+        const rol = p.deleted && p.collection === 'meal.employees' && !vivos.has(p.id) ? merged.remoteById.get(idRol(p.id)) : null;
+        if (rol && !rol.deleted) pendingByKey.set('meal.rol:' + rol.id, { collection: 'meal.rol', id: rol.id, deletedAt: despuesDe(p.updatedAt || new Date(0).toISOString(), rol.updatedAt) });
+      });
       pendingByKey.forEach(item => writes.push(tombstoneRow(item)));
       await subir(tabla, writes);
       // Lo que no se vio en la nube solo se agrega: si mientras tanto apareció, se queda el de la nube y se compara en la siguiente vuelta.
@@ -776,6 +808,7 @@ async function syncAll() {
       // Si mientras tanto le quitaron el permiso, lo cerrado no entró y nadie avisó: se sabe desde ahora, y el borrado se queda en la lista. Igual si no se supo.
       const alFinal = writes.length + nuevos.length ? await preguntarCerrados(sessionData.session) : [];
       anotarSubidos([...rows, ...writes, ...nuevos]);
+      if (conRoles && seVe(alFinal)) otraVuelta = true; // en la siguiente se quita de la persona
       try { localStorage.setItem(TABLEROS_KEY, JSON.stringify(Object.fromEntries(localEntries.filter(item => esTablero(item.record)).map(item => [item.id, item.updatedAt])))); } catch {}
       // Lo que se cambió mientras subía: la nube lo tiene con la hora con la que se acaba de comparar.
       const horaAhora = new Map((Array.isArray(state.db.pmChecks) ? state.db.pmChecks : []).map(fila => [idDe(fila), horaDe(fila)]));
@@ -801,7 +834,7 @@ async function syncAll() {
       }
       cambiosSubidos = cambiosAlEmpezar;
       lastSnapshot = snapshotNow();
-      status('Sincronización completada: ' + miles(localEntries.length) + ' registros operativos compartidos.', 'ok');
+      status('Sincronización completada: ' + miles(localEntries.filter(item => item.collection !== 'meal.rol').length) + ' registros operativos compartidos.', 'ok');
       services.trasSincronizar();
       const avisos = [llegaron.cuantos && (llegaron.cuantos === 1 ? 'Llegó 1 preventivo de las tablets' : 'Llegaron ' + miles(llegaron.cuantos) + ' preventivos de las tablets'),
         cambiaron.cuantos && 'Las tablets cambiaron ' + miles(cambiaron.cuantos) + (cambiaron.cuantos === 1 ? ' pendiente' : ' pendientes')].filter(Boolean);
@@ -942,6 +975,14 @@ function dejarBuzon() {
     if (canalBuzon) supabase.removeChannel(canalBuzon);
     canalBuzon = null; vistos = nadaVisto(); tablets = SIN_TABLETS; subidos = new Map();
     services.pintarTablets();
+  }
+
+/** Cada 2 minutos con la app a la vista, y al volver a ella: si a esta cuenta le dieron o quitaron un permiso, una vuelta completa. */
+async function revisarPermiso() {
+    if (!supabase || !haySesion || busy || estaBloqueado() || document.hidden || !navigator.onLine) return;
+    const antes = huellaCerrados(), { data } = await supabase.auth.getSession();
+    if (data?.session) await preguntarCerrados(data.session);
+    if (antes !== huellaCerrados()) syncAll();
   }
 
 /** Cada 2 minutos con la app a la vista: cómo van las tablets y, si dejaron algo que no se ha leído, una vuelta completa. */
@@ -1118,6 +1159,9 @@ function installSaveHook() {
     });
     setInterval(revisarBuzon, CADA_REVISION);
     document.addEventListener('visibilitychange', revisarBuzon);
+    setInterval(revisarPermiso, CADA_REVISION);
+    document.addEventListener('visibilitychange', revisarPermiso);
+    window.addEventListener('focus', revisarPermiso);
     if (data?.session) {
       await startRealtime();
       await syncAll();

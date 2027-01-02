@@ -10,11 +10,11 @@ import { numero } from '../domain/saneo.js';
 import { armarParos, paroDeRenglon } from '../domain/paros.js';
 import { clavePersona, idFijo, idPersona } from '../domain/uuid.js';
 import { parosPorMes } from './conversion.js';
-import { AJUSTES, canon, conMarcas, idAjuste, idDe, leerFilaNube } from './registros.js';
+import { AJUSTES, canon, conMarcas, idAjuste, idDe, idRol, leerFilaNube } from './registros.js';
 import { ETIQUETAS } from './respaldo.js';
 
 const ms = t => Date.parse(t || '') || 0;
-const NOMBRES = { ...ETIQUETAS, catalogo: 'Cambios a la lista de máquinas', 'config.keywords': 'Palabras clave', 'config.crew': 'Cuadrilla', 'config.meal': 'Ajustes del rol de comidas', 'config.cuenta': 'Cómo se cuentan los paros', 'config.finanzas': 'Justificación de compras' };
+const NOMBRES = { ...ETIQUETAS, catalogo: 'Cambios a la lista de máquinas', 'config.keywords': 'Palabras clave', 'config.crew': 'Cuadrilla', 'config.meal': 'Ajustes del rol de comidas', 'meal.rol': 'Rol de comidas por persona', 'config.cuenta': 'Cómo se cuentan los paros', 'config.finanzas': 'Justificación de compras' };
 export const nombreDe = coleccion => NOMBRES[coleccion] || coleccion;
 
 const agrupar = (lista, clave) => { const m = new Map(); lista.forEach(x => { const k = clave(x); if (k === null) return; if (m.has(k)) m.get(k).push(x); else m.set(k, [x]); }); return [...m.values()]; };
@@ -68,11 +68,12 @@ export function ensayar(filas, decisiones = {}) {
   limpiarTableros();
   const quitados = limpiarParos();
   // Lo demás pasa igual, con su identificador.
-  const listos = new Set(['machines', 'catalogo', 'meal.employees', 'config.keywords', 'config.crew', 'config.meal', 'config.cuenta', 'config.finanzas', 'pmChecks', 'events', 'workOrders', 'history']);
+  const listos = new Set(['machines', 'catalogo', 'meal.employees', 'meal.rol', 'config.keywords', 'config.crew', 'config.meal', 'config.cuenta', 'config.finanzas', 'pmChecks', 'events', 'workOrders', 'history']);
   todos.filter(r => !listos.has(r.collection)).forEach(r => pasar(r));
 
   const min = parosPorMes(queCuentan(todos), () => true), minDespues = parosPorMes(queCuentan(out), () => true);
-  const contar = (lista, k) => lista.filter(r => r.collection === k).length, colecciones = Object.keys(NOMBRES).filter(k => contar(todos, k) || contar(out, k));
+  // Lo de comidas que sigue dentro de una persona cuenta como su fila aparte.
+  const aparte = new Set(de('meal.rol').map(r => r.id)), contar = (lista, k) => lista.filter(r => r.collection === k || (k === 'meal.rol' && r.rol && !aparte.has(idRol(r.id)))).length, colecciones = Object.keys(NOMBRES).filter(k => contar(todos, k) || contar(out, k));
   return {
     filas: out, crudas, marcas, dudas, avisos, borrados,
     faltan: dudas.filter(d => d.respuesta === null).length,
@@ -122,7 +123,11 @@ export function ensayar(filas, decisiones = {}) {
     grupos.sort((a, b) => numero(reciente(a).record.id) - numero(reciente(b).record.id)).forEach(g => {
       const r = reciente(g), distintos = new Set(g.map(x => canon({ ...x.record, id: 0 })));
       if (distintos.size > 1) avisos.push('Persona ' + r.record.nombre + ': estaba ' + g.length + ' veces con datos distintos. Queda lo que se editó más tarde.');
-      filasNuevas.push(pasar(r, g, { id: clavePersona(r.record.nombre) ? idPersona(r.record.nombre) : r.id, record: { ...r.record } }));
+      const fila = pasar(r, g, { id: clavePersona(r.record.nombre) ? idPersona(r.record.nombre) : r.id, record: { ...r.record } });
+      filasNuevas.push(fila);
+      // Lo suyo de comidas va con ella; el de alguien que ya no está no pasa.
+      const suyos = new Set(g.map(x => idRol(x.id))), roles = de('meal.rol').filter(x => suyos.has(x.id)), dentro = g.filter(x => x.rol).map(x => ({ ...x, record: x.rol }));
+      if (roles.length + dentro.length) pasar(reciente(roles.length ? roles : dentro), roles, { id: idRol(fila.id), collection: 'meal.rol' });
     });
     // Cada persona con su propio número: si dos lo comparten, cambiar o quitar a una afectaría a la otra.
     let siguiente = Math.max(19, ...filasNuevas.map(f => numero(f.record.id))) + 1;

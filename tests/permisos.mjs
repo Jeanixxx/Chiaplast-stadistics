@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { Nube, espera, preparar } from './apoyo/navegador.mjs';
 
 const { equipo, check, caso, terminar, conPantalla } = await preparar('permisos');
-const CLAVES = ['config.finanzas', 'meal.historial', 'meal.semanaActual'], AVISO = 'Costos y comidas: solo con permiso';
+const CLAVES = ['config.finanzas', 'meal.historial', 'meal.semanaActual', 'meal.rol'], AVISO = 'Costos y comidas: solo con permiso';
 const BASE = { machines: [], listaUnica: 1, catalogo: [], history: [], pmChecks: [], workOrders: [], events: [], negligencia: [{ fecha: '2027-01-04', machine: 'BM-2', pieza: 'Balero', jefe: 'Jefe 1', horas: 3, just: 'Sin compra' }],
   meal: { employees: [{ id: 1, nombre: 'Ana Prueba', grupo: 'A', turnoNoche: false, enCapacitacion: false, ausencias: '', ultimaFecha: '2027-01-08', vecesAsignado: 1, activo: true }], config: { numSemana: 1, nextId: 20 },
     historial: [{ fecha: '2027-01-08', dia: 'Viernes', turno: 'Mañana', empleado: 'Comió Ayer' }], semanaActual: [{ dia: 'Lunes', fecha: '2027-01-11', manana: 'Le Toca Hoy', tarde: 'SIN DISPONIBLE' }] } };
@@ -21,6 +21,7 @@ const entrar = async (e, correo) => { await e.poner({ supabaseEmail: correo, sup
 
 await caso('1) Sin permiso: no están en el menú, se dice, y no se llega por otro lado', async () => {
   const nube = nubeCon('duenia'), d = await abrir(nube, 'duenia', CON_DATOS); await quieto(d); check(await ver(d) === CON('dashboard'), 'con permiso todo sigue como hoy');
+  await d.ir('comidas'); await d.poner({ m_lunes: '2027-01-11' }); await d.page.evaluate(() => generarSemanaComidas()); await quieto(d); check(!/ultimaFecha|2027-01-1/.test(JSON.stringify(nube.de('meal.employees').map(f => f.datos.record))) && /"ultimaFecha":"2027-01-1/.test(JSON.stringify(nube.de('meal.rol'))), 'al generar la semana, la lista de personas no dice a quién le tocó');
   const e = await abrir(nube, 'otra', { SL_CMMS_STATE: JSON.stringify({ area: '__ALL__', period: 'day', view: 'comidas' }) }); check(await ver(e) === SIN('dashboard'), 'sin permiso: ' + await ver(e));
   await e.ir('comidas'); check((await menu(e)).vista === 'dashboard', 'su botón lleva al Dashboard'); await e.ir('financiero'); check((await menu(e)).vista === 'dashboard', 'el otro también');
   await e.ir('negligencia'); check((await menu(e)).vista === 'negligencia' && /Balero/.test(await e.texto('negligenciaTable')), 'Gestión financiera sigue igual');
@@ -36,9 +37,10 @@ await caso('2) Se quita y se da el permiso con la app abierta', async () => {
   check(nube.de('meal.historial').length === 1 && nube.de('config.finanzas').length === 1, 'subió lo suyo');
   await e.ir('comidas'); nube.permisos.delete('otra'); await quieto(e); check(await ver(e) === SIN('dashboard'), 'desaparece y pasa al Dashboard');
   check(!/Comió|Toca/.test(await textoDe(e, 'comidas')) && !/4321|4,321/.test(await textoDe(e, 'financiero')), 'tampoco queda escrito en la página');
+  check(!/2027-01-08/.test(await e.page.evaluate(() => [...document.querySelectorAll('input')].filter(i => i.type === 'date' && i.closest('#comidas')).map(i => i.value).join())), 'ni la última fecha de cada persona');
   await e.evento('banda floja'); await quieto(e); check(await guardado(e) === antes && arriba() === subido, 'guardar otra cosa no toca lo escondido, ni aquí ni en la nube');
   const q = await abrir(Object.assign(new Nube(), { sinBuzon: 'red' }), 'otra', await e.page.evaluate(() => ({ ...localStorage }))); check(await ver(q) === SIN('dashboard') && !/4321/.test(await textoDe(q, 'financiero')) && !/Comió/.test(await textoDe(q, 'comidas')), 'al abrir sin red ya está escondido');
-  nube.permisos.add('otra'); await quieto(e); check(await ver(e) === CON('dashboard'), 'regresa sin recargar'); await e.ir('comidas'); check(/Le Toca Hoy/.test(await e.texto('mealBoard')) && /Comió Ayer/.test(await e.texto('mealHistTable')), 'con sus datos'); await e.ir('financiero'); check(await e.valor('finCostoRefaccion') === '4321', 'y el costo');
+  await espera(1600); nube.permisos.add('otra'); await e.page.evaluate(() => { window.dispatchEvent(new Event('focus')); }); await e.page.waitForFunction(() => !document.querySelector('.nav [data-view].cerrado')); await espera(300); check(await ver(e) === CON('dashboard'), 'regresa al volver a la ventana, sin recargar'); await e.ir('comidas'); check(/Le Toca Hoy/.test(await e.texto('mealBoard')) && /Comió Ayer/.test(await e.texto('mealHistTable')), 'con sus datos'); await e.ir('financiero'); check(await e.valor('finCostoRefaccion') === '4321', 'y el costo');
   await quieto(e); check(await guardado(e) === antes && arriba() === subido, 'nada cambió'); await acabar(e, q);
 });
 
@@ -73,7 +75,9 @@ await caso('5) Limpiar duplicados y choques', async () => {
   check(/Esta cuenta no ve costos ni comidas. Hazlo con una cuenta que sí los vea, para no dejar nada fuera./.test(await ensayar()), 'la limpieza no la hace quien no ve todo');
   nube.permisos.add('otra'); check(/Ensayo listo/.test(await ensayar()) && /Historial de comidas/.test(await e.texto('limpieza')), 'con permiso sí'); await e.ir('dashboard'); await e.ir('tarjetas'); check(/Comió/.test(await e.texto('mdbAvisos')), 'y ve su choque');
   nube.permisos.delete('otra'); await quieto(e); check(!/Historial de comidas/.test(await e.texto('limpieza')), 'al quitárselo el ensayo desaparece'); nube.permisos.add('otra'); await quieto(e);
-  nube.rpcCaida = 'raro'; check(/No se pudo comprobar si esta cuenta ve todo/.test(await ensayar()), 'sin respuesta no se hace'); check(!nube.nuevas.size, 'la tabla nueva sigue vacía'); await acabar(e);
+  nube.rpcCaida = 'raro'; check(/No se pudo comprobar si esta cuenta ve todo/.test(await ensayar()), 'sin respuesta no se hace'); check(!nube.nuevas.size, 'la tabla nueva sigue vacía');
+  nube.rpcCaida = ''; await quieto(e); await ensayar(); nube.soloLectura = true; await e.page.evaluate(() => { pasarLimpieza(); }); await e.page.waitForFunction(() => /Listo: |No coincide|No se cambió nada\./.test(document.querySelector('#limpieza [role=status]')?.textContent || '')); await espera(300);
+  const marca = [...nube.nuevas.values()].find(f => f.datos.lista)?.datos; check(!!marca && marca.conteo.some(c => c.coleccion === 'meal.employees') && !marca.conteo.some(c => [...CLAVES, 'negligencia'].includes(c.coleccion)) && marca.registros === marca.conteo.reduce((a, c) => a + c.despues, 0), 'la marca de la tabla nueva no dice cuántos costos ni comidas hay: ' + JSON.stringify(marca?.conteo.map(c => c.coleccion))); check(nube.nueva('meal.rol').length === 1, 'y lo de comidas de la persona pasó'); await acabar(e);
 });
 
 await terminar();

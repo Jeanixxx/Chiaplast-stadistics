@@ -37,7 +37,7 @@ export class Nube {
   sinBuzon = '';       // 'red' o 'permiso': falla solo la lectura de lo de las tablets
   lecturasBuzon = 0;
   permisos = null;     // new Set() al «correr» supabase/etapa-7/4-costos-y-comidas.sql: las cuentas que ven todo; vacía = nadie ha cerrado nada
-  cerrados = ['config.finanzas', 'meal.historial', 'meal.semanaActual'];
+  cerrados = ['config.finanzas', 'meal.historial', 'meal.semanaActual', 'meal.rol'];
   rpcCaida = '';       // la pregunta de permisos falla con ese mensaje
   /** ¿Esa cuenta no ve ni cambia esa fila? */
   oculta(usuario, fila) { return !!this.permisos?.size && !this.permisos.has(usuario) && this.cerrados.includes(fila?.datos?.collection); }

@@ -1,7 +1,7 @@
 /** Módulo: features/limpieza.js — «Limpiar duplicados» en Base de máquinas: ensayar, revisar dudosos y pasar a la tabla nueva. */
 import { services } from '../core/services.js';
 
-import { alCambiarCerrados } from '../core/cerrados.js';
+import { CERRABLES, alCambiarCerrados } from '../core/cerrados.js';
 
 import { descargarArchivo, esc, toast } from '../core/ui.js';
 
@@ -155,7 +155,9 @@ export const pasarLimpieza = () => trabajar('Revisando la tabla nueva…', async
   const malos = comprobar(r, await nube.leer(nube.TABLA_NUEVA));
   if ((await leerVieja()).huella !== otra.huella) malos.push('Mientras se pasaba llegaron cambios a la tabla de hoy');
   if (malos.length) { mensaje = { mal: true, texto: ['La tabla nueva no se marcó como lista; todos siguen con la de hoy. No coincide:', ...malos, 'Puedes volver a tocar «Pasar a la tabla nueva».'] }; return; }
-  await nube.marcarLista({ registros: filas.length, conteo: r.conteo, horas: r.horas });
+  // Esta fila la puede leer cualquier cuenta: no dice cuántos costos ni comidas hay.
+  const conteo = r.conteo.filter(c => !CERRABLES.includes(c.coleccion));
+  await nube.marcarLista({ registros: conteo.reduce((a, c) => a + c.despues, 0), conteo, horas: r.horas });
   try { localStorage.removeItem(CLAVE); } catch {}
   ensayo = null;
   const cambio = await services.sincronizarAhora();

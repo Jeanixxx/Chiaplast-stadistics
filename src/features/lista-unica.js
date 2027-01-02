@@ -35,7 +35,7 @@ import { quitarTipos } from '../data/respaldo.js';
 
 import { delDia, preventivos, quitar } from '../domain/preventivos.js';
 
-import { COLECCIONES, conMarcas, horaDe, idDe, leer, poner } from '../data/registros.js';
+import { COLECCIONES, conMarcas, conRol, horaDe, idDe, leer, poner, sinRol } from '../data/registros.js';
 
 const leerClave = (k, vacio) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? vacio; } catch { return vacio; } };
 const FLEJADORAS = MACHINE_DB.filter(m => m.tipo === 'flejadora');
@@ -96,7 +96,7 @@ export function precisarDesdeFila(boton) {
 /** Un registro como texto corto, para comparar las dos versiones de un choque. */
 function resumir(r) {
   if (!r) return 'Borrado en este equipo';
-  const partes = Array.isArray(r) ? r : Object.entries(r).filter(([k, v]) => !/^_|^id$|palabras_clave/.test(k) && v !== '' && v !== null && typeof v !== 'object').map(([k, v]) => k + ': ' + v);
+  const partes = Array.isArray(r) ? r : Object.entries(sinRol(r)).filter(([k, v]) => !/^_|^id$|palabras_clave/.test(k) && v !== '' && v !== null && typeof v !== 'object').map(([k, v]) => k + ': ' + v);
   return partes.join(' · ').slice(0, 300);
 }
 
@@ -107,7 +107,7 @@ export function resolverChoque(i, cual) {
   if (cual !== c.gana && COLECCIONES.includes(c.coleccion)) {
     const filas = leer(state.db, c.coleccion) || [], j = filas.findIndex(f => idDe(f) === c.id), otra = c[cual];
     if (otra === null) poner(state.db, c.coleccion, filas.filter(f => idDe(f) !== c.id));
-    else if (j >= 0) filas[j] = conMarcas(otra, c.id, horaDe(filas[j]));
+    else if (j >= 0) { const queda = conMarcas(otra, c.id, horaDe(filas[j])); filas[j] = c.coleccion === 'meal.employees' ? conRol(queda, filas[j]) : queda; }
     else filas.push(conMarcas(otra, c.id, ''));
     if (!save()) return;
   }

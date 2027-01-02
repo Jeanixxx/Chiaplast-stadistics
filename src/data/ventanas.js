@@ -5,7 +5,7 @@
 import { esTablero, juntarTableros } from '../domain/catalogo.js';
 import { esRegistro, juntarRegistros } from '../domain/preventivos.js';
 import { juntarAvances } from './buzon.js';
-import { AJUSTES, COLECCIONES, canon, conMarcas, conMarcasDe, horaDe, idDe, leer, poner, sinMarcas } from './registros.js';
+import { AJUSTES, COLECCIONES, canon, conMarcas, conMarcasDe, horaDe, idDe, leer, poner, sinMarcas, sinRol } from './registros.js';
 
 const ms = t => Date.parse(t || '') || 0;
 
@@ -16,8 +16,9 @@ const ms = t => Date.parse(t || '') || 0;
  */
 export function juntarVentanas(base, mia, suya) {
   const tomados = [], igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const rolMio = leer(mia, 'meal.rol'); // lo de comidas de cada persona se junta aparte, después de ellas
   COLECCIONES.filter(k => k !== 'machines').forEach(k => {
-    const filas = db => (Array.isArray(leer(db, k)) ? leer(db, k) : []), por = db => new Map(filas(db).map(f => [idDe(f), f]));
+    const todas = db => (k === 'meal.rol' && db === mia ? rolMio : leer(db, k)) || [], filas = db => (!Array.isArray(todas(db)) ? [] : k === 'meal.employees' ? todas(db).map(sinRol) : todas(db)), por = db => new Map(filas(db).map(f => [idDe(f), f]));
     const B = por(base), M = por(mia), S = por(suya), out = [];
     const tomar = (id, fila) => { out.push(fila); if (!igual(M.get(id), fila)) tomados.push({ ruta: k, id }); };
     S.forEach((s, id) => {
