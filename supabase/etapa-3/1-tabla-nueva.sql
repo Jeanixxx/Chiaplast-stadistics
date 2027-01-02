@@ -43,6 +43,12 @@ begin
   end if;
 end $$;
 
+-- Si ya se corrió etapa-7/4-costos-y-comidas.sql, esta tabla lleva el mismo candado.
+do $$
+begin
+  if to_regprocedure('public.chiaplast_poner_candado(text)') is not null then perform public.chiaplast_poner_candado('chiaplast_registros'); end if;
+end $$;
+
 -- Tiempo real, si el proyecto lo usa.
 do $$
 begin

@@ -50,6 +50,8 @@ jobs:
       - run: SIN_PG=1 bash tests/etapa7-sql.sh
       # Así está la columna en la nube de trabajo: json, no jsonb.
       - run: SIN_PG=1 JSON=json bash tests/etapa7-sql.sh
+      - run: SIN_PG=1 bash tests/permisos-sql.sh
+      - run: SIN_PG=1 JSON=json bash tests/permisos-sql.sh
 
   web:
     runs-on: ubuntu-24.04 # Playwright 1.56 todavía no conoce ubuntu 26.04, que ahora es "latest"
