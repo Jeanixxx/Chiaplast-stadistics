@@ -23,5 +23,10 @@ union all
 select 'ARREGLAR: falta el candado de los archivos; corre 2-archivos.sql', 'storage.objects'
   where (select count(*) from reglas where schemaname = 'storage' and tablename = 'objects' and permissive = 'RESTRICTIVE' and policyname like 'tablets: %') < 4
 union all
+select 'ARREGLAR: falta el candado de costos y comidas; vuelve a correr etapa-7/4-costos-y-comidas.sql', nombre from tablas t
+  where nombre in ('chiaplast_reportes', 'chiaplast_registros') and to_regprocedure('public.chiaplast_poner_candado(text)') is not null
+  and ((select count(*) from reglas r where r.schemaname = 'public' and r.tablename = t.nombre and r.permissive = 'RESTRICTIVE' and r.policyname like 'costos y comidas: %') < 3
+    or not exists (select 1 from pg_trigger g where g.tgrelid = t.oid and g.tgname = 'chiaplast_cuidar_cerrados' and g.tgenabled <> 'D'))
+union all
 select 'Entra a Statistics', coalesce(u.email, u.id::text) from auth.users u where not exists (select 1 from public.chiaplast_tablets t where t.usuario = u.id)
 order by 1, 2;

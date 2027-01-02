@@ -1,5 +1,6 @@
 -- Costos y comidas: solo los ven y los cambian las cuentas que tú elijas. Es opcional y se corre a mano en el editor SQL.
--- Antes: todas las computadoras en 1.8.0 o más nueva y sincronizadas. No cambia ni borra ningún dato. Se puede correr más de una vez.
+-- Antes: todas las computadoras en 1.8.0 o más nueva y sincronizadas. Una versión anterior seguiría enseñando lo que ya tenía y podría mandar un costo
+-- viejo cuando entre alguien con permiso. No cambia ni borra ningún dato. Se puede correr más de una vez.
 --
 -- Correrlo no cierra nada todavía. Se cierra al dar el primer permiso, y el primero debe ser el tuyo. Uno por renglón:
 --   select public.chiaplast_dar_permiso('tu correo de Statistics');
@@ -7,13 +8,17 @@
 -- Para ver quién lo tiene: select correo, desde from public.chiaplast_permisos order by desde;
 -- Para abrirlo a todos otra vez: 5-abrir-costos-y-comidas.sql.
 --
--- Qué se cierra: Justificación de compras, y del Rol de comidas la semana y el historial. La lista de personas, con su turno y sus
--- ausencias, sigue compartida porque también la usa Equipo de mantenimiento.
+-- Qué se cierra: Justificación de compras y el Rol de comidas: semana, historial y los datos de cada persona que solo sirven ahí. La lista de
+-- personas con su puesto sigue compartida, porque también la usa Equipo de mantenimiento.
 begin;
 
 do $$
 begin
   if to_regclass('public.chiaplast_reportes') is null then raise exception 'Este proyecto no tiene la tabla de Statistics. No se cambió nada.'; end if;
+  -- Sin RLS las reglas de abajo no cuentan y cualquiera con cuenta seguiría leyendo todo.
+  if exists (select 1 from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname in ('chiaplast_reportes', 'chiaplast_registros') and not c.relrowsecurity) then
+    raise exception 'La tabla de Statistics no tiene activado RLS, y sin eso no se puede cerrar nada. No se cambió nada. Corre etapa-6/3-revisar.sql: dice qué arreglar.';
+  end if;
 end $$;
 
 -- Quién tiene permiso. Vacía = nadie ha cerrado nada y todo sigue como antes.
@@ -23,13 +28,14 @@ revoke all on public.chiaplast_permisos from public, anon, authenticated;
 
 -- Qué tipos de registro se cierran. Statistics lo pregunta y esconde las pantallas que tocan.
 create or replace function public.chiaplast_tipos_cerrados() returns text[] language sql immutable set search_path = '' as
-$$ select array['config.finanzas', 'meal.historial', 'meal.semanaActual'] $$;
+$$ select array['config.finanzas', 'meal.historial', 'meal.semanaActual', 'meal.rol'] $$;
 
 -- ¿Esta fila es de un tipo cerrado? Recibe datos como texto: la columna puede ser json con textos que no se pueden convertir, y una fila así
 -- no debe tumbar la lectura de todas. Si nombra un tipo cerrado y no se puede leer, se cuenta como cerrada.
 create or replace function public.chiaplast_cerrado(p_datos text) returns boolean language plpgsql immutable set search_path = '' as $$
 begin
-  if p_datos is null or p_datos !~ ('"(' || replace(array_to_string(public.chiaplast_tipos_cerrados(), '|'), '.', '\.') || ')"') then return false; end if;
+  -- \u0020 a \u007f son letras y signos normales escritos en clave: la app no los manda así; se leen para saber qué dicen.
+  if p_datos is null or p_datos !~ ('\\u00[2-7]|' || '"(' || replace(array_to_string(public.chiaplast_tipos_cerrados(), '|'), '.', '\.') || ')"') then return false; end if;
   return coalesce(p_datos::jsonb ->> 'collection' = any (public.chiaplast_tipos_cerrados()), false);
 exception when others then return true;
 end $$;
@@ -45,7 +51,7 @@ $$ select case when public.chiaplast_ve_todo() then '{}'::text[] else public.chi
 -- Desde el panel (sin cuenta) no se detiene nada.
 create or replace function public.chiaplast_cuidar_cerrados() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if (select auth.uid()) is not null and not public.chiaplast_ve_todo()
+  if ((select auth.uid()) is not null or coalesce(current_setting('role', true), '') in ('anon', 'authenticated')) and not public.chiaplast_ve_todo()
     and (public.chiaplast_cerrado(new.datos::text) or (tg_op = 'UPDATE' and public.chiaplast_cerrado(old.datos::text))) then return null; end if;
   return new;
 end $$;
@@ -80,7 +86,7 @@ create or replace function public.chiaplast_quitar_permiso(p_correo text) return
 begin
   if not exists (select 1 from public.chiaplast_permisos where correo = lower(btrim(p_correo))) then return 'Esa cuenta no tenía permiso. No se cambió nada.'; end if;
   -- Sin nadie en la lista se abriría para todos: eso se hace a propósito, con el otro archivo.
-  if (select count(*) from public.chiaplast_permisos) = 1 then return 'Es la única cuenta con permiso. Da permiso a otra antes, o corre 5-abrir-costos-y-comidas.sql para abrirlo a todos. No se cambió nada.'; end if;
+  if not exists (select 1 from public.chiaplast_permisos where correo <> lower(btrim(p_correo))) then return 'Es la única cuenta con permiso. Da permiso a otra antes, o corre 5-abrir-costos-y-comidas.sql para abrirlo a todos. No se cambió nada.'; end if;
   delete from public.chiaplast_permisos where correo = lower(btrim(p_correo));
   return 'Listo: ' || lower(btrim(p_correo)) || ' ya no ve costos ni comidas.';
 end $$;

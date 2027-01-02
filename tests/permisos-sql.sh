@@ -31,7 +31,7 @@ Q -c "select chiaplast_alta_tablet('dim@ejemplo','Tablet DIM')" >/dev/null; ok "
 ok "primer permiso" "$(Q -c "select chiaplast_dar_permiso(' Duenio@ejemplo ')")" "Listo: duenio@ejemplo ve costos y comidas. Con permiso: 1."
 ok "con permiso se ve todo" "$(ve $P) $(R authenticated $P "select cardinality(chiaplast_cerrado_para_mi())")" "paro,costo,comida,semana,persona 0"
 ok "sin permiso, ni costos ni comidas" "$(ve $O)" "paro,persona"; ok "ni contándolos" "$(R authenticated $O "select count(*) from chiaplast_reportes")" 2
-ok "y la app sabe qué esconder" "$(R authenticated $O "select chiaplast_cerrado_para_mi()")" "{config.finanzas,meal.historial,meal.semanaActual}"
+ok "y la app sabe qué esconder" "$(R authenticated $O "select chiaplast_cerrado_para_mi()")" "{config.finanzas,meal.historial,meal.semanaActual,meal.rol}"
 ok "lo que manda sin permiso no da error" "$(manda $O '@01:events:paro2;@02:config.finanzas:robado;@06:meal.historial:metido;@07:events:nuevo;')" ""
 ok "entra lo suyo y lo cerrado no cambia" "$(ve $P)" "paro2,costo,comida,semana,persona,nuevo"
 ok "tampoco agregando solo lo nuevo" "$(manda $O '@08:meal.historial:metido;@09:events:otro;' nothing)$(ve $P)" "paro2,costo,comida,semana,persona,nuevo,otro"
@@ -52,5 +52,10 @@ ok "una fila con un emoji cortado no tumba la lectura de nadie" "$(R authenticat
 Q -c "insert into chiaplast_reportes(id,tipo,fecha_reporte,datos) select gen_random_uuid(),'diario','2027-01-02',json_build_object('collection','events','record',json_build_object('desc',repeat('x',400))) from generate_series(1,20000)"
 INI=$(date +%s%N); R authenticated $O "select count(*) from chiaplast_reportes" >/dev/null; MS=$((($(date +%s%N)-INI)/1000000)); echo "info 20,000 filas sin permiso: $MS ms"; ok "con 20,000 filas sigue rápido" "$([ $MS -lt 3000 ] && echo si)" si
 for f in 6/2-archivos 6/1-tablets; do Q -f "$W/sql/etapa-$f.sql" >/dev/null 2>"$W/err" || cat "$W/err"; done; ok "3-revisar no encuentra nada por arreglar" "$(Q -f "$W/sql/etapa-6/3-revisar.sql" | grep ARREGLAR)" ""
+ok "y avisa si falta el candado" "$(Q -c "begin; drop policy \"costos y comidas: leer\" on chiaplast_registros" -f "$W/sql/etapa-6/3-revisar.sql" -c rollback | grep -c 'falta el candado de costos')" 1
+ok "escrito en clave tampoco entra" "$(R authenticated $O "insert into chiaplast_reportes(id,tipo,fecha_reporte,datos) values('$(id 30)','diario','2027-01-02','{\"collection\":\"config\\u002efinanzas\",\"record\":{\"dato\":\"x\"}}')")$(Q -c "select count(*) from chiaplast_reportes where id = '$(id 30)'")" 0
+Q -c "grant insert on chiaplast_reportes to anon; create policy pa on chiaplast_reportes for insert to anon with check (true)"; R anon '' "insert into chiaplast_reportes(id,tipo,fecha_reporte,datos) values('$(id 31)','diario','2027-01-02','{\"collection\":\"meal.historial\"}')" >/dev/null; ok "ni sin cuenta" "$(Q -c "select count(*) from chiaplast_reportes where id = '$(id 31)'; drop policy pa on chiaplast_reportes; revoke insert on chiaplast_reportes from anon")" 0
+Q -c "insert into chiaplast_permisos(usuario, correo) values (gen_random_uuid(), 'duenio@ejemplo')"; ok "la misma cuenta dos veces cuenta como una" "$(Q -c "select chiaplast_quitar_permiso('duenio@ejemplo')" | grep -c 'única cuenta')" 1
+Q -c "alter table chiaplast_registros disable row level security"; ok "sin RLS se detiene y lo dice" "$(Q -f "$W/sql/etapa-7/4-costos-y-comidas.sql" 2>&1 | grep -c 'no tiene activado RLS')" 1; Q -c "alter table chiaplast_registros enable row level security"
 Q -f "$W/sql/etapa-7/5-abrir-costos-y-comidas.sql" >/dev/null; ok "5-abrir: todos ven como antes" "$(ve $O chiaplast_registros) $(R authenticated $O "select cardinality(chiaplast_cerrado_para_mi())")" "paro,costo 0"
 [ $mal = 0 ] && echo "SQL de costos y comidas${JSON:+, con la columna en json}: todo bien"; exit $mal
