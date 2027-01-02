@@ -40,6 +40,7 @@ await caso('2) Lo que Predictivo marca en riesgo alto sale en el Dashboard, y to
   check(/BM-3 • riesgo alto\s*Máquina: debía fallar hace 5 días; suele fallar cada 7\.0 días y ya lleva 12\s*Balero: debía fallar hace 5 días/.test(t) && /BM-4 • fuera de normal\s*Vibración: 9 mm\/s · Advertencia/.test(t), t);
   check(!/%/.test(t) && /Se revisaron 2 máquinas/.test(t), 'sin probabilidades; dice cuántas revisó');
   await e.ir('predictivo');
+  check(!/Indicadores de condición|Rondas predictivas/.test(await e.texto('predictivo')) && (await e.db()).predictive.length === 1, 'Predictivo ya no trae los dos cuadros que nadie llenaba, y una medición vieja no se borra');
   const altas = await e.page.evaluate(() => [...document.querySelectorAll('#predTableAvanzada tr')].filter(f => f.querySelector('.b-bad')).map(f => f.children[0].textContent + '|' + f.children[1].textContent).join());
   const lista = await e.texto('predNextFailList');
   check(await e.page.evaluate(() => { const i = [...document.querySelector('#predTableAvanzada').closest('table').querySelectorAll('th')].findIndex(x => /Última falla/.test(x.textContent)); return document.querySelector('#predTableAvanzada tr').children[i].textContent; }) === '2027-01-03', 'la columna «Última falla» trae su fecha');

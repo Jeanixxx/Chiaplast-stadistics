@@ -62,8 +62,6 @@ export function render(){
       machines.map(machine=>`<option value="${escAttr(machine)}">${esc(machine)}</option>`).join('');
     machineSelect.value=state.selectedMachine;
   }
-  const predictiveMachine=document.getElementById('predMachine');
-  if(predictiveMachine) predictiveMachine.textContent=state.selectedMachine||(machines[0]||'—');
   services.syncPeriodControls();
   services.updateDashPeriodLabel();
 

@@ -327,16 +327,7 @@
 </section>
 
 <section id="predictivo" class="view">
-  <div class="grid predictive-top-grid">
-    <div class="card">
-      <div class="section-title">Indicadores de condición — <span id="predMachine">BSL-1</span></div>
-      <div class="grid layout3" id="conditionCards"></div>
-      <div class="notice mt">Modelo inicial: umbrales operativos. Las predicciones de abajo usan las fallas registradas + clasificación semántica (sin sensores IoT).</div>
-    </div>
-    
-  </div>
-
-  <div class="card mt">
+  <div class="card">
     <div class="section-title">Predicciones avanzadas (recurrencia por máquina + componente)</div>
     <p class="muted" style="font-size:13px;margin:0 0 10px">Estima riesgo cuando el tiempo desde la última falla se acerca o supera el intervalo medio del mismo componente. Solo cuentan las fallas; los preventivos no. Lo que aquí sale en riesgo alto o medio es lo que avisa el Dashboard.</p>
     <div class="formgrid">
@@ -396,11 +387,6 @@
     <div class="section-title">Señales tempranas en texto (NLP básico)</div>
     <p class="muted" style="font-size:13px">Busca palabras como ruido, vibración, calentando, falseaba… en eventos recientes del filtro.</p>
     <div id="predEarlySignals"></div>
-  </div>
-
-  <div class="card mt">
-    <div class="section-title">Rondas predictivas / mediciones</div>
-    <table><thead><tr><th>Fecha</th><th>Máquina</th><th>Variable</th><th>Valor</th><th>Unidad</th><th>Umbral</th><th>Estado</th></tr></thead><tbody id="predictiveTable"></tbody></table>
   </div>
 </section>
 
