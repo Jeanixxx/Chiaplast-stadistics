@@ -1,6 +1,8 @@
 /** Módulo: features/limpieza.js — «Limpiar duplicados» en Base de máquinas: ensayar, revisar dudosos y pasar a la tabla nueva. */
 import { services } from '../core/services.js';
 
+import { alCambiarCerrados } from '../core/cerrados.js';
+
 import { descargarArchivo, esc, toast } from '../core/ui.js';
 
 import { iso } from '../domain/dates.js';
@@ -35,6 +37,9 @@ export function abrirLimpieza() {
   caja.hidden = !caja.hidden;
   if (!caja.hidden) { pintar(); caja.scrollIntoView({ block: 'nearest' }); }
 }
+
+// El ensayo que hizo otra cuenta trae lo que esta no ve.
+alCambiarCerrados(() => { ensayo = null; pintar(); });
 
 function pintar() {
   const caja = document.getElementById('limpieza');
@@ -80,7 +85,9 @@ async function alDia() {
   if (!e.sesion) throw new Error('Inicia sesión para leer la nube.');
   for (let i = 0; services.estadoSync().ocupada && i < 100; i++) await new Promise(r => setTimeout(r, 200));
   // Con la tabla ya cerrada no se puede subir nada; leerla sí.
-  const bien = await services.sincronizarAhora();
+  const bien = await services.sincronizarAhora(), todo = await services.nube.veTodo();
+  if (todo === false) throw new Error('Esta cuenta no ve costos ni comidas. Hazlo con una cuenta que sí los vea, para no dejar nada fuera.');
+  if (todo === null) throw new Error('No se pudo comprobar si esta cuenta ve todo. Inténtalo en un momento. No se cambió nada.');
   return !!bien && !services.estadoSync().pendientes;
 }
 
@@ -121,6 +128,7 @@ export const pasarLimpieza = () => trabajar('Revisando la tabla nueva…', async
   const { nube } = services;
   if (!ensayo || ensayo.r.faltan) throw new Error('Faltan dudosos por decidir.');
   await alDia();
+  if (!ensayo) throw new Error('Cambió la cuenta. Ensaya otra vez. No se cambió nada.');
   const estado = await nube.estadoNueva();
   if (estado === 'no') throw new Error('La tabla nueva todavía no existe en la nube. No se cambió nada.');
   if (estado === 'lista') throw new Error('La tabla nueva ya está lista: toca «Sincronizar ahora».');

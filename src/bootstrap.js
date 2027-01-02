@@ -6,7 +6,7 @@ import { syncMaintenanceStorageFromDb } from './features/monthly-import.js';
 import { destroyCharts, destroyFinCharts } from './ui/charts.js';
 import { filasDelHistorial, invalidateHistoryCache } from './views/history.js';
 import { fillFichaMachineSelect } from './views/backlog.js';
-import { fillNegligenciaMachineSelect } from './features/purchases.js';
+import { fillNegligenciaMachineSelect, renderNegligencia } from './features/purchases.js';
 
 // Registro de servicios de capas superiores (ver src/core/services.js). Debe ir antes de cualquier llamada a save()/render().
 Object.assign(services, {
@@ -22,6 +22,8 @@ iniciarActualizacion(); // compara conteos antes de que el primer guardado los a
 save();
 
 import { state } from './core/state.js';
+
+import { alCambiarCerrados, nombreCerrados, pantallaCerrada } from './core/cerrados.js';
 
 import { VERSION } from './core/version.js';
 
@@ -43,7 +45,7 @@ import { iso } from './domain/machines.js';
 
 import { fillFinMachineSelect, renderFinanciero } from './features/financial.js';
 
-import { mProximoLunes, renderMealBoard, renderMealEmpleados } from './features/meals.js';
+import { mProximoLunes, renderMealBoard, renderMealEmpleados, renderMealHistorial } from './features/meals.js';
 
 import { fillReportMachineSelect } from './features/report-pdf.js';
 import { importMaintenanceStorageIntoDb } from './features/monthly-import.js';
@@ -92,6 +94,27 @@ if(darkBtn) darkBtn.textContent=document.documentElement.classList.contains('dar
 const versionEl=document.getElementById('appVersion');
 
 if(versionEl) versionEl.textContent='Versión '+VERSION;
+
+/** Lo que esta cuenta no ve no está en el menú ni en el informe; un renglón lo dice, para que nadie crea que se perdió. */
+function pintarCerrados(){
+  const esconder=(el,si)=>el?.classList.toggle('cerrado',si);
+  document.querySelectorAll('.nav [data-view]').forEach(b=>esconder(b,pantallaCerrada(b.dataset.view)));
+  document.querySelectorAll('.nav-group').forEach(g=>esconder(g,!g.querySelector('[data-view]:not(.cerrado)')));
+  esconder(document.getElementById('reportIncMeal')?.closest('label'),pantallaCerrada('comidas'));
+  const aviso=document.getElementById('avisoCerrados'), nombre=nombreCerrados();
+  esconder(aviso,!nombre);
+  if(aviso) aviso.textContent=nombre.charAt(0).toUpperCase()+nombre.slice(1)+': solo con permiso';
+}
+
+alCambiarCerrados(()=>{
+  pintarCerrados();
+  loadFinConfig();
+  if(pantallaCerrada('financiero')) renderFinanciero(); // sus cifras en blanco; al abrirse se pinta al entrar
+  renderMealBoard(); renderMealEmpleados(); renderMealHistorial(); renderNegligencia();
+  if(pantallaCerrada(state.currentView)) navigateToView('dashboard'); else services.render();
+});
+
+pintarCerrados();
 
 navigateToView(state.currentView);
 

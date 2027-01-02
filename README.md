@@ -151,6 +151,7 @@ src/
   app.js                 Orden de carga, handlers expuestos en window y service worker
   vendor.js              Chart.js, jsPDF y Supabase empaquetados (globales window.Chart, window.jspdf, window.supabase)
   core/version.js        Número de versión (lo pone el build) y lectura del aviso de versión nueva
+  core/cerrados.js       Lo que la cuenta con sesión no puede ver y qué pantallas lo usan
   core/convertir.js      Una sola vez: pasa los datos guardados a la lista única, con copia previa
   core/deshacer.js       Deshacer registro por registro
   core/recuperacion.js   Primer módulo: termina o deshace una restauración a medias y avisa a otras ventanas
@@ -215,10 +216,13 @@ tests/etapa6-sql.sh      El SQL de la etapa 6 en un PostgreSQL propio y desechab
 tests/etapa7-unit.mjs    Lógica de la etapa 7: la regla de los envíos, en qué tablets está, equipos y una tablet al azar
 tests/etapa7.mjs         Pruebas en navegador de la etapa 7 (Kanban, Recordatorios, tarjeta «Tablets»)
 tests/etapa7-sql.sh      El SQL de la etapa 7; con JSON=json, con la columna como está en la nube de trabajo
+tests/permisos-unit.mjs  Costos y comidas por cuenta: sincronización, respaldo, tabla nueva y cuatro equipos al azar; con ANTERIOR=carpeta de la 1.7.0, uno sin actualizar
+tests/permisos.mjs       Lo mismo en navegador: menú, informe, respaldo, cambio de cuenta y limpieza
+tests/permisos-sql.sh    El SQL de los permisos
 tests/datos/envios-casos.json  La regla de los envíos en casos: el mismo archivo, byte por byte, que en la app de tablet
 supabase/etapa-3/        Pasos de SQL de la tabla nueva, para correr a mano
 supabase/etapa-6/        Pasos de SQL del buzón de las tablets, para correr a mano
-supabase/etapa-7/        SQL de los pendientes de las tablets, para correr a mano: 1-pendientes.sql, 2-regresar.sql y 3-tablet-perdida.sql
+supabase/etapa-7/        SQL de los pendientes de las tablets, para correr a mano: 1-pendientes.sql, 2-regresar.sql y 3-tablet-perdida.sql; y de los permisos: 4-costos-y-comidas.sql y 5-abrir-costos-y-comidas.sql
 ```
 
 Convenciones: los módulos se comunican por `import`/`export`; el estado compartido vive solo en `state`. Las capas bajas (núcleo, dominio, features) no importan vistas ni modales: llaman a `services`, que `bootstrap.js` completa. El grafo de imports no tiene ciclos. Solo los handlers que el HTML invoca (`onclick="..."`) se exponen en `window`.
@@ -300,3 +304,13 @@ Lo que se pone en Kanban y en Recordatorios llega a las tablets con Informes 1.6
 **Si se pierde una tablet**, o alguien más la usa: abre `supabase/etapa-7/3-tablet-perdida.sql` en el editor de SQL, cambia el nombre en la línea marcada y córrelo todo. Esa tablet deja de mandar y de recibir, y los pendientes que puso en las últimas 24 horas se apartan: las demás tablets ya no los ven. No borra nada. Después, cambia la contraseña de esa cuenta en Authentication > Users. Lo que una computadora ya había recogido sigue en Statistics y se elimina ahí.
 
 El orden completo de los SQL en un proyecto de prueba: `etapa-6/0-proyecto-de-prueba.sql`, `etapa-6/1-tablets.sql`, `etapa-6/2-archivos.sql`, `etapa-7/1-pendientes.sql` y `etapa-6/3-revisar.sql`. En la nube de trabajo es el mismo sin el primero. `supabase/etapa-7/3-tablet-perdida.sql` no va en ese orden: solo se corre si se pierde una tablet. Para apagarlo, `supabase/etapa-7/2-regresar.sql`: las tablets dejan de recibir y lo que ya les llegó se queda en ellas.
+
+## Costos y comidas solo para las cuentas que se elijan (1.8.0)
+
+Es opcional. Con todas las computadoras en 1.8.0 y sincronizadas, se corre `supabase/etapa-7/4-costos-y-comidas.sql` en el editor de SQL y se da permiso a cada cuenta, primero a la propia: `select public.chiaplast_dar_permiso('correo');`. Con el primer permiso se cierra para las demás. Para abrirlo a todos otra vez, `supabase/etapa-7/5-abrir-costos-y-comidas.sql`. Ninguno cambia ni borra datos. Una computadora con una versión anterior sigue enseñando lo que ya tenía guardado.
+
+- **Qué deja de ver una cuenta sin permiso:** «Justificación de compras», «Rol de comidas» y su parte del informe PDF. Lo demás sigue en su lugar y el menú dice «Costos y comidas: solo con permiso». Equipo de mantenimiento no cambia. La app le pregunta a la nube en cada sincronización qué está cerrado (`src/core/cerrados.js`): dar o quitar un permiso se nota en la siguiente, sin recargar. Sin red vale la última respuesta.
+- **Lo que ya estaba en el equipo** no se borra: se queda guardado sin enseñarse, no se compara con la nube y no cuenta como pendiente de enviar. Un borrado que no había subido espera. Cuando entra una cuenta con permiso se junta con las reglas de siempre: gana lo más nuevo. Para quitarlo del equipo está «Cerrar sesión y borrar los datos de este equipo», que avisa si queda algo que esa cuenta no ve.
+- **Respaldo.** El de una cuenta sin permiso no trae lo cerrado y lo anota (`conteo.sin`). Al importarlo, eso se queda como esté en el equipo. Lleva el formato 2, así que una versión anterior no lo abre y pide actualizar: tomaría lo que falta por vacío. Los respaldos completos siguen igual.
+- **Limpiar duplicados** solo lo hace una cuenta que ve todo.
+- No protege de quien sepa abrir los datos del navegador en un equipo donde ya estaban guardados.

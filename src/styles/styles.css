@@ -23,6 +23,7 @@ button{cursor:pointer}
 .nav{display:flex;flex-direction:column;gap:4px;flex-shrink:1}
 .nav button{border:0;background:transparent;color:var(--muted);padding:10px 12px;text-align:left;border-radius:9px;width:100%}
 .nav button:hover,.nav button.active{background:var(--hover);color:var(--text)}
+.cerrado{display:none!important}
 .nav-group{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);flex-shrink:0}
 .nav-group-toggle{width:100%;border:0;background:transparent;color:var(--text);padding:10px 12px;text-align:left;font-weight:700;font-size:13px;display:flex;justify-content:space-between;align-items:center;cursor:pointer}
 .nav-group-toggle:hover{background:var(--hover)}

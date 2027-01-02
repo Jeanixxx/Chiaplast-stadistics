@@ -11,6 +11,8 @@ import { entregarArchivo } from './descargas.js';
 
 import { anotarGuardadoPendiente, estaBloqueado } from './bloqueo.js';
 
+import { estaCerrado } from './cerrados.js';
+
 import { anotarCambios, anotarRecibido, deshacerUltimo, hayParaDeshacer, olvidarUltimo, tomarBase } from './deshacer.js';
 
 import { asegurarIds } from '../data/registros.js';
@@ -160,7 +162,7 @@ const finEnPantalla=()=>Object.fromEntries(Object.entries(FIN_CAMPOS).map(([k,id
 
 /** Guarda los datos de Justificación de compras solo si la persona cambió algo: nunca valores que nadie capturó. conMaquina: también la máquina. */
 export function saveFinConfig(conMaquina){
-  if(!finGuardado) return;
+  if(!finGuardado || estaCerrado('config.finanzas')) return;
   const ahora=finEnPantalla(), hayDinero=c=>Object.keys(FIN_NOMBRES).some(k=>c[k]!=='');
   finDudas=finDudas.filter(k=>ahora[k]===finGuardado[k]);
   if(!conMaquina && JSON.stringify(ahora)===JSON.stringify(finGuardado)) return;
@@ -183,7 +185,7 @@ export function finEjemplos(){
 
 export function loadFinConfig(){
   let c=null;
-  try{ c=JSON.parse(localStorage.getItem('SL_FIN_CONFIG')||'null'); }catch{}
+  if(!estaCerrado('config.finanzas')) try{ c=JSON.parse(localStorage.getItem('SL_FIN_CONFIG')||'null'); }catch{}
   const {campos,ejemplos}=leerFinanzas(c), de=String(c?.horasDe||'');
   finDudas=ejemplos;
   const maquina=de.startsWith('paros:')?de.slice(6):'';

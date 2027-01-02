@@ -3,11 +3,14 @@
  * No importa nada de la interfaz (se prueba en tests/respaldo.mjs).
  */
 import { pasarEquipo, sanearDb, soloNumero } from '../domain/saneo.js';
+import { AJUSTES, leer, poner } from './registros.js';
 import { mealVacio } from './seed.js';
 
 export const CLAVE_DB = 'SL_CMMS_DB_v2';
 export const FORMATO = 'chiaplast-statistics-respaldo';
 export const FORMATO_V = 1;
+/** Al archivo le faltan tipos (conteo.sin). Las versiones anteriores a la 1.8.0 no lo abren: tomarían lo que falta por vacío. */
+const FORMATO_SIN = 2;
 /** Diario de reserva, para equipos sin IndexedDB: guarda los valores anteriores hasta terminar. */
 export const CLAVE_DIARIO = 'SL_RESTAURACION_DIARIO_V1';
 
@@ -98,10 +101,20 @@ export function calcularSuma(r) {
   return texto.length + '-' + (h >>> 0).toString(16).padStart(8, '0');
 }
 
-/** Arma el texto del archivo de respaldo. */
-export function crearRespaldo(db, almacen, version, ahora = new Date()) {
+/** Arma el texto del archivo de respaldo. cerrados: los tipos que esta cuenta no ve; no van y el archivo lo dice. */
+export function crearRespaldo(db, almacen, version, cerrados = [], ahora = new Date()) {
   const locales = leerLocales(almacen, db);
-  const r = { formato: FORMATO, v: FORMATO_V, version, creado: ahora.toISOString(), conteo: contar(db, locales), db, locales };
+  return quitarTipos({ formato: FORMATO, v: FORMATO_V, version, creado: ahora.toISOString(), conteo: contar(db, locales), db, locales }, cerrados);
+}
+
+/** El texto de un respaldo sin esos tipos. No modifica lo que recibe. */
+export function quitarTipos(respaldo, cerrados) {
+  const r = { ...respaldo };
+  if (cerrados.length) {
+    const sin = [...new Set([...(r.conteo.sin || []), ...cerrados])];
+    Object.assign(r, { v: FORMATO_SIN, conteo: { ...r.conteo, sin }, db: { ...r.db, ...(r.db.meal ? { meal: { ...r.db.meal } } : {}) }, locales: { ...r.locales } });
+    sin.forEach(k => { delete r.conteo[k]; if (k === 'config.finanzas') delete r.locales[CLAVE_FINANZAS]; else if (leer(r.db, AJUSTES[k] || k) !== undefined) poner(r.db, AJUSTES[k] || k, undefined); });
+  }
   return JSON.stringify({ ...r, suma: calcularSuma(r) });
 }
 
@@ -164,6 +177,7 @@ function revisarLocales(locales) {
 /**
  * Lee y comprueba un archivo sin tocar nada.
  * Devuelve {ok:false, error} o {ok:true, completo, db, locales, conteo, creado, version, omitidos, equipo}.
+ * sin: los tipos que el archivo no trae porque quien lo hizo no los veía.
  * completo=false es un respaldo del formato anterior (solo la base). equipo: nombres de la lista vieja de personal, si la trae.
  */
 export function leerRespaldo(texto) {
@@ -179,11 +193,27 @@ export function leerRespaldo(texto) {
   }
   if (r.formato !== FORMATO) return { ok: false, error: AJENO };
   if (typeof r.suma !== 'string' || r.suma !== calcularSuma(r)) return { ok: false, error: DANADO };
-  if (r.v !== FORMATO_V) return { ok: false, error: 'Este respaldo es de una versión más nueva de la app. Actualiza y vuelve a intentarlo. No se cambió nada.' };
+  const sin = r.v === FORMATO_SIN && Array.isArray(r.conteo?.sin) ? r.conteo.sin.map(String) : [];
+  if (r.v !== FORMATO_V && !sin.length) return { ok: false, error: 'Este respaldo es de una versión más nueva de la app. Actualiza y vuelve a intentarlo. No se cambió nada.' };
   const base = revisarDb(r.db);
   const locales = esObjeto(r.locales) ? revisarLocales(r.locales) : null;
   if (!base || !locales) return { ok: false, error: DANADO };
-  return { ok: true, completo: true, ...base, locales, conteo: contar(base.db, locales), creado: String(r.creado || ''), version: String(r.version || '') };
+  return { ok: true, completo: true, ...base, locales, conteo: contar(base.db, locales), creado: String(r.creado || ''), version: String(r.version || ''), sin };
+}
+
+/**
+ * Lo que el archivo no trae (sin) o esta cuenta no ve (cerrados) se queda como está en el equipo: no entra, no se vacía y no cuenta como
+ * borrado. Lo pone en el respaldo leído y anota los tipos en respaldo.quedan. Se puede repetir.
+ */
+export function conservar(respaldo, dbActual, cerrados = []) {
+  respaldo.quedan = [...new Set([...(respaldo.sin || []), ...cerrados])];
+  respaldo.quedan.forEach(k => {
+    if (k === 'config.finanzas') { delete respaldo.locales?.[CLAVE_FINANZAS]; return; }
+    const ruta = AJUSTES[k] || k, hoy = leer(dbActual, ruta);
+    if (hoy !== undefined) poner(respaldo.db, ruta, JSON.parse(JSON.stringify(hoy)));
+    else if (leer(respaldo.db, ruta) !== undefined) poner(respaldo.db, ruta, Array.isArray(leer(respaldo.db, ruta)) ? [] : undefined);
+  });
+  return respaldo.quedan;
 }
 
 export const idDe = fila => {
@@ -260,10 +290,11 @@ export function sinIdentificador(db) {
  * Lista de escrituras [clave, valor|null] para dejar el equipo como el archivo.
  * La nube no pierde nada: los registros conservan su identificador y su fecha de cambio, no se genera ningún borrado
  * y la configuración restaurada queda sin hora, así que al sincronizar gana lo más nuevo que haya en la nube.
+ * cerrados: los tipos que esta cuenta no ve (ver conservar).
  * Lo que solo existe en este equipo y el archivo no trae (fotos, listas por fecha, tableros sueltos) se conserva.
  */
-export function planDeRestauracion(almacen, dbActual, respaldo) {
-  const plan = new Map();
+export function planDeRestauracion(almacen, dbActual, respaldo, cerrados = []) {
+  const plan = new Map(), quedan = conservar(respaldo, dbActual, cerrados);
   const { db, locales, completo } = respaldo;
   const actuales = leerLocales(almacen, dbActual);
   adoptarIds(db, dbActual);
@@ -285,14 +316,14 @@ export function planDeRestauracion(almacen, dbActual, respaldo) {
   });
   // Sincronización: la configuración restaurada no debe pasar por más nueva que la de la nube.
   const horas = leerJson(almacen.getItem(CLAVE_HORAS_CONFIG) || '{}', {});
-  ['config.keywords', 'config.crew', 'config.meal', 'config.cuenta'].forEach(k => delete horas[k]);
+  Object.keys(AJUSTES).filter(k => !quedan.includes(k)).forEach(k => delete horas[k]);
   if (locales[CLAVE_FINANZAS]) delete horas['config.finanzas'];
   if (almacen.getItem(CLAVE_HORAS_CONFIG) !== null) plan.set(CLAVE_HORAS_CONFIG, JSON.stringify(horas));
   // Un borrado que aún no subía se cancela si el archivo trae de vuelta ese registro.
   const borrados = leerJson(almacen.getItem(CLAVE_BORRADOS) || '[]', []);
   if (Array.isArray(borrados) && borrados.length) {
     const ids = idsDe(db);
-    plan.set(CLAVE_BORRADOS, JSON.stringify(borrados.filter(b => b && !ids.has(b.id) && !String(b.collection).startsWith('config.'))));
+    plan.set(CLAVE_BORRADOS, JSON.stringify(borrados.filter(b => b && (quedan.includes(b.collection) || !ids.has(b.id) && !String(b.collection).startsWith('config.')))));
   }
   plan.set(CLAVE_TABLA, null); // el archivo puede ser de antes de la limpieza: al recargar se vuelve a reconocer registro por registro
   // Van también las que hoy ya son iguales: si se corta la luz, en el disco puede haber quedado un valor anterior.

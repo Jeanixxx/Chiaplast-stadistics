@@ -14,11 +14,14 @@ function consulta(tabla, count, columnas) {
     eq(columna, valor) { if (columna === 'id') pide.id = valor; pide.igual[columna] = valor; return q; },
     order(columna) { pide.orden = true; pide.por = columna; return q; },
     limit(n) { pide.limite = n; return q; },
-    then: (bien, mal) => (noExiste(tabla) ? Promise.resolve(JSON.stringify({ error: noExiste(tabla) })) : window.nubeLeer(JSON.stringify(pide))).then(JSON.parse)
+    then: (bien, mal) => (pide.usuario = quien(), noExiste(tabla) ? Promise.resolve(JSON.stringify({ error: noExiste(tabla) })) : window.nubeLeer(JSON.stringify(pide))).then(JSON.parse)
       .then(r => (r.error ? { data: null, error: typeof r.error === 'string' ? { message: r.error } : r.error } : { data: r.filas, error: null, count: count ? r.total : null })).then(bien, mal),
   };
   return q;
 }
+
+/** Quién tiene la sesión: la nube de la prueba decide qué ve (supabase/etapa-7/4-costos-y-comidas.sql). */
+const quien = () => { const s = localStorage.getItem('prueba-sesion'); return s === '1' ? 'prueba' : s || ''; };
 
 const avisar = new Set(); // a quién le interesa lo que llega: [tabla, función]
 /** La prueba avisa de una inserción como el tiempo real de la nube. */
@@ -26,7 +29,7 @@ if (typeof window !== 'undefined') window.nubeAvisar = (tabla, fila) => avisar.f
 
 export function createClient(url, clave) {
   if (typeof window !== 'undefined') window.nubeCliente = { url, clave };
-  const sesion = () => (localStorage.getItem('prueba-sesion') ? { user: { id: localStorage.getItem('prueba-sesion') === '1' ? 'prueba' : localStorage.getItem('prueba-sesion') } } : null);
+  const sesion = () => (localStorage.getItem('prueba-sesion') ? { user: { id: quien() } } : null);
   const abrirCanal = () => { const suyos = [], canal = { suyos, on: (_tipo, { table }, hacer) => { suyos.push([table, hacer]); return canal; }, subscribe: () => { suyos.forEach(x => avisar.add(x)); return canal; } }; return canal; };
   let alCambiar = () => {};
   return {
@@ -45,11 +48,11 @@ export function createClient(url, clave) {
       select: (columnas, { count } = {}) => consulta(tabla, count, columnas),
       upsert: async (filas, { ignoreDuplicates = false } = {}) => {
         if (noExiste(tabla)) return { error: noExiste(tabla) };
-        const r = await window.nubeEscribir(JSON.stringify(filas), ignoreDuplicates, tabla);
+        const r = await window.nubeEscribir(JSON.stringify(filas), ignoreDuplicates, tabla, quien());
         return { error: r?.error || null };
       },
       // Cambiar un registro por su identificador: así se pregunta si la tabla acepta cambios.
-      update: cambios => ({ eq: async (_columna, id) => ({ error: (await window.nubeCambiar(JSON.stringify(cambios), id, tabla))?.error || null }) }),
+      update: cambios => ({ eq: async (_columna, id) => ({ error: (await window.nubeCambiar(JSON.stringify(cambios), id, tabla, quien()))?.error || null }) }),
     }),
     storage: {
       from: () => ({

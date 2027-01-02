@@ -30,6 +30,7 @@ import { agregarNegligencia, negligenciaEliminar } from './features/purchases.js
 import { backlogToggleReady, fichaUsarFiltro, guardarCrew, renderFichaMaquina, renderSemanaPlanta, renderTableroCompra } from './views/backlog.js';
 import { crearPmRecomendado, renderPmRecommendations } from './views/pm-recommendations.js';
 import { copiarFinanciero, exportarFinancieroPDF, onFinHorasChange, onFinMachineChange, renderFinanciero, usarHorasRealesFin } from './features/financial.js';
+import { pantallaCerrada } from './core/cerrados.js';
 import { abrirLimpieza, aceptarSugeridas, bajarEnsayo, ensayarLimpieza, pasarLimpieza, responderDudoso, verTodosDudosos } from './features/limpieza.js';
 import { bajarCopiaLista, cerrarResumenLista, compartirLista, decidirMaquina, precisarDesdeFila, resolverChoque } from './features/lista-unica.js';
 import { abrirFichaDudosa, abrirPlano, cerrarPlano } from './features/plano.js';
@@ -162,6 +163,13 @@ Object.assign(window, {
   verTodosDudosos,
   volverAFormula,
 });
+
+// Lo de una pantalla que esta cuenta no ve tampoco corre llamándolo directo.
+Object.entries({
+  financiero: { copiarFinanciero, exportarFinancieroPDF, onFinHorasChange, onFinMachineChange, renderFinanciero, usarHorasRealesFin },
+  comidas: { agregarEmpleadoComida, agregarHistorialComida, archivarSemanaComidas, generarSemanaComidas, limpiarSemanalComidas, mealEliminarEmpleado, mealEliminarHistorial, mealSetField, recalcularComidas, showMealTab },
+  negligencia: { agregarNegligencia, negligenciaEliminar },
+}).forEach(([vista, funciones]) => Object.entries(funciones).forEach(([nombre, hacer]) => { window[nombre] = (...datos) => (pantallaCerrada(vista) ? undefined : hacer(...datos)); }));
 
 // Service worker: solo cachea la interfaz estática (ver sw.js).
 if (location.protocol === "https:" || location.protocol === "http:") {

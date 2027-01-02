@@ -4,6 +4,8 @@ import { services } from '../core/services.js';
 
 import { state } from '../core/state.js';
 
+import { estaCerrado } from '../core/cerrados.js';
+
 import { esc, save, toast } from '../core/ui.js';
 
 import { iso } from '../domain/machines.js';
@@ -43,9 +45,10 @@ export function negligenciaEliminar(i){if(!confirm('¿Eliminar este registro?'))
 
 export function renderNegligencia(){
   fillNegligenciaMachineSelect();
-  document.getElementById('negligenciaTable').innerHTML=state.db.negligencia.map((r,i)=>`<tr><td>${esc(r.fecha)}</td><td>${esc(r.machine)}</td><td>${esc(r.pieza)}</td><td>${esc(r.jefe)}</td><td>${Number(r.horas)||0}</td><td style="max-width:260px">${esc(r.just)}</td><td><button class="btn red" onclick="negligenciaEliminar(${i})">✕</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Sin registros</td></tr>';
+  const filas=estaCerrado('negligencia')?[]:state.db.negligencia;
+  document.getElementById('negligenciaTable').innerHTML=filas.map((r,i)=>`<tr><td>${esc(r.fecha)}</td><td>${esc(r.machine)}</td><td>${esc(r.pieza)}</td><td>${esc(r.jefe)}</td><td>${Number(r.horas)||0}</td><td style="max-width:260px">${esc(r.just)}</td><td><button class="btn red" onclick="negligenciaEliminar(${i})">✕</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Sin registros</td></tr>';
   const porJefe={},porMaquina={};
-  state.db.negligencia.forEach(r=>{const horas=Number(r.horas)||0;porJefe[r.jefe]=(porJefe[r.jefe]||0)+horas;porMaquina[r.machine]=(porMaquina[r.machine]||0)+horas;});
+  filas.forEach(r=>{const horas=Number(r.horas)||0;porJefe[r.jefe]=(porJefe[r.jefe]||0)+horas;porMaquina[r.machine]=(porMaquina[r.machine]||0)+horas;});
   if(state.charts.ngJefe){try{state.charts.ngJefe.destroy()}catch{}}
   if(state.charts.ngMaquina){try{state.charts.ngMaquina.destroy()}catch{}}
   const j=Object.entries(porJefe).sort((a,b)=>b[1]-a[1]);

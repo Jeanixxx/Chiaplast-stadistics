@@ -7,6 +7,8 @@ import { descargarArchivo, esc, save, toast } from '../core/ui.js';
 
 import { bloquearPantalla, desbloquearPantalla } from '../core/bloqueo.js';
 
+import { cerrados, estaCerrado, nombreCerrados } from '../core/cerrados.js';
+
 import { CLAVE_AVISO, RESTAURANDO, conCandado, hayIndexedDB, recuperacion } from '../core/recuperacion.js';
 
 import { VERSION } from '../core/version.js';
@@ -15,7 +17,7 @@ import { esAndroid } from '../core/descargas.js';
 
 import { iso } from '../domain/dates.js';
 
-import { CLAVE_CATALOGO, ETIQUETAS, adoptarIds, aplicarPlan, contar, crearRespaldo, leerJson, leerLocales, leerRespaldo, planDeRestauracion, sinIdentificador } from '../data/respaldo.js';
+import { CLAVE_CATALOGO, ETIQUETAS, adoptarIds, aplicarPlan, conservar, contar, crearRespaldo, leerJson, leerLocales, leerRespaldo, planDeRestauracion, sinIdentificador } from '../data/respaldo.js';
 
 import { planDeJuntar } from '../data/juntar.js';
 
@@ -48,7 +50,7 @@ export function mostrarUltimoRespaldo() {
 async function guardarCopia(nombre, mensaje) {
   let texto;
   try {
-    texto = crearRespaldo(state.db, localStorage, VERSION);
+    texto = crearRespaldo(state.db, localStorage, VERSION, cerrados());
     if (!leerRespaldo(texto).ok) throw new Error('El respaldo no pasó la revisión');
   } catch (error) {
     console.error('[Respaldo]', error);
@@ -60,7 +62,7 @@ async function guardarCopia(nombre, mensaje) {
 
 /** Descarga el respaldo completo. Resuelve a true si se entregó el archivo. */
 export async function exportData() {
-  const listo = !!await guardarCopia('Chiaplast_Statistics_respaldo_' + sello() + '.json', 'Respaldo descargado');
+  const listo = !!await guardarCopia('Chiaplast_Statistics_respaldo_' + sello() + '.json', 'Respaldo descargado' + (cerrados().length ? ', sin ' + nombreCerrados().replace(' y ', ' ni ') : ''));
   if (listo) { try { localStorage.setItem(CLAVE_ULTIMO, new Date().toISOString()); } catch {} mostrarUltimoRespaldo(); }
   return listo;
 }
@@ -78,15 +80,24 @@ function leerTexto(archivo) {
 function leerArchivo(texto) {
   const r = leerRespaldo(texto);
   // Un archivo que solo trae la base no dice nada de la lista: vale la de este equipo.
-  if (r.ok) convertirDb(r.db, leerJson((r.completo ? r.locales[CLAVE_CATALOGO] : localStorage.getItem(CLAVE_CATALOGO)) || 'null', null));
+  if (r.ok) {
+    convertirDb(r.db, leerJson((r.completo ? r.locales[CLAVE_CATALOGO] : localStorage.getItem(CLAVE_CATALOGO)) || 'null', null));
+    conservar(r, state.db, cerrados());
+  }
   return r;
+}
+
+/** Por qué algunos tipos no cambian, o ''. */
+function textoQuedan({ quedan }) {
+  const nombre = nombreCerrados(quedan);
+  return nombre && 'Se quedan como están en este equipo: ' + nombre + '. ' + (quedan.some(estaCerrado) ? 'Esta cuenta no los ve.' : 'El archivo no los trae.');
 }
 
 function preguntaRestaurar(respaldo, nuevos, titulo) {
   const aqui = contar(state.db, leerLocales(localStorage, state.db));
   const alla = respaldo.conteo;
   const solo = respaldo.completo ? () => true : k => k !== 'catalogo' && k !== 'fotos' && k !== 'listas';
-  const filas = Object.keys(ETIQUETAS).filter(k => solo(k) && (aqui[k] || alla[k])).map(k => ETIQUETAS[k] + ': ' + (aqui[k] || 0) + ' / ' + (alla[k] || 0));
+  const filas = Object.keys(ETIQUETAS).filter(k => solo(k) && !respaldo.quedan.includes(k) && (aqui[k] || alla[k])).map(k => ETIQUETAS[k] + ': ' + (aqui[k] || 0) + ' / ' + (alla[k] || 0));
   const sync = services.estadoSync();
   const total = Object.values(nuevos).reduce((a, n) => a + n, 0);
   return [
@@ -94,6 +105,7 @@ function preguntaRestaurar(respaldo, nuevos, titulo) {
     '',
     'En este equipo / En el archivo',
     ...filas,
+    ...(respaldo.quedan.length ? [textoQuedan(respaldo)] : []),
     ...(respaldo.omitidos ? ['Renglones dañados que se omiten: ' + respaldo.omitidos] : []),
     ...(total && !sync.sinNube ? ['', 'Este archivo es de una versión antigua. Se agregarán como nuevos ' + total + ' registros que no se encontraron iguales aquí ('
       + Object.keys(nuevos).map(k => ETIQUETAS[k] + ': ' + nuevos[k]).join(', ') + '). Si alguno solo cambió después del archivo, quedará repetido.'] : []),
@@ -161,7 +173,7 @@ async function escribirDatos(hacerPlan) {
 async function restaurar(respaldo, titulo) {
   const nuevos = await prepararIds(respaldo);
   if (!confirm(preguntaRestaurar(respaldo, nuevos, titulo))) { toast('Restauración cancelada. No se cambió nada.'); return; }
-  await aplicarYRecargar(() => planDeRestauracion(localStorage, state.db, respaldo), 'Respaldo restaurado');
+  await aplicarYRecargar(() => planDeRestauracion(localStorage, state.db, respaldo, cerrados()), 'Respaldo restaurado');
 }
 
 /** Tapa la pantalla, escribe y recarga. Solo una ventana a la vez; las demás se tapan al ver la señal. */
@@ -220,7 +232,7 @@ async function juntar(respaldo) {
   const sync = services.estadoSync(), nuevosSinId = Object.values(await prepararIds(respaldo)).reduce((a, n) => a + n, 0);
   let conNube = false;
   if (sync.sesion && !sync.sinNube) { await esperarSincronizacion(); conNube = !!await services.sincronizarAhora(); }
-  const calcular = () => planDeJuntar(localStorage, state.db, respaldo, { enNube: services.borradosEnNube(), conNube, fabrica: MACHINE_DB });
+  const calcular = () => planDeJuntar(localStorage, state.db, respaldo, { enNube: services.borradosEnNube(), conNube, fabrica: MACHINE_DB, cerrados: cerrados() });
   // La lista vieja de personal no trae identificadores: no se puede saber si alguien se borró a propósito, así que se dice quién entra.
   const nombre = s => String(s).trim().toUpperCase(), viejos = new Set(respaldo.equipo.map(nombre));
   const entran = () => { const aqui = new Set((state.db.meal?.employees || []).map(p => nombre(p.nombre))); return respaldo.db.meal.employees.filter(p => !p._supabaseId && viejos.has(nombre(p.nombre)) && !aqui.has(nombre(p.nombre))).map(p => p.nombre); };
@@ -230,6 +242,7 @@ async function juntar(respaldo) {
     const quien = await ventanaJuntar(respaldo, j, [
       j.borrados ? j.borrados + ' registro(s) del archivo ya se borraron o están fuera del catálogo de este equipo: no regresan.' : '',
       j.nuevos && services.nube?.enUso() === services.nube?.TABLA_NUEVA ? 'Este equipo ya usa la tabla nueva. Si el respaldo es de antes de la limpieza, lo que ahí se juntó o ya se había borrado sale aquí como nuevo, pero al sincronizar se reconoce y no queda repetido.' : '',
+      textoQuedan(respaldo),
       j.resumen['meal.semanaActual']?.aparte ? 'El rol de comidas de la semana se queda como está aquí.' : '',
       deAntes.length ? 'De la lista de personal de ese archivo entran: ' + deAntes.join(', ') + '. Si alguien ya se había borrado, hay que volver a quitarlo.' : '',
       j.ajustes.length ? 'Se toman del archivo porque aquí siguen de fábrica: ' + j.ajustes.join(', ') + '.' : '',

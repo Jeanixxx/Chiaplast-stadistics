@@ -2,6 +2,7 @@
  * Deshacer registro por registro. Cada guardado de la persona anota qué registros agregó, cambió o quitó; deshacer repone solo
  * esos, y solo si siguen como ella los dejó. Lo que llega de otros equipos no se anota ni se toca. No usa la pantalla (tests/etapa3-unit.mjs).
  */
+import { alCambiarCerrados, estaCerrado } from './cerrados.js';
 import { TIPO, alRegresar, loQueDice } from '../domain/pendientes.js';
 import { alDeshacer, sinHoras } from '../domain/preventivos.js';
 import { regresarAvance } from '../data/buzon.js';
@@ -15,6 +16,9 @@ let base = null;   // foto de lo último guardado o recibido: clave -> { ruta, i
 const RUTAS = ['events', 'workOrders', 'pm', 'catalogo', 'cards', 'chassis', 'parts', 'negligencia', 'history', 'kanban', 'reminders', 'technicalNotes', 'dailyChecks', 'pmChecks',
   'meal.employees', 'meal.historial', 'meal.semanaActual'];
 const SUELTOS = Object.values(AJUSTES);
+
+// Otra cuenta ve otra cosa: los pasos de la anterior, que pueden traer lo que esta no ve, ya no se deshacen.
+alCambiarCerrados(() => { pila.length = 0; });
 
 function foto(db) {
   const f = new Map();
@@ -68,7 +72,7 @@ export function deshacerUltimo(db) {
   const comoEstaba = (ruta, antes, actual) => (TIPO[ruta] ? alRegresar(ruta, antes, actual, ahora) : alDeshacer(antes, actual));
   // Primero lo que sobra, al final lo que falta: cada cosa vuelve a su lugar.
   const orden = c => (c.antes === null ? 0 : c.despues === null ? 2 : 1);
-  [...cambios].sort((a, b) => orden(a) - orden(b) || a.lugar - b.lugar).forEach(c => {
+  cambios.filter(c => !estaCerrado(c.ruta)).sort((a, b) => orden(a) - orden(b) || a.lugar - b.lugar).forEach(c => {
     if (!c.id) {
       if (!igual(leer(db, c.ruta), c.despues)) { ajenos++; return; }
       poner(db, c.ruta, c.antes === null ? undefined : JSON.parse(c.antes));

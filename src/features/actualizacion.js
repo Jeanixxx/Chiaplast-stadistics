@@ -10,6 +10,8 @@ import { toast } from '../core/ui.js';
 
 import { VERSION, leerAviso } from '../core/version.js';
 
+import { estaCerrado } from '../core/cerrados.js';
+
 import { abrirFuera, esAndroid } from '../core/descargas.js';
 
 import { contarDb, faltantes } from '../data/respaldo.js';
@@ -73,7 +75,7 @@ function revisarTrasActualizar() {
   let antes = null;
   try { antes = JSON.parse(localStorage.getItem(CLAVE_VISTA) || 'null'); } catch {}
   if (!antes || typeof antes.version !== 'string' || antes.version === VERSION) return;
-  const menos = faltantes(antes.conteo, contarDb(state.db));
+  const menos = faltantes(antes.conteo, contarDb(state.db)).filter(m => !estaCerrado(m.clave));
   if (!menos.length) return;
   const modal = document.getElementById('modal'), titulo = document.getElementById('modalTitle'), cuerpo = document.getElementById('modalBody');
   if (!modal || !titulo || !cuerpo) return;

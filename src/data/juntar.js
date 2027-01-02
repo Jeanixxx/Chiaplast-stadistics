@@ -14,7 +14,7 @@
  *  - Máquinas recién instaladas que nadie ha tocado toman el identificador del archivo, para no subirse repetidas a la nube.
  */
 import { CLAVE_BORRADOS, CLAVE_CATALOGO, CLAVE_DB, CLAVE_FINANZAS, CLAVE_FOTOS, CLAVE_HORAS_CONFIG, CLAVE_TABLA, ESPEJOS, ETIQUETAS, MARCAS, RE_LISTA_PREVENTIVOS, RE_TABLERO_MES,
-  claves, esObjeto, huella, idDe, leerJson, leerLocales, mesesEnBase } from './respaldo.js';
+  claves, conservar, esObjeto, huella, idDe, leerJson, leerLocales, mesesEnBase } from './respaldo.js';
 import { mealVacio, seed } from './seed.js';
 import { canon, conMarcasDe, sinMarcas } from './registros.js';
 import { leerFinanzas } from '../domain/finanzas.js';
@@ -209,9 +209,10 @@ function juntarCatalogo(editadoAqui, delArchivo, fabrica, codigosBorrados) {
 /**
  * Plan para juntar: lista de escrituras [clave, valor|null] para aplicar con el mismo diario que la restauración, y lo que se enseña antes.
  * enNube: identificadores que la nube tiene como borrados. conNube: este equipo ya tiene lo de la nube (con sesión y recién sincronizado).
- * fabrica: catálogo con el que viene la app.
+ * fabrica: catálogo con el que viene la app. cerrados: los tipos que esta cuenta no ve (conservar, en respaldo.js).
  */
-export function planDeJuntar(almacen, dbActual, respaldo, { enNube = new Set(), conNube = false, fabrica = [], ahora = new Date().toISOString() } = {}) {
+export function planDeJuntar(almacen, dbActual, respaldo, { enNube = new Set(), conNube = false, fabrica = [], cerrados = [], ahora = new Date().toISOString() } = {}) {
+  const aparte = conservar(respaldo, dbActual, cerrados);
   const locales = leerLocales(almacen, dbActual), suyos = respaldo.locales || {}, plan = new Map();
   const pendientes = leerJson(almacen.getItem(CLAVE_BORRADOS) || '[]', []);
   const borrados = new Set([...enNube, ...(Array.isArray(pendientes) ? pendientes : []).map(b => b?.id).filter(Boolean)]);
@@ -259,6 +260,7 @@ export function planDeJuntar(almacen, dbActual, respaldo, { enNube = new Set(), 
   ESPEJOS.forEach(k => plan.set(k, null));
   claves(almacen).forEach(k => { if (RE_TABLERO_MES.test(k) && !(k in locales) && !plan.has(k)) plan.set(k, null); });
   if (JSON.stringify(horas) !== (almacen.getItem(CLAVE_HORAS_CONFIG) ?? '{}')) plan.set(CLAVE_HORAS_CONFIG, JSON.stringify(horas));
+  aparte.forEach(k => delete resumen[k]);
   const suma = campo => Object.values(resumen).reduce((a, n) => a + n[campo], 0);
   return { plan: [...plan], resumen, ajustes, nuevos: suma('nuevos'), cambian: suma('cambian'), borrados: suma('borrados') };
 }

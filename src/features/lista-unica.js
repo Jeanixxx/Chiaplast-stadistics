@@ -5,6 +5,8 @@ import { state } from '../core/state.js';
 
 import { CLAVE_AVISO, hayIndexedDB, recuperacion } from '../core/recuperacion.js';
 
+import { cerrados, estaCerrado } from '../core/cerrados.js';
+
 import { COPIA_LISTA, conversion } from '../core/convertir.js';
 
 import { descargarArchivo, esc, escAttr, argJs, save, toast } from '../core/ui.js';
@@ -29,6 +31,8 @@ import { abrirBase, leerCopiaPrevia } from '../data/diario.js';
 
 import { nombreDe } from '../data/limpieza.js';
 
+import { quitarTipos } from '../data/respaldo.js';
+
 import { delDia, preventivos, quitar } from '../domain/preventivos.js';
 
 import { COLECCIONES, conMarcas, horaDe, idDe, leer, poner } from '../data/registros.js';
@@ -44,7 +48,7 @@ const datosDe = (ruta, f) => (ruta === 'history' ? [f[0], f[3]] : ruta === 'pm' 
 function sinPrecisarTodos() {
   const { paros } = parosActuales(), deParo = new Set(paros.flatMap(p => [p, ...p.repetidos]).flatMap(p => [...p.ordenes, ...p.renglones]));
   const filas = paros.filter(p => p.evento.machine === SIN_PRECISAR).map(p => ({ ruta: 'events', id: p.clave, fecha: p.evento.date, texto: p.evento.desc, minutos: Math.round(p.minutos * 100) / 100 }));
-  OTRAS.forEach(ruta => (leer(state.db, ruta) || []).forEach(f => {
+  OTRAS.filter(ruta => !estaCerrado(ruta)).forEach(ruta => (leer(state.db, ruta) || []).forEach(f => {
     if (!f || maquinaDe(ruta, f) !== SIN_PRECISAR || deParo.has(f)) return;
     const [fecha, texto] = datosDe(ruta, f);
     filas.push({ ruta, id: idDe(f), fecha, texto, minutos: null });
@@ -99,7 +103,7 @@ function resumir(r) {
 /** cual: 'aqui' o 'nube'. Deja esa versión y quita el choque de la lista. */
 export function resolverChoque(i, cual) {
   const choques = leerClave(CLAVE_CHOQUES, []), c = choques[i];
-  if (!c) return;
+  if (!c || estaCerrado(c.coleccion)) return;
   if (cual !== c.gana && COLECCIONES.includes(c.coleccion)) {
     const filas = leer(state.db, c.coleccion) || [], j = filas.findIndex(f => idDe(f) === c.id), otra = c[cual];
     if (otra === null) poner(state.db, c.coleccion, filas.filter(f => idDe(f) !== c.id));
@@ -171,13 +175,14 @@ export async function bajarCopiaLista() {
   let texto = '';
   try { texto = localStorage.getItem(CLAVE_COPIA) || (hayIndexedDB() ? await leerCopiaPrevia(abrirBase(window.indexedDB, 30000), COPIA_LISTA) : ''); } catch (error) { console.error('[Lista única]', error); }
   if (!texto) { toast('No se encontró la copia', 'err'); return; }
+  if (cerrados().length) texto = quitarTipos(JSON.parse(texto), cerrados());
   await descargarArchivo('Chiaplast_Statistics_antes_de_la_lista_unica.json', new Blob([texto], { type: 'application/json' }), 'Copia descargada');
 }
 
 export function renderAvisosLista() {
   const caja = document.getElementById('mdbAvisos');
   if (!caja) return;
-  const resumen = leerClave(CLAVE_RESUMEN, null), dudosas = sinPrecisarTodos(), choques = leerClave(CLAVE_CHOQUES, []);
+  const resumen = leerClave(CLAVE_RESUMEN, null), dudosas = sinPrecisarTodos(), choques = leerClave(CLAVE_CHOQUES, []).map((c, i) => ({ ...c, i })).filter(c => !estaCerrado(c.coleccion));
   const bajas = (state.db.catalogo || []).filter(c => c?.baja && !enEspera(c) && (MACHINE_DB.some(m => m.id === c.id) || c.code));
   const opciones = state.LIVE_MACHINE_DB.filter(m => FLEJADORAS.some(f => f.id === m.id)).map(m => `<option value="${escAttr(m.code)}">${esc(nombreArea(m.area))} · ${esc(m.code)}</option>`).join('');
   const bajar = hayCopia ? '<button class="btn" type="button" onclick="bajarCopiaLista()">Bajar la copia de antes</button>' : '';
@@ -190,8 +195,8 @@ export function renderAvisosLista() {
       ${dudosas.slice(0, 20).map(d => `<div class="item mt" data-ruta="${escAttr(d.ruta)}" data-id="${escAttr(d.id)}"><div style="font-size:13px">${esc([nombreDe(d.ruta), d.fecha, d.minutos === null ? '' : d.minutos + ' min', d.texto].filter(Boolean).join(' · '))}</div>
         <div class="actions mt"><select aria-label="Cuál era"><option value="">¿Cuál era?</option>${opciones}</select><button class="btn" type="button" onclick="precisarDesdeFila(this)">Guardar</button></div></div>`).join('')}${dudosas.length > 20 ? `<div class="muted mt" style="font-size:13px">Se enseñan 20 a la vez.</div>` : ''}</div>` : '',
     choques.length ? `<div class="notice"><strong>${choques.length} registro(s) que este equipo no había subido chocan con la nube.</strong> Queda el que se cambió más tarde. Si no es el correcto, elige el otro.
-      ${choques.slice(0, 20).map((c, i) => `<div class="item mt"><strong>${esc(nombreDe(c.coleccion))}</strong><div style="font-size:13px">En este equipo: ${esc(resumir(c.aqui))}</div><div style="font-size:13px">En la nube: ${esc(resumir(c.nube))}</div>
-        <div class="actions mt"><button class="btn${c.gana === 'aqui' ? ' primary' : ''}" type="button" onclick="resolverChoque(${i},'aqui')">${c.aqui ? 'Dejar lo de este equipo' : 'Borrarlo'}</button><button class="btn${c.gana === 'nube' ? ' primary' : ''}" type="button" onclick="resolverChoque(${i},'nube')">Dejar lo de la nube</button></div></div>`).join('')}</div>` : '',
+      ${choques.slice(0, 20).map(c => `<div class="item mt"><strong>${esc(nombreDe(c.coleccion))}</strong><div style="font-size:13px">En este equipo: ${esc(resumir(c.aqui))}</div><div style="font-size:13px">En la nube: ${esc(resumir(c.nube))}</div>
+        <div class="actions mt"><button class="btn${c.gana === 'aqui' ? ' primary' : ''}" type="button" onclick="resolverChoque(${c.i},'aqui')">${c.aqui ? 'Dejar lo de este equipo' : 'Borrarlo'}</button><button class="btn${c.gana === 'nube' ? ' primary' : ''}" type="button" onclick="resolverChoque(${c.i},'nube')">Dejar lo de la nube</button></div></div>`).join('')}</div>` : '',
     bajas.length ? `<div class="item"><span class="muted" style="font-size:13px">Quitadas de la lista:</span> ${bajas.map(c => `<button class="btn" type="button" onclick="regresarMaquinaDB(${argJs(c.id)})">Regresar ${esc(c.code)}</button>`).join(' ')}</div>` : '',
     bajar && !resumen ? `<div class="actions mt">${bajar}</div>` : '',
   ].join('');

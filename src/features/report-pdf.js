@@ -5,6 +5,8 @@ import { Chart } from '../vendor.js';
 
 import { state } from '../core/state.js';
 
+import { pantallaCerrada } from '../core/cerrados.js';
+
 import { descargarArchivo, esc, toast } from '../core/ui.js';
 
 import { MACHINES, isAllAreas, iso, nombreArea } from '../domain/machines.js';
@@ -145,7 +147,7 @@ export async function descargarInforme(){
     y+=8;
   }
 
-  if(incMeal){
+  if(incMeal && !pantallaCerrada('comidas')){
     ensureSpace(80);
     doc.setFontSize(13);doc.text('Rol de comidas',40,y);y+=16;
     doc.setFontSize(10);

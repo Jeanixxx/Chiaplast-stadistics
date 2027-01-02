@@ -25,6 +25,7 @@ export class Nube {
   soloLectura = false; // true: 2-cerrar-tabla-vieja.sql
   jsonb = false;
   cortarEn = 0;        // la red se corta en esa lectura, contando desde ahora
+  alGuardar = null;    // se llama con cada fila que sí entra: (fila, usuario)
   alLeer = null;       // se llama antes de cada lectura: (tabla, desde)
   lecturas = 0;
   envios = [];         // [{ tabla, n }]
@@ -35,6 +36,11 @@ export class Nube {
   cuentas = {};        // correo -> usuario, para entrar; un usuario que empieza con «tablet» es de una tablet
   sinBuzon = '';       // 'red' o 'permiso': falla solo la lectura de lo de las tablets
   lecturasBuzon = 0;
+  permisos = null;     // new Set() al «correr» supabase/etapa-7/4-costos-y-comidas.sql: las cuentas que ven todo; vacía = nadie ha cerrado nada
+  cerrados = ['config.finanzas', 'meal.historial', 'meal.semanaActual'];
+  rpcCaida = '';       // la pregunta de permisos falla con ese mensaje
+  /** ¿Esa cuenta no ve ni cambia esa fila? */
+  oculta(usuario, fila) { return !!this.permisos?.size && !this.permisos.has(usuario) && this.cerrados.includes(fila?.datos?.collection); }
   /** Una tablet deja renglones: { llave, clase, fecha, registro, orden?, recibido_en?, usuario? }. La llave repetida no entra otra vez. usuario: nombre de la tablet; sin él, una activa. */
   dejar(...renglones) {
     if (!this.etapa7 && renglones.some(r => r.clase === 'pendiente')) throw new Error('Esa nube no recibe pendientes: falta la etapa 7');
@@ -71,6 +77,8 @@ export class Nube {
   }
   rpc(nombre, usuario) {
     if (this.sinBuzon === 'red') return JSON.stringify({ data: null, error: { message: 'Failed to fetch' } });
+    if (nombre === 'chiaplast_cerrado_para_mi' && this.rpcCaida) return JSON.stringify({ data: null, error: { message: this.rpcCaida } });
+    if (nombre === 'chiaplast_cerrado_para_mi' && this.permisos) return JSON.stringify({ data: this.permisos.size && !this.permisos.has(usuario) ? this.cerrados : [], error: null });
     return JSON.stringify(this.buzon && nombre === 'chiaplast_es_tablet' ? { data: usuario.startsWith('tablet'), error: null } : { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
   }
   tabla(nombre) { return nombre === 'chiaplast_registros' ? this.nuevas : this.filas; }
@@ -81,29 +89,31 @@ export class Nube {
     await this.alLeer?.(tabla, desde);
     if (this.cortarEn && --this.cortarEn === 0) return JSON.stringify({ error: 'Failed to fetch' });
     if (!filasTabla) return JSON.stringify({ error: { code: 'PGRST205', message: 'Could not find the table' } });
-    let filas = [...filasTabla.values()];
+    let filas = [...filasTabla.values()].filter(f => !this.oculta(pide.usuario, f)); // ni salen ni se cuentan
     if (id !== null) filas = filas.filter(f => f.id === id);
     const total = filas.length;
     if (orden) filas.sort((a, b) => (a.id < b.id ? -1 : 1));
     if (desde !== null) filas = filas.filter(f => f.id > desde);
     return JSON.stringify({ total, filas: filas.slice(0, Math.min(this.tope, limite ?? Infinity)) });
   }
-  async escribir(texto, soloNuevas, tabla) {
+  async escribir(texto, soloNuevas, tabla, usuario = '') {
     if (this.sinSubida) throw new Error('Failed to fetch');
-    const destino = this.tabla(tabla), filas = JSON.parse(texto);
+    const destino = this.tabla(tabla), pide = JSON.parse(texto);
     if (!destino) return { error: { code: 'PGRST205', message: 'Could not find the table' } };
     if (this.soloLectura && destino === this.filas) return { error: { code: '42501', message: 'permission denied for table chiaplast_reportes' } };
-    if (new Set(filas.map(f => f.id)).size < filas.length) return { error: { code: '21000', message: 'ON CONFLICT DO UPDATE command cannot affect row a second time' } };
-    this.envios.push({ tabla, n: filas.length });
-    await this.alEscribir?.(filas, tabla);
-    filas.forEach(f => { if (soloNuevas && destino.has(f.id)) return; destino.set(f.id, { ...destino.get(f.id), ...f, datos: this.jsonb ? comoJsonb(f.datos) : f.datos }); });
+    if (new Set(pide.map(f => f.id)).size < pide.length) return { error: { code: '21000', message: 'ON CONFLICT DO UPDATE command cannot affect row a second time' } };
+    this.envios.push({ tabla, n: pide.length });
+    await this.alEscribir?.(pide, tabla);
+    const filas = pide.filter(f => !this.oculta(usuario, f)); // lo cerrado se ignora sin error
+    if (filas.some(f => this.oculta(usuario, destino.get(f.id)))) return { error: { code: '42501', message: 'new row violates row-level security policy' } };
+    filas.forEach(f => { if (soloNuevas && destino.has(f.id)) return; this.alGuardar?.(f, usuario); destino.set(f.id, { ...destino.get(f.id), ...f, datos: this.jsonb ? comoJsonb(f.datos) : f.datos }); });
   }
   /** Cambiar por identificador. Como en PostgreSQL, el permiso se revisa aunque no haya ninguna fila con ese identificador. */
-  async cambiar(texto, id, tabla) {
+  async cambiar(texto, id, tabla, usuario = '') {
     if (this.sinSubida) throw new Error('Failed to fetch');
     const destino = this.tabla(tabla);
     if (this.soloLectura && destino === this.filas) return { error: { code: '42501', message: 'permission denied for table chiaplast_reportes' } };
-    if (destino.has(id)) destino.set(id, { ...destino.get(id), ...JSON.parse(texto) });
+    if (destino.has(id) && !this.oculta(usuario, destino.get(id))) destino.set(id, { ...destino.get(id), ...JSON.parse(texto) });
   }
   de(coleccion, borrados = false, tabla = this.filas) { return [...tabla.values()].filter(f => f.datos.collection === coleccion && !!f.datos.deleted === borrados); }
   nueva(coleccion, borrados = false) { return this.de(coleccion, borrados, this.nuevas); }
@@ -164,8 +174,8 @@ export async function preparar(nombre) {
     page.on('pageerror', err => e.errores.push(err.message));
     page.on('dialog', d => { e.preguntas.push(d.message()); d.accept().catch(() => {}); });
     await page.exposeFunction('nubeLeer', t => nube.leer(t));
-    await page.exposeFunction('nubeEscribir', (t, soloNuevas, tabla) => nube.escribir(t, soloNuevas, tabla));
-    await page.exposeFunction('nubeCambiar', (t, id, tabla) => nube.cambiar(t, id, tabla));
+    await page.exposeFunction('nubeEscribir', (t, soloNuevas, tabla, usuario) => nube.escribir(t, soloNuevas, tabla, usuario));
+    await page.exposeFunction('nubeCambiar', (t, id, tabla, usuario) => nube.cambiar(t, id, tabla, usuario));
     await page.exposeFunction('nubeNueva', () => true); // la falsa pregunta a la nube de la prueba si la tabla nueva existe
     await page.exposeFunction('nubeVersion', () => null);
     if (conBuzon) { // false: una app de antes de la 1.7.0, que no conoce el buzón

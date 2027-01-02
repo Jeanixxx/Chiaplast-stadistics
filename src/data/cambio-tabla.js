@@ -18,8 +18,8 @@ export const CLAVE_CHOQUES = 'SL_CHOQUES_TABLA_NUEVA_V1';
 
 const ms = t => Date.parse(t || '') || 0;
 
-/** nuevas y viejas: filas completas de cada tabla. Devuelve { db, mapa: viejo -> nuevo, pendientes, choques }. */
-export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], ahora }) {
+/** nuevas y viejas: filas completas de cada tabla. toca(tipo): cuáles se reconocen; los demás se quedan como están. Devuelve { db, mapa: viejo -> nuevo, pendientes, choques }. */
+export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], toca = () => true, ahora }) {
   const db = JSON.parse(JSON.stringify(actual)), mapa = new Map(), choques = [], directas = new Map(), origen = new Map(), antes = new Map();
   nuevas.forEach(fila => {
     const n = leerFilaNube(fila);
@@ -29,7 +29,7 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
   });
   viejas.forEach(fila => { const v = leerFilaNube(fila); if (v) antes.set(v.id, v); });
 
-  COLECCIONES.filter(k => k !== 'machines').forEach(k => {
+  COLECCIONES.filter(k => k !== 'machines' && toca(k)).forEach(k => {
     const filas = leer(db, k);
     if (!Array.isArray(filas)) return;
     const out = [], lugar = new Map();
@@ -94,7 +94,7 @@ export function pasarATablaNueva({ db: actual, nuevas, viejas, pendientes = [], 
   const quedan = [];
   pendientes.forEach(p => {
     if (!p || p.collection === 'machines') return;
-    const o = directas.has(p.id) ? null : origen.get(p.id);
+    const o = directas.has(p.id) || !toca(p.collection) ? null : origen.get(p.id);
     if (!o) { quedan.push(p); return; }
     if (o.juntos <= 1) { quedan.push({ ...p, id: o.n.id }); return; }
     if (!o.n.deleted) choques.push({ coleccion: p.collection, id: o.n.id, aqui: null, nube: o.n.record, gana: 'nube' });

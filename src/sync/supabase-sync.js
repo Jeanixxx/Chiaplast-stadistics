@@ -11,6 +11,8 @@ import { estaBloqueado } from '../core/bloqueo.js';
 
 import { recuperacion } from '../core/recuperacion.js';
 
+import { alCambiarCerrados, cerrados, estaCerrado, huellaCerrados, usarCerrados } from '../core/cerrados.js';
+
 import { anotarRecibido, cambiarIds } from '../core/deshacer.js';
 
 import { CLAVE_CHOQUES, juntarChoques, pasarATablaNueva } from '../data/cambio-tabla.js';
@@ -35,7 +37,7 @@ import { idFijo } from '../domain/uuid.js';
 
 import { VERSION } from '../core/version.js';
 
-import { deRed, pedir, sinPermiso } from './consultas.js';
+import { deRed, noExiste, pedir, sinPermiso } from './consultas.js';
 
 import { ENVIOS, MARGEN, esCuentaDeTablet, leerPendientes, leerPreventivos, leerRecorridos, leerTablets, numerosDelBuzon } from './buzon.js';
 
@@ -88,6 +90,9 @@ const TABLEROS_KEY = 'SL_SUPABASE_TABLEROS_V1';
  * No se guarda: un preventivo solo se borra con Deshacer, y eso termina al cerrar la app.
  */
 let horasEnNube = new Map();
+
+/** Tipos que no se pudieron reconocer al pasar a la tabla nueva porque la cuenta no los veía: se reconocen cuando entre una que sí. */
+const SIN_RECONOCER_KEY = 'SL_SUPABASE_SIN_RECONOCER_V1';
 
 /** Huella de una máquina que la persona todavía no confirma: no viaja ni cuenta como cambio. */
 const EN_ESPERA = 'sin confirmar';
@@ -175,6 +180,7 @@ async function signIn(event) {
     try{
       ({data,error}=await supabase.auth.signInWithPassword({email,password}));
       deTablet=!error && await rechazarTablet(data.session);
+      if(!error && !deTablet) await preguntarCerrados(data.session); // antes de enseñar nada
     }finally{entrando=false;if(button){button.disabled=false;button.textContent='Entrar';}}
     if(error){status('No se pudo iniciar sesión. Verifica tus credenciales e inténtalo de nuevo.','error');console.warn('[Chiaplast Auth]',error.message);return;}
     if(deTablet) return;
@@ -201,6 +207,18 @@ async function rechazarTablet(session) {
     const password=document.getElementById('supabasePassword'); if(password) password.value='';
     status('Esta cuenta es de una tablet. Entra con la tuya.','error');
     return true;
+  }
+
+const cuentaDe = session => nubeEnUso() + '|' + (session?.user?.id || '');
+
+/** Qué no puede ver esta cuenta. Resuelve a la lista que contestó la nube ([] = ve todo), o a null si no se supo: entonces vale lo último que dijo. */
+async function preguntarCerrados(session) {
+    const { data, error, status: codigo } = await pedir(supabase.rpc('chiaplast_cerrado_para_mi'));
+    const lista = !error ? (Array.isArray(data) ? data : null) : noExiste(error) || codigo === 404 ? [] : null; // una nube sin esa función no cierra nada
+    const { data: hoy } = await supabase.auth.getSession();
+    if (hoy?.session?.user?.id !== session?.user?.id) return null; // entró otra cuenta mientras contestaba
+    usarCerrados(cuentaDe(session), lista);
+    return lista;
   }
 
 /** Resuelve a true si la sesión se cerró. */
@@ -272,7 +290,7 @@ function collectionEntries() {
     const out = [], espera = new Set((Array.isArray(state.db.catalogo) ? state.db.catalogo : []).filter(enEspera).map(c => c.id));
     COLLECTIONS.forEach(col => {
       const rows = col.get();
-      if (!Array.isArray(rows)) return;
+      if (!Array.isArray(rows) || estaCerrado(col.key)) return;
       rows.forEach(row => {
         if (!row || typeof row !== 'object') return;
         const id = idDe(row);
@@ -283,7 +301,7 @@ function collectionEntries() {
     });
     SINGLETONS.forEach(item => {
       const value = item.get();
-      if (value == null) return;
+      if (value == null || estaCerrado(item.key)) return;
       out.push({ collection: item.key, id: idAjuste(item.key), row: null,
         record: cleanRecord(value), updatedAt: singletonTimestamp(item.key), singleton: true });
     });
@@ -297,6 +315,15 @@ function snapshotNow() {
     collectionEntries().forEach(item => map.set(item.collection + ':' + item.id, huella(item)));
     return map;
   }
+
+const tipoDe = clave => clave.slice(0, clave.indexOf(':'));
+
+/** Lo que se cerró no se tomó por borrado, ni lo que se abrió por nuevo: se compara con la nube con la hora que ya tenía. */
+alCambiarCerrados(antes => {
+  if (!lastSnapshot) return;
+  [...lastSnapshot.keys()].forEach(clave => { if (estaCerrado(tipoDe(clave))) lastSnapshot.delete(clave); });
+  snapshotNow().forEach((valor, clave) => { if (antes.has(tipoDe(clave))) lastSnapshot.set(clave, valor); });
+}, true);
 
 let borradosSinAnotar = null; // la lista no cupo: se vuelve a escribir en cuanto el guardado libere espacio
 
@@ -360,7 +387,7 @@ function markLocalChanges() {
       let horas = null;
       const deshechos = [];
       lastSnapshot.forEach((antes, key) => {
-        if (currentKeys.has(key) || pendingKeys.has(key) || antes === EN_ESPERA) return;
+        if (currentKeys.has(key) || pendingKeys.has(key) || antes === EN_ESPERA || estaCerrado(tipoDe(key))) return;
         const split = key.indexOf(':'), id = key.slice(split + 1), esPreventivo = key.startsWith('pmChecks:') && esRegistro(JSON.parse(antes));
         const revision = esPreventivo ? JSON.parse(antes).revision || 1 : 0;
         if (esPreventivo) deshechos.push([JSON.parse(antes).id, revision, now]);
@@ -475,7 +502,7 @@ function mergeRemote(rows) {
     const pendientes = new Map(getPendingDeletions().map(item => [item.id, item]));
     (rows || []).forEach(row => {
       const item = leerFilaNube(row);
-      if (item && item.collection !== 'machines') remoteById.set(item.id, item);
+      if (item && item.collection !== 'machines' && !estaCerrado(item.collection)) remoteById.set(item.id, item);
     });
     const locales = new Map(COLLECTIONS.map(col => [col.key, new Map((Array.isArray(col.get()) ? col.get() : []).map(row => [idDe(row), row]))]));
     const poner1 = remote => {
@@ -624,6 +651,8 @@ async function subir(tabla, filas, soloNuevas = false) {
 async function elegirTabla() {
     if (tablaEnUso() === TABLA_NUEVA) { // la pasó otra ventana: lo que esta tiene en memoria trae los identificadores de antes
       if (!memoriaNueva) await cambiarDeTabla();
+      const faltan = sinReconocer().filter(k => !estaCerrado(k));
+      if (faltan.length) await cambiarDeTabla(faltan);
       return TABLA_NUEVA;
     }
     const { data, error } = await pedir(supabase.from(TABLA_NUEVA).select('id,datos').eq('id', MARCA).limit(1));
@@ -634,17 +663,24 @@ async function elegirTabla() {
     return TABLA_NUEVA;
   }
 
-/** Una sola vez por equipo: reconoce sus registros en la tabla nueva y aparta lo que tenía sin subir y choca. */
-async function cambiarDeTabla() {
+const sinReconocer = () => { try { return JSON.parse(localStorage.getItem(SIN_RECONOCER_KEY) || '[]'); } catch { return []; } };
+
+/**
+ * Una sola vez por equipo: reconoce sus registros en la tabla nueva y aparta lo que tenía sin subir y choca.
+ * solo: los tipos que faltaron porque la cuenta de entonces no los veía.
+ */
+async function cambiarDeTabla(solo = null) {
     status('Pasando este equipo a la tabla nueva…', 'download');
+    const vista = huellaCerrados(), toca = k => !estaCerrado(k) && (!solo || solo.includes(k));
     const nuevas = await leerNube(TABLA_NUEVA), viejas = await leerNube(TABLA_VIEJA);
-    try { // copia de cómo estaba; si no se puede no pasa nada: la tabla vieja sigue completa en la nube
-      await abrirBase(window.indexedDB, 20000).cambiar([], () => [['copia_tabla_nueva', crearRespaldo(state.db, localStorage, VERSION)], ['copia_tabla_nueva_fecha', new Date().toISOString()]]);
+    if (!solo) try { // copia de cómo estaba; si no se puede no pasa nada: la tabla vieja sigue completa en la nube
+      await abrirBase(window.indexedDB, 20000).cambiar([], () => [['copia_tabla_nueva', crearRespaldo(state.db, localStorage, VERSION, cerrados())], ['copia_tabla_nueva_fecha', new Date().toISOString()]]);
     } catch (error) { console.warn('[Tabla nueva] Sin copia en el equipo:', error); }
     if (estaBloqueado()) throw new Error('se está restaurando un respaldo.');
+    if (vista !== huellaCerrados()) { otraVuelta = true; throw incompleto(0, 0, 'Cambió la cuenta.'); }
     asegurarIds(state.db);
     juntarOtraVentana();
-    const r = pasarATablaNueva({ db: state.db, nuevas: nuevas.filter(fila => fila.id !== MARCA), viejas, pendientes: getPendingDeletions(), ahora: new Date().toISOString() });
+    const r = pasarATablaNueva({ db: state.db, nuevas: nuevas.filter(fila => fila.id !== MARCA), viejas, pendientes: getPendingDeletions(), toca, ahora: new Date().toISOString() });
     // Los choques primero: si no caben, no se cambia nada. Guardados después, un equipo lleno los perdería sin decirlo.
     const noCupo = 'no cupo en este equipo. Nada cambió.', choquesAntes = localStorage.getItem(CLAVE_CHOQUES);
     try { if (r.choques.length) localStorage.setItem(CLAVE_CHOQUES, JSON.stringify(juntarChoques(choquesAntes, r.choques))); } catch { throw new Error(noCupo); }
@@ -656,6 +692,7 @@ async function cambiarDeTabla() {
         try { if (choquesAntes === null) localStorage.removeItem(CLAVE_CHOQUES); else localStorage.setItem(CLAVE_CHOQUES, choquesAntes); } catch {}
         throw new Error(noCupo);
       }
+      localStorage.setItem(SIN_RECONOCER_KEY, JSON.stringify(solo ? sinReconocer().filter(estaCerrado) : cerrados()));
       localStorage.setItem(CLAVE_TABLA, new Date().toISOString());
       setPendingDeletions(r.pendientes);
       memoriaNueva = true;
@@ -665,7 +702,7 @@ async function cambiarDeTabla() {
     escucharCambios();
     services.render();
     // Si hay un aviso a la vista (por ejemplo «Respaldo juntado»), el de la tabla nueva no lo tapa; los choques sí, porque piden algo.
-    if (r.choques.length || !document.getElementById('toast')?.classList.contains('show')) toast(r.choques.length ? r.choques.length + ' registro(s) sin subir de este equipo chocan con la nube. Revísalos en Base de máquinas.' : 'Este equipo ya usa la tabla nueva de la nube', r.choques.length ? 'err' : undefined);
+    if (r.choques.length || !solo && !document.getElementById('toast')?.classList.contains('show')) toast(r.choques.length ? r.choques.length + ' registro(s) sin subir de este equipo chocan con la nube. Revísalos en Base de máquinas.' : 'Este equipo ya usa la tabla nueva de la nube', r.choques.length ? 'err' : undefined);
   }
 
 let otraVuelta = false; // alguien pidió sincronizar mientras corría una vuelta
@@ -681,17 +718,19 @@ async function syncAll() {
     const deTablet = await rechazarTablet(sessionData.session);
     if (deTablet) return;
     if (deTablet === null) return status('Error de sincronización: ' + incompleto(0, 0).message, 'error'); // sin saber de quién es la cuenta no se sube nada
+    await preguntarCerrados(sessionData.session);
     if (busy || estaBloqueado()) return;
     busy = true;
     otraVuelta = false;
     try {
       status('Recibiendo datos de la nube…', 'download');
       asegurarIds(state.db);
-      const tabla = await elegirTabla(), cambiosAlEmpezar = cambios, revividos = readMeta(REVIVIDOS_KEY);
+      const vista = huellaCerrados(), tabla = await elegirTabla(), cambiosAlEmpezar = cambios, revividos = readMeta(REVIVIDOS_KEY);
       const rows = await leerNube(tabla), avance = avanceDe(state.db, nubeEnUso());
       const enBuzon = await leerPreventivos(supabase, avance.hasta), dePendientes = await leerPendientes(supabase, avance.pendientes);
       if (estaBloqueado()) return; // se está restaurando un respaldo: la página va a recargar
       if (tabla !== tablaEnUso()) { otraVuelta = true; return; } // otra ventana pasó el equipo a la tabla nueva mientras esta leía
+      if (vista !== huellaCerrados()) { otraVuelta = true; return; } // entró otra cuenta: lo leído no es lo que esta ve
       juntarOtraVentana();
 
       const habia = comoEstan(), traian = enviosDe(), merged = mergeRemote(rows), llegaron = recibirBuzon(enBuzon, merged.remoteById, habia), cambiaron = recibirPendientes(dePendientes, avance.pendientes, merged.remoteById, traian);
@@ -699,7 +738,9 @@ async function syncAll() {
       const todos = collectionEntries(), localEntries = todos.filter(item => !item.falta);
       // Un registro que sigue en este equipo (volvió con Deshacer, u otro equipo lo cambió después) ya no se borra de la nube.
       const vivos = new Set(todos.map(item => item.id));
-      const pending = getPendingDeletions();
+      // Un borrado de algo que esta cuenta no ve espera en la lista: la nube lo ignoraría sin avisar.
+      const pending = getPendingDeletions().filter(item => !estaCerrado(item.collection));
+      const ocultos = new Set(cerrados().flatMap(k => [idAjuste(k), ...(findCollection(k)?.get() || []).map(idDe)]));
       const porId = new Map(rows.map(row => [row.id, row]));
       // El borrado de un preventivo que la nube no tiene no se sube: le quitaría el suyo a un equipo que aún no lo ha subido.
       const sobra = item => vivos.has(item.id) || (tabla === TABLA_VIEJA && item.collection === 'machines') || (item.borra !== undefined && leerFilaNube(porId.get(item.id))?.deleted !== false);
@@ -732,6 +773,8 @@ async function syncAll() {
       await subir(tabla, writes);
       // Lo que no se vio en la nube solo se agrega: si mientras tanto apareció, se queda el de la nube y se compara en la siguiente vuelta.
       await subir(tabla, nuevos, true);
+      // Si mientras tanto le quitaron el permiso, lo cerrado no entró y nadie avisó: se sabe desde ahora, y el borrado se queda en la lista. Igual si no se supo.
+      const alFinal = writes.length + nuevos.length ? await preguntarCerrados(sessionData.session) : [];
       anotarSubidos([...rows, ...writes, ...nuevos]);
       try { localStorage.setItem(TABLEROS_KEY, JSON.stringify(Object.fromEntries(localEntries.filter(item => esTablero(item.record)).map(item => [item.id, item.updatedAt])))); } catch {}
       // Lo que se cambió mientras subía: la nube lo tiene con la hora con la que se acaba de comparar.
@@ -741,10 +784,10 @@ async function syncAll() {
       pendingByKey.forEach(item => borradosNube.add(item.id));
       horasBorrado = new Map([...rows.filter(row => row?.datos?.deleted).map(row => [row.id, leerFilaNube(row)?.updatedAt || '']), ...[...pendingByKey.values()].map(item => [item.id, item.deletedAt])]);
       // Solo se quitan los borrados que se atendieron: lo que se borró mientras subía sigue en la lista para la siguiente vuelta.
-      const atendidos = new Set(pending.map(item => claveDe(item) + item.deletedAt));
+      const atendidos = new Set(pending.filter(item => !pendingByKey.has(claveDe(item)) || (alFinal && !alFinal.includes(item.collection))).map(item => claveDe(item) + item.deletedAt));
       if (pending.length) setPendingDeletions(getPendingDeletions().filter(item => !atendidos.has(claveDe(item) + item.deletedAt)));
       const siguen = readMeta(REVIVIDOS_KEY);
-      Object.keys(revividos).forEach(id => { if (siguen[id] === revividos[id]) delete siguen[id]; });
+      Object.keys(revividos).forEach(id => { if (siguen[id] === revividos[id] && !ocultos.has(id)) delete siguen[id]; });
       try { if (Object.keys(revividos).length) localStorage.setItem(REVIVIDOS_KEY, JSON.stringify(siguen)); } catch {}
 
       syncingRemote = true;
@@ -934,7 +977,7 @@ let haySesion = false;
 
 /** Lo usan el respaldo y el aviso de versión sin depender de este módulo. */
 Object.assign(services, {
-  estadoSync: () => ({ sinNube: !supabase && PRUEBA, sesion: haySesion, ocupada: busy, pendientes: haySesion && (cambios !== cambiosSubidos || getPendingDeletions().length > 0) }),
+  estadoSync: () => ({ sinNube: !supabase && PRUEBA, sesion: haySesion, ocupada: busy, pendientes: haySesion && (cambios !== cambiosSubidos || getPendingDeletions().some(item => !estaCerrado(item.collection))) }),
   sincronizarAhora: () => syncAll(),
   borradosEnNube: () => borradosNube,
   nube: {
@@ -945,6 +988,8 @@ Object.assign(services, {
     fila: toCloudRow,
     marcarLista: datos => subir(TABLA_NUEVA, [{ id: MARCA, tipo: 'diario', fecha_reporte: new Date().toISOString().slice(0, 10), area: '', maquina: '',
       datos: { _syncVersion: 1, collection: 'marca', lista: true, ...datos, clientUpdatedAt: new Date().toISOString() }, actualizado_en: new Date().toISOString() }]),
+    /** ¿Esta cuenta ve todos los tipos? null: no se pudo preguntar. */
+    veTodo: async () => { const { data } = await supabase.auth.getSession(), lista = await preguntarCerrados(data?.session); return lista && !lista.length; },
     /**
      * ¿La tabla de hoy ya está cerrada (supabase/etapa-3/2-cerrar-tabla-vieja.sql)? Se pide cambiar un registro que no existe en ella:
      * la nube revisa el permiso igual y, si todavía lo da, no hay nada que cambie. Sirve también con la tabla vacía.
@@ -1037,6 +1082,7 @@ function installSaveHook() {
       ponerNubeDePrueba(suya, () => supabase.auth.signOut({ scope: 'local' }));
     }
     if (PRUEBA && !supabase) {
+      usarCerrados(''); // sin nube nadie cierra nada
       asegurarIds(state.db);
       showAuth({});
       haySesion = false;
@@ -1055,9 +1101,11 @@ function installSaveHook() {
     installSaveHook();
     const { data, error } = await supabase.auth.getSession();
     if (error) status('No se pudo leer la sesión: ' + error.message, 'error');
+    if (data?.session) usarCerrados(cuentaDe(data.session));
     showAuth(data?.session || null);
     supabase.auth.onAuthStateChange((_event, session) => {
       if (session && entrando) return; // signIn revisa primero de quién es la cuenta
+      if (session) usarCerrados(cuentaDe(session));
       showAuth(session);
       if (session) {
         startRealtime();

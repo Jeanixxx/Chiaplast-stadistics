@@ -3,6 +3,8 @@ import { services } from '../core/services.js';
 
 import { state } from '../core/state.js';
 
+import { pantallaCerrada } from '../core/cerrados.js';
+
 import { closeMobileMenu, esc, flashLastTableRow, save, saveUiState, toast } from '../core/ui.js';
 
 import { camposClasificacion } from '../domain/failure-classifier.js';
@@ -50,6 +52,7 @@ document.getElementById('machineSelect')?.addEventListener('change',e=>{
 });
 
 export function navigateToView(viewId){
+  if(pantallaCerrada(viewId)) viewId='dashboard';
   const config=VIEW_CONFIG[viewId];
   const view=document.getElementById(viewId);
   const button=[...document.querySelectorAll('.nav button[data-view]')].find(item=>item.dataset.view===viewId);

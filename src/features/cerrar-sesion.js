@@ -3,6 +3,8 @@ import { services } from '../core/services.js';
 
 import { bloquearPantalla, desbloquearPantalla } from '../core/bloqueo.js';
 
+import { cerrados, estaCerrado, nombreCerrados } from '../core/cerrados.js';
+
 import { conCandado, hayIndexedDB } from '../core/recuperacion.js';
 
 import { esAndroid } from '../core/descargas.js';
@@ -17,7 +19,9 @@ import { enEspera } from '../domain/catalogo.js';
 
 import { state } from '../core/state.js';
 
-import { claves } from '../data/respaldo.js';
+import { AJUSTES, leer } from '../data/registros.js';
+
+import { CLAVE_BORRADOS, CLAVE_FINANZAS, claves, leerJson } from '../data/respaldo.js';
 
 import { exportData } from './respaldo.js';
 
@@ -31,9 +35,15 @@ function porEnviar() {
   const e = services.estadoSync();
   if (e.ocupada) return 'la sincronización sigue en curso';
   if (e.pendientes) return 'este equipo tiene cambios que la nube todavía no recibe';
-  try { if (localStorage.getItem(CLAVE_CHOQUES)) return 'hay registros de este equipo que chocan con la nube y faltan de revisar en Base de máquinas'; } catch {}
+  try { if (leerJson(localStorage.getItem(CLAVE_CHOQUES), []).some(c => !estaCerrado(c?.coleccion))) return 'hay registros de este equipo que chocan con la nube y faltan de revisar en Base de máquinas'; } catch {}
   if ((state.db.catalogo || []).some(enEspera)) return 'hay máquinas de este equipo que faltan de confirmar en Base de máquinas';
   return '';
+}
+
+/** Aviso si en este equipo hay algo guardado que esta cuenta no ve; '' si no. */
+function quedaCerrado() {
+  const hay = cerrados().some(k => (k === 'config.finanzas' ? localStorage.getItem(CLAVE_FINANZAS) : leer(state.db, AJUSTES[k] || k)?.length)) || leerJson(localStorage.getItem(CLAVE_BORRADOS), []).some(b => estaCerrado(b?.collection));
+  return hay ? 'En este equipo también hay ' + nombreCerrados() + ', que esta cuenta no ve. No van en el respaldo y no se sabe si la nube ya los tiene. Si puede faltar algo, entra antes con una cuenta que sí los vea.' : '';
 }
 
 /** Botón «Cerrar sesión». salir(): cierra la sesión y resuelve a true si se cerró. */
@@ -50,8 +60,9 @@ export async function pedirCierre(salir) {
 
 function ventana(salir) {
   const modal = document.getElementById('modal'), cuerpo = document.getElementById('modalBody');
+  const queda = quedaCerrado();
   document.getElementById('modalTitle').textContent = 'Cerrar sesión';
-  cuerpo.innerHTML = `<div class="success">La nube ya tiene todo lo de este equipo.</div>
+  cuerpo.innerHTML = `<div class="success">La nube ya tiene todo lo ${queda ? 'que esta cuenta ve en' : 'de'} este equipo.</div>${queda ? `<div class="notice">${queda}</div>` : ''}
     <div class="actions mt"><button class="btn primary" type="button" id="cierreSolo">Cerrar sesión</button><button class="btn" type="button" id="cierreCancelar">Cancelar</button></div>
     <div class="item mt"><button class="btn red" type="button" id="cierreBorrar">Cerrar sesión y borrar los datos de este equipo</button>
       <div class="muted" style="font-size:13px;margin-top:6px">Para un equipo prestado o que va a usar otra persona. Solo se borra de este equipo: en la nube no cambia nada. Antes se descarga un respaldo, porque las fotos de las notas y las listas de preventivos del Dashboard no están en la nube.</div></div>`;
@@ -66,7 +77,7 @@ function ventana(salir) {
 async function borrarEquipo(salir) {
   if (!await exportData()) { toast('Sin el respaldo no se borra nada. La sesión sigue abierta.', 'err'); return; }
   if (!esAndroid()) await esperar(1500); // que la descarga arranque antes de recargar la página
-  if (!confirm('¿Borrar los datos de este equipo?\n\nSe quitan los paros, órdenes, notas, fotos y ajustes guardados aquí. Lo de la nube se queda y vuelve a bajar al iniciar sesión.\n\nLo que solo estaba aquí (fotos de las notas y listas de preventivos del Dashboard) queda nada más en el respaldo que se acaba de descargar. Revisa que esté en tus descargas antes de seguir.')) { toast('No se borró nada. La sesión sigue abierta.'); return; }
+  if (!confirm('¿Borrar los datos de este equipo?\n\nSe quitan los paros, órdenes, notas, fotos y ajustes guardados aquí. Lo de la nube se queda y vuelve a bajar al iniciar sesión.\n\nLo que solo estaba aquí (fotos de las notas y listas de preventivos del Dashboard) queda nada más en el respaldo que se acaba de descargar. Revisa que esté en tus descargas antes de seguir.' + (quedaCerrado() && '\n\n' + quedaCerrado()))) { toast('No se borró nada. La sesión sigue abierta.'); return; }
   const falta = porEnviar(); // pudo cambiar algo mientras se decidía
   if (falta) { toast('No se borró nada: ' + falta + '.', 'err'); return; }
   if (!await salir()) return; // ya se avisó; los datos siguen

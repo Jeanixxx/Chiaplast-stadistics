@@ -92,4 +92,11 @@ for (const [tam, ancho, alto] of [['tel', 412, 892], ['pc', 1280, 800]]) {
   }
   await k.context.close();
 }
+// Una cuenta que no ve costos ni comidas: el menú completo y Equipo. La versión de antes no lo conoce.
+const c = await equipo(Object.assign(new Nube(), { permisos: new Set(['duenia']) }), { fecha: '2027-01-15T10:00', alto: 1400, guardado: { 'prueba-sesion': 'otra', SL_CMMS_DB_v2: JSON.stringify({ machines: [], listaUnica: 1, catalogo: [], history: [], pmChecks: [], workOrders: [], events: [],
+  meal: { employees: ['Técnico 1', 'Técnico 2', 'Técnico 3'].map((nombre, i) => ({ id: i + 1, nombre, grupo: i % 2 ? 'B' : 'A', turnoNoche: false, enCapacitacion: false, ausencias: '', ultimaFecha: '', vecesAsignado: 0, activo: true })), historial: [], config: { numSemana: 1, nextId: 20 }, semanaActual: [] } }) } });
+if (await c.page.evaluate(() => !!document.getElementById('avisoCerrados'))) {
+  await c.sincronizar(); await foto(c.page, 'pc-7-menu-sin-permiso');
+  await c.ir('equipo'); await foto(c.page, 'pc-7-equipo-sin-permiso');
+}
 process.exit(0);

@@ -2,12 +2,17 @@
 
 import { state } from '../core/state.js';
 
+import { estaCerrado } from '../core/cerrados.js';
+
 import { esc, save, toast } from '../core/ui.js';
 
 import { iso } from '../domain/machines.js';
 import { numero } from '../domain/saneo.js';
 
 // ================= ROL DE COMIDAS (rotación de tienda) =================
+
+/** Las filas de la semana o del historial que esta cuenta puede ver. */
+const filasDe=k=>estaCerrado('meal.'+k)?[]:state.db.meal[k]||[];
 
 const MEAL_DIAS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 
@@ -82,9 +87,10 @@ export function generarSemanaComidas(){
 
 export function renderMealBoard(){
  const card=document.getElementById('mealBoardCard');const board=document.getElementById('mealBoard');
- if(!state.db.meal.semanaActual||!state.db.meal.semanaActual.length){card.style.display='none';return}
+ const semana=filasDe('semanaActual');
+ if(!semana.length){card.style.display='none';board.innerHTML='';return}
  card.style.display='block';
- board.innerHTML=state.db.meal.semanaActual.map(d=>`<div class="machine-tile"><strong>${esc(d.dia)}</strong><small>${esc(mToDisplay(d.fecha))}</small>
+ board.innerHTML=semana.map(d=>`<div class="machine-tile"><strong>${esc(d.dia)}</strong><small>${esc(mToDisplay(d.fecha))}</small>
   <div class="mt" style="font-size:13px"><span class="muted">AM:</span> ${esc(d.manana)}</div>
   <div style="font-size:13px"><span class="muted">PM:</span> ${esc(d.tarde)}</div></div>`).join('');
 }
@@ -121,7 +127,7 @@ export function renderMealEmpleados(){
  if(st)st.innerHTML=`<div class="card kpi"><div class="label">Activos</div><div class="value">${activos.length}</div></div>
   <div class="card kpi"><div class="label">Turno noche</div><div class="value">${noche}</div></div>
   <div class="card kpi"><div class="label">En capacitación</div><div class="value">${cap}</div></div>
-  <div class="card kpi"><div class="label">Registros historial</div><div class="value">${state.db.meal.historial.length}</div></div>`;
+  <div class="card kpi"><div class="label">Registros historial</div><div class="value">${filasDe('historial').length}</div></div>`;
  document.getElementById('mealEmpTable').innerHTML=state.db.meal.employees.map(e=>{const id=Number(e.id)||0;return `<tr>
   <td><input value="${esc(e.nombre)}" onchange="mealSetField(${id},'nombre',this.value)"></td>
   <td><select onchange="mealSetField(${id},'grupo',this.value)"><option ${e.grupo==='A'?'selected':''}>A</option><option ${e.grupo==='B'?'selected':''}>B</option></select></td>
@@ -163,9 +169,9 @@ export function recalcularComidas(){
 export function mealEliminarHistorial(idx){if(!confirm('¿Eliminar este registro del historial?'))return;state.db.meal.historial.splice(idx,1);save();renderMealHistorial();renderMealEmpleados();}
 
 export function renderMealHistorial(){
- const filas=state.db.meal.historial.map((r,i)=>({...r,_idx:i})).sort((a,b)=>(b.fecha+b.turno).localeCompare(a.fecha+a.turno));
+ const filas=filasDe('historial').map((r,i)=>({...r,_idx:i})).sort((a,b)=>(b.fecha+b.turno).localeCompare(a.fecha+a.turno));
  document.getElementById('mealHistTable').innerHTML=filas.map(r=>`<tr><td>${esc(mToDisplay(r.fecha))}</td><td>${esc(r.dia)}</td><td>${esc(r.turno)}</td><td>${esc(r.empleado)}</td><td><button class="btn red" onclick="mealEliminarHistorial(${r._idx})">✕</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Todavía no hay registros</td></tr>';
- const conteo=state.db.meal.employees.map(e=>{const n=e.nombre.trim().toUpperCase();const veces=state.db.meal.historial.filter(r=>(r.empleado||'').trim().toUpperCase()===n).length;return{nombre:e.nombre,veces}}).sort((a,b)=>b.veces-a.veces);
+ const conteo=state.db.meal.employees.map(e=>{const n=e.nombre.trim().toUpperCase();const veces=filasDe('historial').filter(r=>(r.empleado||'').trim().toUpperCase()===n).length;return{nombre:e.nombre,veces}}).sort((a,b)=>b.veces-a.veces);
  document.getElementById('mealResumenTable').innerHTML=conteo.map(c=>`<tr><td>${esc(c.nombre)}</td><td>${c.veces}</td></tr>`).join('');
  const dl=document.getElementById('mealNombres');if(dl)dl.innerHTML=state.db.meal.employees.map(e=>`<option value="${esc(e.nombre)}">`).join('');
 }
